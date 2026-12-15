@@ -3,21 +3,9 @@ import { countLabel } from "../../../shared/plural";
 import type { SnippetLine } from "../../../shared/diff/snippet";
 import { cn } from "@/lib/utils";
 
-// A few real lines of a diff, rendered as plain rows: line numbers, the `+`/`−` marker in
-// the diff's signal colour, and the text on its change-tinted row. Deliberately
-// unhighlighted and single-line-clipped — it is a taste of the code, never the code view.
-//
-// Nothing places it at the moment: the tour doc used to head each layer with one, and
-// reads better as continuous prose without them. It stays because the shape is right for
-// the next surface that wants an inline preview (a comment's context, a search hit), and
-// `buildOverview` still derives the lines it takes.
-
 type DiffSnippetProps = {
-  /** The path the lines come from, shown as the preview's header. */
   file: string;
   lines: SnippetLine[];
-  /** Lines the range carries past the ones shown, so the preview says what it withheld
-   * rather than silently trimming. */
   hidden: number;
   className?: string;
 };
@@ -25,8 +13,6 @@ type DiffSnippetProps = {
 export function DiffSnippet({ file, lines, hidden, className }: DiffSnippetProps): ReactElement {
   return (
     <div className={cn("overflow-hidden rounded-md border border-border", className)}>
-      {/* The header names the file, so it is chrome and sets in the shell sans; only the
-          lines below it are code. */}
       <div className="truncate border-b border-border bg-border/20 px-2 py-1 text-xs text-text-faint">
         {file}
       </div>

@@ -9,9 +9,6 @@ import {
   SETTINGS_DEFAULTS,
 } from "./settings";
 
-// The contract's two promises: a bad value costs one key and not the file, and what is stored
-// is only ever a choice — never a default written down, never an `undefined` written down.
-
 describe("Settings", () => {
   it("salvages every other key when one is unreadable", () => {
     const parsed = Settings.parse({ theme: "nord", diffFontSize: "big", diffWrap: true });
@@ -28,9 +25,6 @@ describe("Settings", () => {
   });
 
   it("never sends evidence to a change's author unless the reader chose to", () => {
-    // The default is the safety property: evidence is written to the reader, so a copy for the
-    // author leaves it out until someone turns it on — and a hand-edited value that is not a
-    // boolean reads as never chosen, which is that same off.
     expect(SETTINGS_DEFAULTS.postableIncludesEvidence).toBe(false);
     expect(
       Settings.parse({ postableIncludesEvidence: "yes" }).postableIncludesEvidence,

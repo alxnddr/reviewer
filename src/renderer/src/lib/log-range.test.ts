@@ -69,8 +69,6 @@ describe("logRangeFor", () => {
   });
 
   it("keeps the HEAD walk for the checked-out branch, so the working-tree row survives", () => {
-    // The named walk would answer the same commits minus the one row nothing else can
-    // produce, which is why listing your own branch is left unnamed.
     expect(
       logRangeFor(
         rangeSlice({
@@ -90,9 +88,6 @@ describe("logRangeFor", () => {
   });
 
   it("names the walk while the branch listing is still in flight or has failed", () => {
-    // With no listing there is nothing to recognise the checked-out branch by, so the
-    // explicit walk is the honest answer rather than a HEAD walk that might be a different
-    // branch entirely.
     for (const branches of [
       null,
       { phase: "loading" } as const,
@@ -127,8 +122,6 @@ describe("brushAfterWalk", () => {
   });
 
   it("ignores a persisted selection when the reviewer just moved an endpoint", () => {
-    // `land` is the whole difference between the two callers: this one asked for this
-    // comparison, so it gets the comparison rather than the narrower range it was on.
     expect(
       brushAfterWalk(
         CLEAN_LOG,
@@ -160,8 +153,6 @@ describe("brushAfterWalk", () => {
   });
 
   it("degrades a selection the log can no longer place to nothing, never to another range", () => {
-    // Reopening onto a *different* range than the one it was left on is worse than
-    // reopening onto none.
     expect(
       brushAfterWalk(
         CLEAN_LOG,
@@ -189,8 +180,6 @@ describe("recoverReviewBrush", () => {
   });
 
   it("resets a subrange history has dropped back to the full review", () => {
-    // The diff then renders via the pin — every anchor places — rather than through a
-    // range whose commits are no longer there to derive.
     expect(
       recoverReviewBrush(CLEAN_LOG, { kind: "commitRange", first: sha("z"), last: sha("z") }),
     ).toEqual({ brush: { anchor: 0, focus: 1 }, reviewSubrange: null });

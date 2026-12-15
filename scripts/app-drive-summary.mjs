@@ -4,43 +4,10 @@ import { join } from "node:path";
 import { FIXTURE_GIT_ENV, PR, ROOT, auditGhCalls, git, makeRepo, until } from "./app-drive-lib.mjs";
 import { postingTable } from "./app-drive-github.mjs";
 
-// The Summary page end to end, from a review the real CLI wrote, driven in the built app by
-// `app-drive.mjs`, whose header says how every launch is isolated (scratch HOME, userData and
-// RVW_HOME; the stand-in gh; nothing reaches GitHub).
-//
-//   summary  in a scratch repository, the built `dist/rvw.js` run under node — `rvw init`, four
-//            `rvw add finding` (one of each severity and one unranked, the blocking one with its
-//            evidence and its text for the author), two `rvw add layer`, `rvw add overview` with
-//            `--title --verdict --because --about`, `rvw emit` — and the app opens the folder it
-//            wrote, on its argv as `rvw open` hands it over: it opens on the Summary; the title,
-//            the verdict, the because, the about, the four group headings and the counts are on
-//            the page as written; no left-out line names a key; the blocking row opens and shows
-//            its own line of code; a discard made on the row is on the diff's card; the row's Open
-//            in diff lands on that card, focused and on screen; Back returns to the Summary at the
-//            pixel it was left at with the row still open; ⏎ on Add note… opens the note's editor
-//            and the note saved there shows on the open discarded row; Discard, Add note… with
-//            Save, and Restore triage the rest; and ⏎ on a file-tree row (a button in the tree's shadow root)
-//            opens the file and leaves the Summary's focused row alone; `n` and `p` move the
-//            focused row and ⏎ opens and shuts it; `o` from a focused row is looked at and
-//            recorded, not judged (`oHypothesis`); `o` and `⇧O` go where they should, the diff
-//            known by its own region, never by the absence of a page; and the app quit and
-//            started again opens on the Summary. Then a second review the same
-//            way, of acme/widget#42 (`rvw init --pr`), opened with the stand-in gh signed in:
-//            Post in a Summary row's text for the author makes one pending draft, the thread the
-//            stand-in records being that finding's, and the row and the diff's card both read
-//            Pending on GitHub, as they do after the card's own Post (`post-through-gh`). The
-//            stand-in answers the pull request, GitHub's diff and the posting documents with
-//            `post-through-gh`'s table.
-//
-// The CLI is the built bundle, not `cli/index.ts` from source as `emitReview` runs it: the claim
-// is that what an agent's `rvw` writes, the app draws. So `bun run build:cli` must have run since
-// `cli/` last changed, which the driver cannot tell; a missing bundle stops the scenario.
-
 const RVW = join(ROOT, "dist", "rvw.js");
 
 const TITLE = "Retry the widget fetch";
 const VERDICT = "caution";
-/** How the Summary says `VERDICT`. */
 const VERDICT_WORD = "Caution";
 const BECAUSE = "One finding should be fixed first: every error is retried, a `404` included.";
 const ABOUT =
@@ -48,11 +15,8 @@ const ABOUT =
 const BODY =
   "The fetch now goes through `withRetry`.\n\nRead the helper first, then its one caller.\n";
 
-/** A key as the page shows it: inline markdown, so a code span's backticks are not drawn. */
 const shown = (key) => key.replaceAll("`", "");
 
-/** The findings, each as `rvw add finding` takes it. The blocking one is the one the scenario
- * opens, marks, opens in the diff and, on the pull request's review, posts. */
 const BLOCKING = {
   place: "retry.ts:6",
   severity: "blocking",
@@ -62,7 +26,6 @@ const BLOCKING = {
   evidence:
     "$ curl -i localhost:8080/widgets/missing\nHTTP/1.1 404 Not Found\n(three requests in the server log)\n",
   postable: "A 404 is retried three times here. Could this retry only network failures?\n",
-  /** The line the anchor names, as the diff draws it. */
   code: "if (attempt >= tries) throw error;",
 };
 const FINDINGS = [
@@ -84,15 +47,12 @@ const FINDINGS = [
   },
 ];
 
-/** The group headings the page draws, and the counts in the verdict block, in page order. */
 const GROUPS = ["Blocking", "Important", "Minor", "Not ranked"];
 const COUNTS = ["1 blocking", "1 important", "1 minor", "1 not ranked"];
 
 const POST_LABEL = `Post to ${PR.owner}/${PR.repo}#${PR.number} as a pending draft`;
 const PENDING = "Pending on GitHub";
 
-/** One run of the built `rvw`, in `cwd`, with `rvwHome` as its reviews directory and a scratch
- * HOME, so nothing of the reader's is read or written. Answers stdout; throws on any exit but 0. */
 function rvw(cwd, rvwHome, args, input = "") {
   const home = join(rvwHome, "home");
   mkdirSync(home, { recursive: true });
@@ -108,8 +68,6 @@ function rvw(cwd, rvwHome, args, input = "") {
   return result.stdout;
 }
 
-/** One review written verb by verb, the way the skill has an agent write it, then emitted into
- * `rvwHome`'s reviews. Answers the folder `rvw emit` wrote. */
 function writeReview({ repo, rvwHome, name, findings, pr }) {
   const scratchFiles = join(rvwHome, `${name}-texts`);
   mkdirSync(scratchFiles, { recursive: true });
@@ -167,7 +125,6 @@ function writeReview({ repo, rvwHome, name, findings, pr }) {
   return out;
 }
 
-/** Both reviews and the pull request's GitHub diff, built once per run of the driver. */
 function summaryFixture(fixtures) {
   const kept = fixtures.shared.get("summary");
   if (kept !== undefined) {
@@ -190,7 +147,6 @@ function summaryFixture(fixtures) {
       findings: [BLOCKING],
       pr: `${PR.owner}/${PR.repo}#${PR.number}`,
     }),
-    // GitHub's diff of the reviewed commit, as git writes it, so the row's Post is offered.
     table: {
       repo: pullRepo,
       diff: `${git(pullRepo.path, "diff", "--no-color", "--no-ext-diff", `${pullRepo.base}...${pullRepo.head}`)}\n`,
@@ -200,9 +156,6 @@ function summaryFixture(fixtures) {
   return made;
 }
 
-/** Which page is up, each by its own mounted marker: a document by its scroller, the diff by its
- * scroll region, else "none" — a blank pane, the start screen or a renderer that crashed, none of
- * which may pass for the diff. */
 function surface(page) {
   return page.evaluate(() => {
     const doc = document.querySelector("[data-doc-page]");
@@ -215,12 +168,10 @@ function surface(page) {
   });
 }
 
-/** Whether the diff pane is mounted, by its own region. */
 async function diffUp(page) {
   return (await surface(page)) === "diff";
 }
 
-/** The diff region's scroll offset (the region is the scroll box), or null with no diff up. */
 function diffScrollTop(page) {
   return page.evaluate(() => {
     const region = document.querySelector('[role="region"][aria-label="Diff"]');
@@ -228,7 +179,6 @@ function diffScrollTop(page) {
   });
 }
 
-/** The claim of the Summary row that wears the focus, or null. */
 function focusedRow(page) {
   return page.evaluate(
     () =>
@@ -237,7 +187,6 @@ function focusedRow(page) {
   );
 }
 
-/** The heading of the Summary group whose list holds the row showing `claim`, or null. */
 function groupOf(page, claim) {
   return page.evaluate((text) => {
     const header = [...document.querySelectorAll("[data-finding-row]")].find(
@@ -247,8 +196,6 @@ function groupOf(page, claim) {
   }, claim);
 }
 
-/** What the diff says about a walk through the comments: whether the stepper is up, and the
- * focused card's place on screen. */
 async function diffWalk(page, claim) {
   return {
     stepper: (await page.getByRole("button", { name: "Stop navigating comments" }).count()) === 1,
@@ -257,12 +204,10 @@ async function diffWalk(page, claim) {
   };
 }
 
-/** Wait for `wanted` to be the page that is up. Answers whether it came. */
 async function reaches(page, wanted) {
   return (await until(async () => ((await surface(page)) === wanted ? true : null), 5000)) === true;
 }
 
-/** The Summary's head as text, read off its parts. */
 function summaryHead(page) {
   return page.evaluate(() => {
     const doc = document.querySelector('[data-doc-page="summary"]');
@@ -277,7 +222,6 @@ function summaryHead(page) {
     return {
       title: doc.querySelector("h1")?.innerText ?? null,
       chip: verdict?.querySelector("[data-verdict-word]")?.innerText ?? null,
-      // One item per severity, a glyph then its words in the item's last span.
       counts: [...(verdict?.querySelector("[data-finding-counts]")?.children ?? [])].map(
         (item) => item.lastElementChild?.innerText ?? item.innerText,
       ),
@@ -292,13 +236,11 @@ function summaryHead(page) {
   });
 }
 
-/** The row's header and the list item that holds it, found by the claim it shows. */
 function findingRow(page, claim) {
   const header = page.locator("[data-finding-row]", { hasText: claim });
   return { header, item: page.locator("li", { has: header }) };
 }
 
-/** The diff's card holding `claim`, as text, with whether it is the focused one and on screen. */
 function diffCard(page, claim) {
   return page.evaluate((text) => {
     const region = document.querySelector('[role="region"][aria-label="Diff"]');
@@ -312,7 +254,6 @@ function diffCard(page, claim) {
         element.innerText.includes(text) &&
         element.innerText.length < 2000,
     );
-    // The innermost box holding the claim and its own toolbar: the card, not a wrapper of it.
     const card = cards.at(-1) ?? null;
     if (card === null) {
       return { found: false };
@@ -328,7 +269,6 @@ function diffCard(page, claim) {
   }, claim);
 }
 
-/** The `AddPendingThread` mutations the stand-in has recorded, as `path:line` each. */
 function threadsAsked(standIn) {
   return auditGhCalls(standIn.calls())
     .filter((entry) => entry.kind === "graphql" && entry.document === "ADD_PENDING_THREAD")
@@ -349,7 +289,6 @@ export const SUMMARY_SCENARIOS = {
       run.observe("reviews", { local: made.local, pull: made.pull });
       let page = run.page;
 
-      // It opens on the Summary, which says what the author wrote.
       const opened = await reaches(page, "summary");
       run.check("the review rvw wrote opens on the Summary", opened, await surface(page));
       await page.locator("[data-finding-row]").first().waitFor();
@@ -384,7 +323,6 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("opened");
 
-      // The blocking row opens in place and shows its own line.
       const row = findingRow(page, BLOCKING.claim);
       await row.header.click();
       const lines = await until(async () => {
@@ -400,7 +338,6 @@ export const SUMMARY_SCENARIOS = {
         (await row.header.getAttribute("aria-expanded")) ?? null,
       );
 
-      // Discard at the foot of the open row folds it into Discarded; opened again from there.
       await row.item.getByRole("button", { name: "Discard", exact: true }).click();
       const marked = await until(async () =>
         (await row.header.innerText()).includes("Discarded") ? true : null,
@@ -416,7 +353,6 @@ export const SUMMARY_SCENARIOS = {
         markedGroup === "Discarded",
         markedGroup,
       );
-      // The discard opened the next kept row; shut it, so the walk below starts from a plain list.
       const nextRow = findingRow(page, FINDINGS[1].body.trim());
       if ((await nextRow.header.getAttribute("aria-expanded")) === "true") {
         await nextRow.header.click();
@@ -426,10 +362,7 @@ export const SUMMARY_SCENARIOS = {
       }
       await run.shot("row-open-marked");
 
-      // Open in diff, from where the row's lines are on screen, at a pixel recorded first.
       const door = row.item.locator("figure").getByRole("button", { name: "Open in diff" });
-      // Scrolled so the door sits near the top, so the pixel Back must return to is not 0, the
-      // one place a page lands on with no return served at all.
       await door.evaluate((button) => {
         const doc = button.closest("[data-doc-page]");
         doc.scrollTop += button.getBoundingClientRect().top - 120;
@@ -459,7 +392,6 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("open-in-diff");
 
-      // Back to the Summary at the same pixel, with the row still open.
       await page.getByRole("button", { name: "Back", exact: true }).click();
       const back = await reaches(page, "summary");
       await page.waitForTimeout(400);
@@ -473,8 +405,6 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("back");
 
-      // ⏎ belongs to whatever answered it. On Add note… it opens the note's editor, focused; the
-      // note saved with ⌘⏎ shows on the open discarded finding, which stays where it is, open.
       const NOTE = "A 404 retry is cheap here; not worth the churn.";
       await row.item.getByRole("button", { name: "Add note…", exact: true }).focus();
       await page.keyboard.press("Enter");
@@ -506,8 +436,6 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("note-on-discarded");
 
-      // ⏎ on a row of the rail's file tree, a button inside the tree's shadow root, with the
-      // Summary's row focused: the file opens in the diff, and the row is left as it was.
       await row.header.focus();
       const openBeforeTree = await row.header.getAttribute("aria-expanded");
       const treeRow = page.locator('button[aria-label="widget.ts"]');
@@ -516,8 +444,6 @@ export const SUMMARY_SCENARIOS = {
       const fileOpened = await until(async () => ((await diffUp(page)) ? true : null), 5000);
       const selectedAfterTree = await treeRow.getAttribute("aria-selected");
       await run.shot("enter-on-tree-row");
-      // Back on the Summary by o, only from the diff: o on the Summary would close it.
-      // Where the diff was left, for the look at o below.
       const diffLeftAt = await diffScrollTop(page);
       if (fileOpened === true) {
         await page.keyboard.press("o");
@@ -538,8 +464,6 @@ export const SUMMARY_SCENARIOS = {
         { fileOpened, selectedAfterTree, openBeforeTree, openAfterTree },
       );
 
-      // The Summary's own keys, pressed with nothing focused so the window is who answers: n
-      // and p move the focused row down and up the page's order, ⏎ opens it and shuts it again.
       const IMPORTANT = FINDINGS[1].body.trim();
       const MINOR = FINDINGS[2].body.trim();
       const UNRANKED = shown(FINDINGS[3].body.trim());
@@ -548,9 +472,7 @@ export const SUMMARY_SCENARIOS = {
           document.activeElement.blur();
         }
       });
-      // The file just picked in the tree took the focus off the row, so the walk starts from none.
       const keyed = { start: await focusedRow(page), walk: [] };
-      // The discarded blocking row is in Discarded, which the walk reaches last.
       for (const key of ["n", "n", "n", "n", "p", "p", "p"]) {
         await page.keyboard.press(key);
         keyed.walk.push(await focusedRow(page));
@@ -592,9 +514,6 @@ export const SUMMARY_SCENARIOS = {
         keyed,
       );
 
-      // Triage. The minor row opened and Discard at its foot sends it to Discarded, the next kept
-      // row taking focus and openness; the focused, open important row discarded with a note
-      // through Add note… and Save does the same; Restore brings each back to its group.
       const minor = findingRow(page, MINOR);
       const unranked = findingRow(page, UNRANKED);
       const triage = {};
@@ -648,7 +567,6 @@ export const SUMMARY_SCENARIOS = {
         triage.counts,
       );
       await run.shot("triage-discarded");
-      // Restore on each, opened from Discarded, brings it back to its group.
       const triagePage = page;
       for (const [target, claim, wanted] of [
         [important, IMPORTANT, "Important"],
@@ -672,9 +590,6 @@ export const SUMMARY_SCENARIOS = {
         triage,
       );
 
-      // Seen, not judged (a question the review left open): o from the Summary with a row
-      // focused. The diff comes back at its own last position, with that comment as the
-      // session's focus; compared with a comment focused from the rail and scrolled away from.
       try {
         await page.keyboard.press("o");
         await reaches(page, "diff");
@@ -683,7 +598,6 @@ export const SUMMARY_SCENARIOS = {
         await run.shot("o-from-focused-row");
         await page.keyboard.press("o");
         await reaches(page, "summary");
-        // From the rail: open its comment list, focus the same comment, scroll the diff away.
         await page.keyboard.press("Shift+O");
         await reaches(page, "guide");
         await page.keyboard.press("Shift+O");
@@ -712,7 +626,6 @@ export const SUMMARY_SCENARIOS = {
         run.observe("oHypothesis", { error: String(error) });
       }
 
-      // o and ⇧O: ⇧O the Guide and the diff, o the Summary and the diff.
       const walk = [];
       for (const [key, wanted] of [
         ["Shift+O", "guide"],
@@ -731,7 +644,6 @@ export const SUMMARY_SCENARIOS = {
         walk,
       );
 
-      // Quit and start again: the review comes back on its Summary.
       await run.relaunch();
       page = run.page;
       const relaunched = await reaches(page, "summary");
@@ -743,7 +655,6 @@ export const SUMMARY_SCENARIOS = {
       );
       await run.shot("relaunched");
 
-      // The pull request's review: Post in the Summary row's text for the author.
       await run.relaunch({ argv: [made.pull] });
       page = run.page;
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();

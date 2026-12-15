@@ -3,11 +3,6 @@ import { githubPullRequestOf, type PullRequest } from "./pull-request";
 import type { RecentReview } from "./review-ipc";
 import { queueRows, type QueueRow } from "./review-queue";
 
-// The review queue's test inputs: one GitHub queue item and one review made here, each built from
-// a few overrides. Shared by the standing's tests (`review-queue.test.ts`), the window's words and
-// actions (`renderer/src/lib/review-queue.test.ts`) and the background check's rule
-// (`queue-watch.test.ts`), so the three read one picture of a pull request and its reviews.
-
 export const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 export const OTHER = githubPullRequestOf({ owner: "acme", repo: "widget" }, 7);
 export const A = "a".repeat(40);
@@ -15,7 +10,6 @@ export const B = "b".repeat(40);
 export const HEAD = "d".repeat(40);
 export const BASE = "e".repeat(40);
 
-/** A queue item for `PR` at `HEAD`, nothing asked and nothing of the reader's, then `overrides`. */
 export function item(overrides: Partial<GitHubQueueItem> = {}): GitHubQueueItem {
   return {
     pullRequest: PR,
@@ -31,7 +25,6 @@ export function item(overrides: Partial<GitHubQueueItem> = {}): GitHubQueueItem 
   };
 }
 
-/** A review of `pr` that read `base..reviewedHead`, listed at `path`. */
 export function review(
   path: string,
   reviewedHead: string | null,
@@ -60,7 +53,6 @@ export function review(
   };
 }
 
-/** The one row `queueRows` makes of `queued` over `recents`, or null when it makes none. */
 export function rowOf(queued: GitHubQueueItem, recents: RecentReview[] = []): QueueRow | null {
   return queueRows({ items: [queued], total: 1 }, recents)[0] ?? null;
 }

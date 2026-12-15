@@ -38,25 +38,6 @@ import { DRAFT_DIR } from "../review-source";
 import { shownField } from "../shown-text";
 import { UNSORTED_LABEL, UNSORTED_LAYER } from "../scaffold";
 
-// `rvw init` — start a review as a folder of files at `.rvw/review/` in the checkout, with the
-// range set once. Every later verb in the draft (`check`, `emit`) reads the range from its
-// `review.json` instead of resolving it again, and holds the refs to the commits pinned here: the
-// default base is a fork point, and a fetch between `check` and `emit` used to move it under a
-// review nobody re-read. A ref that has moved is refused with `rvw init --repin`, which resolves
-// the same refs again and rewrites only the pins.
-//
-// What it writes: `review.json` (the refs as resolved — a branch as written, anything else as its
-// commit — and `pinned`), a `review.md` with an empty title and no body, which `rvw check` refuses
-// until the author writes both (or deletes the file for a review with no overview), and with
-// `--layers files` a `layers/999-unsorted.md` naming every changed file whole, so the walkthrough
-// starts complete and the author moves lines out of it into chapters rather than typing paths.
-// And `/.rvw/` in the repository's `info/exclude` (`cli/draft.ts` says why the draft lives in the
-// checkout at all).
-//
-// An existing draft is never written over, as it is someone's work in progress, unless `rvw emit`
-// stamped it and its files are still the ones emitted (`existingDraft`): it is then safe in the
-// review it was emitted as, which init names so the agent can `rvw carry` it.
-
 type InitFlags = JsonFlags & {
   readonly repo?: string;
   readonly base?: string;
@@ -66,28 +47,21 @@ type InitFlags = JsonFlags & {
   readonly repin?: boolean;
 };
 
-/** What `--json` reports. */
 type InitReport = {
   readonly ok: true;
   readonly draft: string;
   readonly repo: string;
   readonly base: string;
-  /** As on `rvw emit`: the ref a defaulted base is the fork point with, null when `--base` was
-   * given or on `--repin`, which keeps the base as written. */
   readonly baseFrom: string | null;
   readonly head: string;
   readonly pinned: DraftReviewJson["pinned"];
   readonly pr: PullRequest | null;
   readonly repinned: boolean;
-  /** How many files `--layers files` named; null without it, 0 when it wrote no layer file. */
   readonly unsorted: number | null;
-  /** Whether this run added `/.rvw/` to `info/exclude`. */
   readonly excluded: boolean;
-  /** The review the draft this one replaced was emitted as; null when there was none. */
   readonly replaced: string | null;
 };
 
-/** The overview stub: a title to write and no body, refused by `rvw check` until both are there. */
 const OVERVIEW_STUB = markdownFile("title:\n", undefined);
 
 export const initCommand = buildCommand<InitFlags, [], LocalContext>({
@@ -334,7 +308,6 @@ function report(
   if (out.pr !== null) {
     write(`pull request: ${pullRequestUrl(out.pr)}`);
   }
-  // No coverable file means no layer file was written, so none is named.
   if (out.unsorted === 0) {
     write(
       `--layers files: no changed file has lines to range over, so no ${UNSORTED_LAYER} was written`,
@@ -356,10 +329,6 @@ function report(
   context.process.exitCode = EXIT_READY;
 }
 
-/** The unsorted layer's ranges: each coverable file whole, as the draft sugar `rvw emit` expands,
- * or — for a path the range grammar would read as something else (one holding ` | `, or ending
- * like a line spec) — its changed spans, which say the same lines. A binary or a pure rename has
- * no lines to range over and is left out, as emit would refuse it. */
 function unsortedItems(universe: readonly FileUniverse[]): { files: number; ranges: string[] } {
   const ranges: string[] = [];
   let files = 0;
@@ -384,12 +353,8 @@ function unsortedLayer(ranges: readonly string[]): string {
   return markdownFile(yamlLines([["label", UNSORTED_LABEL]]) + rangesYaml(ranges), undefined);
 }
 
-/** Refs `--repin` moves the draft onto; an end left undefined keeps the draft's own. */
 type RepinRefs = { readonly base: string | undefined; readonly head: string | undefined };
 
-/** The draft at `root` with its pins moved to the commits its refs name now, after replacing the
- * refs `refs` gives: a head branch deleted after its merge can no longer be re-pinned where it is,
- * and `--head <sha>` (the pinned commit, while it exists) or another ref keeps the draft's files. */
 function repinDraft(
   env: NodeJS.ProcessEnv,
   root: string,

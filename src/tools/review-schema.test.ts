@@ -15,14 +15,8 @@ import { splitFrontMatter } from "../shared/review-files/text";
 import { filesOfArtifact } from "../shared/review-files/write";
 import { reviewFolderSchema, type ReviewFolderFile } from "./review-schema";
 
-// The emitted schema is only worth emitting if a real third-party validator enforces it: Ajv compiles each file kind's schema, and it must accept
-// every file `filesOfArtifact` writes (the bytes `rvw emit` seals) and refuse what the folder
-// reader refuses. Front matter is parsed as the reader parses it, YAML under the failsafe schema,
-// so a value the schema calls a string is the string the reader sees.
-
 const FOLDER = reviewFolderSchema();
 
-/** The entry for the file at `path`, by what `classifyPath` says it is. */
 function folderEntry(path: string, draft: boolean): ReviewFolderFile | undefined {
   const kind = classifyPath(path);
   const wanted = ((): string => {
@@ -47,8 +41,6 @@ function folderEntry(path: string, draft: boolean): ReviewFolderFile | undefined
   return FOLDER.files.find((file) => file.path === wanted);
 }
 
-/** Each entry's validator, compiled once: Ajv compiles a schema to code, which costs far more
- * than a validation, and the round-trip test validates a few thousand files. */
 const FOLDER_VALIDATORS = new Map(
   FOLDER.files.map((file) => [file, new Ajv2020({ strict: false }).compile(file.schema)]),
 );
@@ -61,7 +53,6 @@ function folderValidator(entry: ReviewFolderFile): ValidateFunction {
   return validate;
 }
 
-/** A file's structured data: `review.json`'s document, or a markdown file's front matter. */
 function dataOf(entry: ReviewFolderFile, text: string): unknown {
   if (entry.holds === "json") {
     return JSON.parse(text) as unknown;

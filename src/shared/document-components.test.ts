@@ -14,9 +14,6 @@ import {
 } from "./document-components";
 import { documentTags, parseDocument, rawTagOf } from "./document";
 
-// The catalog's one reading of a tag — the function the gate reports from and the renderer
-// draws from — and the location spelling every tag that names code will take.
-
 function raw(overrides: Partial<RawTag> = {}): RawTag {
   return {
     name: "Callout",
@@ -298,7 +295,6 @@ describe("readTag on <Chapter>", () => {
       { attribute: "label", label: "Subscription contract" },
     ]);
     expect(reading.ok ? tagLocations(reading.tag) : null).toEqual([]);
-    // Content is optional: the words to link, or the label when there are none.
     expect(readTag(chapter("Backoff", { hasChildren: true })).ok).toBe(true);
   });
 
@@ -339,7 +335,6 @@ describe("focus on <Diff> and <Code>", () => {
       ok: true,
       tag: { attributes: { focus: { startLine: 27, endLine: 27 } } },
     });
-    // An @deletions slice's focus is in the old side's numbers, as its at is.
     expect(readTag(figure("Diff", "a.ts:4-9@deletions", "4-9")).ok).toBe(true);
   });
 
@@ -538,8 +533,6 @@ describe("chapterMatches", () => {
 
 describe("the catalog", () => {
   it("parses and accepts every tag's own example", () => {
-    // The example is what `rvw components` shows an author: one that the gate refused
-    // would teach the wrong thing.
     for (const name of TAG_NAMES) {
       const parsed = parseDocument(DOCUMENT_TAGS[name].example);
       expect(parsed.ok).toBe(true);

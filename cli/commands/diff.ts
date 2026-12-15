@@ -24,62 +24,6 @@ import {
   type JsonLayout,
 } from "../errors";
 
-// `rvw diff` — the diff the gate will judge against, printed. That is the whole idea, and it
-// exists because the alternative was prose: the authoring instructions used to spell out
-//
-//   git -C <repo> -c core.quotepath=false -c diff.noprefix=false -c diff.mnemonicPrefix=false \
-//       diff --find-renames --patch <base>...<head> --
-//
-// for the agent to run by hand, so that it read the same path bytes and line numbers `emit`
-// would later capture. That is `rangeDiff` — the CLI's own private capture config — copied
-// into a document, where any drift between the two silently invalidates every anchor authored
-// from it. Here the two cannot drift: this verb captures through the same `capturePatch` the
-// gate does and writes the bytes out unchanged.
-//
-// `--json` answers the other two questions an author has, in the machine form: per file and
-// per side, the contiguous changed spans (where the change is — what layers must cover) and the
-// hunk extents (where an anchor is legal — context lines included, so the only place a
-// `pre-existing` finding can be pinned), with the files that carry no anchorable line named as
-// such. The extents came second: an author used to learn a hunk's boundary from the refusal's
-// "nearest on that side", which meant failing once to find out where it could have succeeded.
-//
-// `--lines` adds the third: each hunk's lines, with their text and their number on each side
-// (`hunkLines`). Authors placing anchors were reading line numbers off `git show <head>:<file>
-// | nl` — a second command, against the file rather than the patch, and no help at all on the
-// old side. Opt-in and additive (the default `--json` is unchanged, since a large diff's text
-// is most of its bytes), and it implies `--json`, the way `check --require-complete` implies
-// `--coverage`: lines with numbers are only useful as data, and the plain patch already *is*
-// the text.
-//
-// `--numbered` and `--stat` are the cheap forms (`cli/diff-views.ts` says what each costs and
-// why): the patch with each line's old and new numbers in a gutter, which tells an author the
-// numbers a place is written in for a few columns a line where `--lines` paid 3.6 times the
-// patch; and one line per file. `--file` cuts any of the outputs down to the files it names,
-// after the capture rather than as a git pathspec, because a pathspec changes the diff itself: a
-// renamed file whose old path is outside it reads as an added file, and its hunks, and so its
-// legal anchors, are not the ones the gate will place against.
-//
-// Read-only: nothing is written (a review is `rvw emit`'s, and the one write inside the checkout,
-// the draft folder, is `rvw init`'s — `cli/draft.ts` says why that one is allowed), and the range
-// is the one `emit` will gate — a draft's pins, else the flags defaulted exactly as `emit`
-// defaults them — so what you read here is what you are about to author against.
-//
-// A defaulted base is the one decision made here on the caller's behalf, and it used to be
-// invisible: the patch carries no header, and on a pushed branch the base it picked could make
-// the range a fraction of the work, or nothing. So the ref it was measured from is said — on
-// **stderr**, in both modes, because stdout is a patch (or, under `--json`, a bare array an
-// older consumer already parses) and must stay pipeable. Said only when the base was defaulted:
-// a caller who named `--base` already knows.
-//
-// Inside a checkout holding a draft (`.rvw/review/`), no range flag means the draft's range: the
-// pinned commits, captured by the same `pinnedPatch` `rvw add`, `rvw brief` and `rvw check` place
-// against. Defaulting afresh there let an agent read one diff and have its anchors placed against
-// another (the fork point moves when the upstream does; the draft's pins do not), and the skill
-// worked around it by repeating `--base`. A moved pin is refused as `check` refuses it, exit 2
-// naming `rvw init --repin`, rather than quietly showing the commit the ref names now — that would
-// be the same split, in the other direction. Either range flag is the caller's own range and wins,
-// and the stderr line says which range was printed in both cases.
-
 type DiffFlags = JsonFlags & {
   readonly repo?: string;
   readonly base?: string;
@@ -91,9 +35,6 @@ type DiffFlags = JsonFlags & {
   readonly at?: Place;
 };
 
-/** What one run prints. The flags can ask for two at once, so they are read into exactly one of
- * these before anything is captured, and a pair that cannot both be honoured is refused rather
- * than one of them silently winning. */
 type DiffOutput =
   | { readonly kind: "patch" }
   | { readonly kind: "numbered"; readonly at: Place | null }
@@ -228,7 +169,6 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
     positional: { kind: "tuple", parameters: [] },
   },
   func(this: LocalContext, flags: DiffFlags): void {
-    // `--lines` implies JSON, so a cannot-run under it is the JSON envelope too.
     const errorLayout = jsonLayout(flags) ?? (flags.lines === true ? "compact" : null);
     const choice = diffOutput(flags);
     if (!choice.ok) {
@@ -265,8 +205,6 @@ export const diffCommand = buildCommand<DiffFlags, [], LocalContext>({
   },
 });
 
-/** The patch a run prints, the range it names in a refusal, and the line said on stderr about
- * where the range came from when the caller did not name it. */
 type CapturedRange =
   | {
       readonly ok: true;
@@ -276,12 +214,8 @@ type CapturedRange =
     }
   | { readonly ok: false; readonly error: CliError };
 
-/** Commits are named by this many hex digits wherever rvw prints a pin. */
 const PIN_DIGITS = 12;
 
-/** With no `--base` or `--head`, the draft's pinned range when the checkout holds one — the bytes
- * `rvw add` and `rvw check` place against (`pinnedPatch`), refused as they refuse it once a ref has
- * moved; otherwise the range the flags resolve, defaulted as `emit` defaults it. */
 function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
   const named = flags.base !== undefined || flags.head !== undefined;
   const draft: DraftInCheckout = named
@@ -296,7 +230,6 @@ function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
         return pinned;
       }
       const { base, head } = draft.reviewJson;
-      // A base that is not a branch is stored as its sha, which is its own pin.
       const at = (ref: string, sha: string): string =>
         ref === sha ? sha.slice(0, PIN_DIGITS) : `${ref}@${sha.slice(0, PIN_DIGITS)}`;
       return {
@@ -331,7 +264,6 @@ function captureRange(context: LocalContext, flags: DiffFlags): CapturedRange {
   }
 }
 
-/** `--at`'s place, read as a finding's `at:` is read: lines required. */
 function atPlace(input: string): Place {
   const place = readPlace(input);
   if (place === null) {
@@ -340,7 +272,6 @@ function atPlace(input: string): Place {
   return place;
 }
 
-/** The one output the flags ask for, or the refusal naming the pair that conflicts. */
 function diffOutput(flags: DiffFlags): DiffOutputChoice {
   const layout = jsonLayout(flags);
   const lines = flags.lines === true;
@@ -378,9 +309,6 @@ function conflict(message: string): DiffOutputChoice {
   return { ok: false, error: { code: "flagConflict", message } };
 }
 
-/** Print what `output` asks for, or answer why `--at`'s place cannot be shown: its file is not in
- * the range, or no row of the diff is near it — a place that is not in the diff either way, so
- * exit 2 like any other, never a file header over nothing. */
 function writeOutput(
   context: LocalContext,
   output: DiffOutput,
@@ -389,9 +317,6 @@ function writeOutput(
 ): CliError | null {
   switch (output.kind) {
     case "patch":
-      // Verbatim, and nothing else on the channel — no header naming the range, because the
-      // point of this verb is that its stdout *is* a patch, pipeable into anything that reads
-      // one. The range it resolved is `rvw emit --json`'s to report.
       context.process.stdout.write(patch);
       return null;
     case "numbered": {
@@ -434,8 +359,6 @@ function writeOutput(
   }
 }
 
-/** Why `--at` showed nothing: no row of the diff within reach of the place, and where the file's
- * hunks are on that side, so the next place asked for is one the diff holds. */
 function noRowsNear(place: Place, spans: readonly string[]): string {
   const side = place.span.side === "additions" ? "new" : "old";
   const where =
@@ -445,7 +368,6 @@ function noRowsNear(place: Place, spans: readonly string[]): string {
   return `--at ${placeSpelling({ file: place.file, ...place.span })}: no line of the diff is within ${AT_CONTEXT_LINES} lines of it — ${where}`;
 }
 
-/** Display lines in one write: a large diff's numbered form is tens of thousands of lines. */
 function writeLines(context: LocalContext, lines: readonly string[]): void {
   context.process.stdout.write(lines.map((line) => `${line}\n`).join(""));
 }

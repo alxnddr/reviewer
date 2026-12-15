@@ -34,24 +34,9 @@ import {
 } from "./locations";
 import type { LocalBranchScanner } from "./scan";
 
-// Making one of the reader's branches ready for their agent to review: the working tree it is
-// checked out in, and the history file of its earlier reviews. Electron-free, like the pull
-// request flow it follows (`pull-request/flow.ts`), and tested the same way, on real repositories.
-//
-// **Only a repository the scan found.** The window names a repository and a branch, and main
-// takes neither on its word: the repository must be one the last scan of the projects folders
-// found, and the branch one of its branches now. So a window cannot have main make a worktree,
-// write a history or run the reader's command anywhere the reader did not choose.
-//
-// **The reader's checkout is not switched.** A branch checked out in a working tree (the main one
-// or a linked one) is reviewed there, as it stands. A branch checked out nowhere gets a detached
-// worktree of main's own (`locations.ts`), moved to the branch's tip on each press only while it
-// holds nothing (`worktreeChanges`), the pull request worktree's rule.
-
 export type LocalBranchDeps = {
   runner: GitRunner;
   scanner: Pick<LocalBranchScanner, "current">;
-  /** The worktrees directory, made and resolved (`PullRequestDeps.worktreesRoot`). */
   worktreesRoot: () => Promise<string>;
   history: Pick<HistoryDeps, "historyRoot" | "listReviews" | "progress" | "openReviews" | "now">;
 };
@@ -66,8 +51,6 @@ function gitFailed<T>(failure: GitFailure): Result<T> {
   return failed({ code: "git", failure });
 }
 
-/** A branch of a scanned repository, as it stands now. `checkedOutAt` is the working tree that
- * has it checked out, or null; `appWorktree` where main's own worktree of it goes. */
 type ResolvedBranch = {
   repo: LocalRepo;
   base: BranchName;
@@ -117,8 +100,6 @@ async function resolveBranch(
   };
 }
 
-/** Puts main's worktree of the branch at `path` on its tip: made when absent, moved when it holds
- * nothing, and refused in every case `pull-request/flow.ts`'s placement refuses. */
 async function placeWorktree(runner: GitRunner, resolved: ResolvedBranch): Promise<Result<void>> {
   const { repo, appWorktree: path, tip } = resolved;
   const worktrees = await listWorktrees(runner, repo.path);
@@ -161,8 +142,6 @@ async function placeWorktree(runner: GitRunner, resolved: ResolvedBranch): Promi
       return gitFailed(added.failure);
     }
   }
-  // Logged, not answered, for the pull request flow's reason: the worktree is on the tip by now,
-  // and a missing ref costs only a cautious refusal after the branch is next rewritten.
   const placed = await updateRef(
     runner,
     repo.path,
@@ -175,9 +154,6 @@ async function placeWorktree(runner: GitRunner, resolved: ResolvedBranch): Promi
   return { ok: true, value: undefined };
 }
 
-/** The working tree to review the branch in, without making or moving anything: where it is
- * checked out, else main's own worktree of it when that is registered at exactly its path. The
- * reader's command runs here (`agent-command/runner.ts`), after a prepare placed it. */
 export async function locateBranchCheckout(
   deps: LocalBranchDeps,
   repoPath: string,
@@ -198,7 +174,6 @@ export async function locateBranchCheckout(
     : null;
 }
 
-/** Commits on the branch past `since`, or null when `since` is not an ancestor of its tip. */
 async function commitsSince(
   runner: GitRunner,
   resolved: ResolvedBranch,
@@ -244,7 +219,6 @@ async function earlierReviewsOf(
   return { kind: "read", reviews: reviews.filter((review) => review !== null) };
 }
 
-/** Composes and writes the branch's history; its path, or null when it could not be written. */
 async function writeBranchHistory(
   deps: LocalBranchDeps,
   resolved: ResolvedBranch,
@@ -276,7 +250,6 @@ async function writeBranchHistory(
   }
 }
 
-/** `local:prepare`: the branch's working tree found or placed, and its history written. */
 export async function prepareLocalBranch(
   deps: LocalBranchDeps,
   repoPath: string,

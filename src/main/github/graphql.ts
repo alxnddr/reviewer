@@ -6,27 +6,6 @@ import type { PullRequest } from "../../shared/pull-request";
 import type { GitHubAuth, GitHubClient } from "./client";
 import { GRAPHQL, SUBMIT_AS, type GraphqlDocument } from "./graphql-documents";
 
-// Layer C's GraphQL, as typed operations: each one a document from `graphql-documents.ts`, its
-// variables, and a zod schema for the `data` it answers — through the client's one POST
-// (`client.ts`'s `graphql`: the allowlist, the timeout, the cap, the typed failures).
-//
-// **GraphQL fails twice.** Once as HTTP (a 401, a 403, a 5xx — `client.ts` maps those), and again
-// inside a 200: an `errors` array beside — or instead of — the `data`. Those are mapped here by
-// their `type` (`NOT_FOUND`, `FORBIDDEN`, `RATE_LIMITED`, …), never by their `message`: the message
-// is GitHub's prose, it changes, and it never reaches a failure (`client.ts`'s rule). An error of a
-// type this file does not know is `badResponse`.
-//
-// **A null is an answer only when GitHub says why.** `nodes(ids:)` answers null *and* a
-// `NOT_FOUND` error, at that node's path, for a review that was discarded on GitHub; that is the
-// fact the reconcile is looking for. But a node is also null beside a `FORBIDDEN` — a token the
-// organisation has not approved, single sign-on not authorised for it, another account's token —
-// and that says nothing about whether the review exists. Reading every null as "gone" would wipe
-// the record of drafts that are still on GitHub, and a later Remove would forget one it never
-// deleted. So a null node is "gone" only when an error *at its own path* says `NOT_FOUND`
-// (`notFoundAt`); any other null is a failure, and the states it would have changed stay as they
-// were, marked unverified.
-
-/** The `errors` GitHub puts in a 200: `type`, and `path` — which field the error is about. */
 const RawErrors = z
   .array(
     z
@@ -44,15 +23,10 @@ const RawErrors = z
 
 const RawEnvelope = z.object({ data: z.unknown().optional(), errors: RawErrors }).loose();
 
-/** One error, as much as is read of it. */
 export type GraphqlError = { type: string; path: readonly (string | number)[] };
 
-/** What a GraphQL call came back with: the data, parsed (null when GitHub sent none), and the
- * errors beside it. */
 export type GraphqlAnswer<T> = { data: T | null; errors: GraphqlError[] };
 
-/** The failure an `errors` array stands for, by the first error's `type`. A rate limit inside a
- * 200 names no reset, so it is the client's unspecified minute. */
 export function failureForErrors(
   errors: readonly Pick<GraphqlError, "type">[],
   now: number,
@@ -72,7 +46,6 @@ export function failureForErrors(
   }
 }
 
-/** The errors about one field, by its path (`["nodes", 2]`, `["node"]`). */
 function errorsAt(
   errors: readonly GraphqlError[],
   path: readonly (string | number)[],
@@ -83,7 +56,6 @@ function errorsAt(
   );
 }
 
-/** Whether GitHub said, at this very path, that what was asked for is not there. */
 export function notFoundAt(
   errors: readonly GraphqlError[],
   path: readonly (string | number)[],
@@ -92,7 +64,6 @@ export function notFoundAt(
   return here.length > 0 && here.every((error) => error.type === "NOT_FOUND");
 }
 
-/** Run one document. `schema` parses `data`; data that does not parse is `badResponse`. */
 export async function runGraphql<T>(
   client: GitHubClient,
   auth: GitHubAuth,
@@ -127,7 +98,6 @@ export async function runGraphql<T>(
     : { ok: false, failure: { code: "badResponse", status: null } };
 }
 
-/** `answer`'s data, or the failure its errors stand for when there is none. */
 function required<T>(answer: GitHubResult<GraphqlAnswer<T>>, now: number): GitHubResult<T> {
   if (!answer.ok) {
     return answer;
@@ -138,23 +108,13 @@ function required<T>(answer: GitHubResult<GraphqlAnswer<T>>, now: number): GitHu
   return { ok: true, value: answer.value.data };
 }
 
-// --- the reader's pending review ---------------------------------------------------------
-
-/** A comment's address as GitHub answered it, kept only when it is an https github.com address
- * (`GitHubCommentUrl`): the card opens it as a link. Anything else is no address, never a
- * failure — the comment was still made. */
 export function commentUrl(raw: string | null | undefined): GitHubCommentUrl | null {
   const parsed = GitHubCommentUrl.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
 
-/** A side of the diff, as GitHub names it. */
 export type DiffSide = "LEFT" | "RIGHT";
 
-/** A comment already in a pending review, as much of it as matching needs. `line`/`startLine`
- * are numbered against the review's own commit (GitHub's `original*` fields, the current ones
- * only when those are missing); `side`/`startSide` come from the comment's thread, and are null
- * when the thread was not among those read. */
 export type PendingComment = {
   id: string;
   path: string;
@@ -163,23 +123,18 @@ export type PendingComment = {
   side: DiffSide | null;
   startSide: DiffSide | null;
   body: string;
-  /** The comment's page on GitHub, or null when GitHub gave none that is a github.com address. */
   url: GitHubCommentUrl | null;
 };
 
 export type PendingReview = {
   id: string;
-  /** The commit the review was started at — its lines are numbered against this diff. */
   commit: string | null;
   comments: PendingComment[];
-  /** Whether `comments` is the whole list (false past a hundred). */
   complete: boolean;
 };
 
 export type PendingLookup = {
   pullRequestId: string;
-  /** The reader's pending reviews on the pull request: none, one, or — which GitHub should never
-   * allow — more. */
   mine: PendingReview[];
 };
 
@@ -245,7 +200,6 @@ const RawPending = z.object({
     .nullable(),
 });
 
-/** The pull request's node id and the reader's pending reviews on it. */
 export async function findPendingReview(
   client: GitHubClient,
   auth: GitHubAuth,
@@ -269,7 +223,6 @@ export async function findPendingReview(
   if (pullRequest === null) {
     return { ok: false, failure: { code: "notFound" } };
   }
-  /** Each thread's sides, by its first comment's id. */
   const sides = new Map<string, { side: DiffSide | null; startSide: DiffSide | null }>();
   for (const thread of pullRequest.reviewThreads?.nodes ?? []) {
     const first = thread?.comments.nodes.find((node) => node !== null);
@@ -290,7 +243,6 @@ export async function findPendingReview(
               {
                 id: comment.id,
                 path: comment.path,
-                // Against the review's commit, not the pull request's head now.
                 line: comment.originalLine ?? comment.line,
                 startLine: comment.originalStartLine ?? comment.startLine,
                 side: sides.get(comment.id)?.side ?? null,
@@ -310,7 +262,6 @@ const RawStarted = z.object({
     .nullable(),
 });
 
-/** Start the reader's pending review on the pull request, at the reviewed commit. */
 export async function startPendingReview(
   client: GitHubClient,
   auth: GitHubAuth,
@@ -337,7 +288,6 @@ export async function startPendingReview(
     : { ok: true, value: id };
 }
 
-/** One comment as a line thread: GitHub's side of the diff, its path there, and its lines. */
 export type ThreadInput = {
   reviewId: string;
   path: string;
@@ -347,8 +297,6 @@ export type ThreadInput = {
   body: string;
 };
 
-/** The variables for a thread: a range names its first line and side; one line names neither,
- * so the input carries no `startLine` at all (`graphql-documents.ts` says why that is absence). */
 export function threadVariables(input: ThreadInput): Record<string, unknown> {
   return {
     reviewId: input.reviewId,
@@ -381,16 +329,12 @@ const RawThread = z.object({
     .nullable(),
 });
 
-/** What adding a thread came to: the thread and its comment — `pending` false when GitHub says the
- * comment is not a draft, which means the review was submitted on GitHub in the meantime — or
- * GitHub's `thread: null`: the line is not in its diff. */
 export type AddedThread =
   | {
       kind: "added";
       threadId: string;
       commentId: string;
       pending: boolean;
-      /** The new comment's page on GitHub (`commentUrl`), or null. */
       url: GitHubCommentUrl | null;
     }
   | { kind: "notInDiff" };
@@ -417,7 +361,6 @@ export async function addPendingThread(
     return { ok: false, failure: failureForErrors(errors, now) };
   }
   if (payload.thread === null) {
-    // Whatever error rode along, a null thread is GitHub declining the line.
     return { ok: true, value: { kind: "notInDiff" } };
   }
   const comment = payload.thread.comments.nodes.find((node) => node !== null) ?? null;
@@ -445,8 +388,6 @@ const RawCommentState = z.object({
     .nullable(),
 });
 
-/** Whether a comment is a pending draft the reader wrote — the only kind ever deleted. `gone`
- * is a comment GitHub no longer has (deleted, or its review discarded). */
 export type CommentState = "pendingMine" | "notPendingMine" | "gone";
 
 export async function commentState(
@@ -467,8 +408,6 @@ export async function commentState(
   }
   const { data, errors } = answer.value;
   if (data?.node == null) {
-    // Gone only when GitHub says so about this node; any other null (a forbidden token, an
-    // organisation's single sign-on) says nothing about the comment.
     return notFoundAt(errors, ["node"])
       ? { ok: true, value: "gone" }
       : {
@@ -490,8 +429,6 @@ const RawDeleted = z.object({
     .nullable(),
 });
 
-/** Delete one comment. Only ever called on one `commentState` just said is a pending draft of
- * the reader's. A comment already gone counts as deleted. */
 export async function deletePendingComment(
   client: GitHubClient,
   auth: GitHubAuth,
@@ -518,8 +455,6 @@ export async function deletePendingComment(
   return { ok: false, failure: failureForErrors(errors, now) };
 }
 
-/** The submit's one field, read without its name, which `never-submit.test.ts` holds to
- * `graphql-documents.ts` alone. */
 const RawSubmitted = z
   .record(
     z.string(),
@@ -531,8 +466,6 @@ const RawSubmitted = z
   )
   .refine((data) => Object.keys(data).length === 1);
 
-/** Submit the reader's pending review. Only `posting.ts`'s `submit` calls it, on the reader's
- * press of Submit. A blank summary is left out, so the review goes with its comments alone. */
 export async function submitPendingReview(
   client: GitHubClient,
   auth: GitHubAuth,
@@ -580,16 +513,11 @@ const RawPostedReviews = z.object({
   ),
 });
 
-/** A review the app posted into, as GitHub has it now. */
 export type PostedReview =
   | { kind: "gone" }
   | { kind: "submitted" }
   | { kind: "pending"; commentIds: ReadonlySet<string>; complete: boolean };
 
-/** Every review in `ids`, by id, in one request. A review GitHub no longer has (discarded on
- * GitHub) is `gone` — `nodes` answers null for it, beside a `NOT_FOUND` error at its own path
- * (`["nodes", i]`) that is the answer, not a failure. A null with any other error, or none, fails
- * the whole answer: nothing is concluded from it (see the header). */
 export async function postedReviews(
   client: GitHubClient,
   auth: GitHubAuth,
@@ -625,7 +553,6 @@ export async function postedReviews(
         complete: node.comments?.pageInfo.hasNextPage !== true,
       });
     } else {
-      // Submitted — or a state this file does not know, which offers nothing either.
       reviews.set(id, { kind: "submitted" });
     }
   }

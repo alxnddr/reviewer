@@ -42,13 +42,6 @@ import {
   type HistoryDeps,
 } from "./history";
 
-// The history file end to end, against real directories: the reviews `rvw emit` left, the
-// progress records the app keeps beside them, an open review, and GitHub's conversation through
-// the real reader over a fake transport — composed, written where the layout says, and compared
-// whole against `history.test.md`, a pull request with two reviews (the second only what changed
-// since the first), every kind of mark, one posted finding, and the fixture conversation. Then
-// the edges: nothing to say, a path that would leave the directory, and two asks at once.
-
 const PR = githubPullRequestOf({ owner: "Acme", repo: "Widget" }, 42);
 const OTHER = githubPullRequestOf({ owner: "acme", repo: "widget" }, 7);
 const SHA_BASE = "0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5";
@@ -74,7 +67,6 @@ function makeHome(): Home {
   return { home, env, reviews, progress: createProgressStore(join(home, "userData", "progress")) };
 }
 
-/** An artifact in the reviews directory as the `.reviewer.zip` `rvw emit --zip` writes, dated `at`. */
 function emit(home: Home, name: string, draft: ReviewArtifactDraft, at: string): string {
   const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(draft)));
   const zipped = sealed.ok ? zipReview(sealed.files, `${name}.reviewer`) : null;
@@ -153,7 +145,6 @@ function secondReview(): ReviewArtifactDraft {
   };
 }
 
-/** The second review, open in a tab, its text for the author refined by the reader. */
 function openSecond(path: string): Session {
   return Session.parse({
     id: "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f",
@@ -177,7 +168,6 @@ function openSecond(path: string): Session {
   });
 }
 
-/** GitHub's conversation through the real reader, over a transport that answers `body`. */
 function conversationFrom(body: string): HistoryDeps["conversation"] {
   const fake = fakeTransport(() => jsonResponse(body));
   const client = createGitHubClient({
@@ -214,7 +204,6 @@ function depsFor(home: Home, overrides: Partial<HistoryDeps> = {}): HistoryDeps 
   };
 }
 
-/** A written file with the temp home written as `<home>`, so it compares across runs. */
 function readWritten(home: Home, path: string): string {
   return readFileSync(path, "utf8").replaceAll(home.home, "<home>");
 }
@@ -224,7 +213,6 @@ describe("writePullRequestHistory", () => {
     const home = makeHome();
     const first = emit(home, "first", firstReview(), "2026-12-01T10:00:00Z");
     const second = emit(home, "second", secondReview(), "2026-12-06T10:00:00Z");
-    // Another pull request's review in the same directory is not this one's history.
     emit(home, "other", { ...firstReview(), pr: OTHER }, "2026-12-03T10:00:00Z");
     await home.progress.write(first, {
       ...NO_PROGRESS,
@@ -261,9 +249,6 @@ describe("writePullRequestHistory", () => {
   });
 
   it("finds the reader's marks and what was posted when the reviews directory is reached through a link", async () => {
-    // `RVW_HOME` a link to a real directory: the listing names an artifact through the link, while
-    // the guard opens it by its real path and the session writes its marks (and the poster its
-    // record) under that one. The history must find them whichever path it was handed.
     const home = makeHome();
     const real = join(home.home, "real-rvw");
     mkdirSync(join(real, "reviews"), { recursive: true });
@@ -369,7 +354,6 @@ describe("historyLocation", () => {
   });
 
   it("cannot be made to leave the history directory", () => {
-    // The schemas refuse these names; the layout's tripwire refuses them again after the join.
     for (const [owner, repo] of [
       ["..", "widget"],
       ["acme", "../x"],

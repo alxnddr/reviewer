@@ -12,10 +12,6 @@ import {
 import { AGENT_COMMAND_MAX } from "./agent-command";
 import type { PullRequest } from "./pull-request";
 
-// The command's rows are validated in both directions by the registry, so each answer main gives
-// must parse, and the shape beside it must not: a schema that took the neighbour would let a
-// field drift without either side noticing.
-
 const PR: PullRequest = { host: "github.com", owner: "acme", repo: "api", number: 91 };
 const SHA = "a".repeat(40);
 const AT = "2026-12-10T09:00:00.000Z";
@@ -194,7 +190,6 @@ describe("run", () => {
   });
 
   it("refuses a path or a program, which a run never names, and a prompt that holds NUL", () => {
-    // Unknown keys are stripped, so a path the window adds never reaches main as a value.
     expect(
       CommandRunRequest.parse({ ...request, kind: "review", worktree: "/tmp/x", program: "sh" }),
     ).toEqual({ ...request, kind: "review" });

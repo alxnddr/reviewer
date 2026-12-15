@@ -3,10 +3,6 @@ import { githubPullRequestOf } from "../../shared/pull-request";
 import type { NotificationText, ToldPullRequest } from "../../shared/queue-watch";
 import { ANNOUNCEMENT, createTeller, type NotificationEvents, type TellSurface } from "./tell";
 
-// How the background check tells the reader (`tell.ts`), against a fake of what Electron would do:
-// each notification shown is recorded with the callbacks macOS would fire, and the test plays
-// macOS by calling them. Nothing here shows a notification or touches the Dock.
-
 const API_91: ToldPullRequest = {
   pullRequest: githubPullRequestOf({ owner: "acme", repo: "api" }, 91),
   title: "Retry uploads with backoff",
@@ -34,7 +30,6 @@ function fakeSurface(options: { focused?: boolean } = {}) {
     surface,
     calls,
     shown,
-    /** The callbacks of the last notification shown. */
     last: (): NotificationEvents => {
       const entry = shown.at(-1);
       if (entry === undefined) {

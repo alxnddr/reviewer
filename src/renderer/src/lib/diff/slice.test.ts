@@ -25,11 +25,6 @@ import {
   sliceRows,
 } from "./slice";
 
-// The slice is patch text the app writes and Pierre parses, so each case asserts both halves:
-// the text (what was selected, and the header that numbers it) and the parse (that the library
-// reads it back as the same lines at the same numbers — the property the diff pane's own
-// rendering depends on).
-
 function fileOf(patch: string, path: string): PatchFile {
   const file = parsePatch(patch, `slice-test:${path}`).find((candidate) => candidate.path === path);
   if (file === undefined) {
@@ -44,8 +39,6 @@ function span(startLine: number, endLine: number, side: ReferenceSpan["side"] = 
   return { side, startLine, endLine };
 }
 
-/** The parsed slice's rows as `marker+number:text`, read through the same walk the app reads
- * every diff with — so the assertion is about what Pierre will draw, not about the text. */
 function drawn(file: PatchFile, at: ReferenceSpan): string[] {
   const slice = diffSlice(file, at);
   if (slice === null) {
@@ -65,7 +58,6 @@ function drawn(file: PatchFile, at: ReferenceSpan): string[] {
 
 describe("slicePatch", () => {
   it("cuts an additions range with the line it replaced, numbered as in the file", () => {
-    // ONE_HUNK_PATCH: context 8–10, `-old11` replaced by `+new11..13`, context 14–16 (new).
     expect(slicePatch(foo, span(10, 12))?.text).toBe(
       [
         "diff --git a/src/foo.ts b/src/foo.ts",
@@ -100,8 +92,6 @@ describe("slicePatch", () => {
   });
 
   it("leaves a change that only touches an end of the range to its neighbour", () => {
-    // 8–10 is the context just above the change: the change starts at the cursor 11, past the
-    // range's end, so none of it comes along.
     expect(drawn(foo, span(8, 10))).toEqual([" 8:ctx8", " 9:ctx9", " 10:ctx10"]);
     expect(slicePatch(foo, span(8, 10))?.changed).toEqual({ deletions: 0, additions: 0 });
   });
@@ -121,14 +111,11 @@ describe("slicePatch", () => {
       ].join("\n"),
       "r.txt",
     );
-    // `-b` sits between new lines 1 and 2: inside 1–3, at the edge of 2–3.
     expect(drawn(removal, span(1, 3))).toEqual([" 1:a", "-2:b", " 2:c", " 3:d"]);
     expect(drawn(removal, span(2, 3))).toEqual([" 2:c", " 3:d"]);
   });
 
   it("takes only the old lines facing a range cut from the middle of a long rewrite", () => {
-    // One change block: sixty old lines replaced by sixty new ones. Three new lines from its
-    // middle bring the three old lines split draws beside them, never the other fifty-seven.
     const count = 60;
     const rewrite = fileOf(
       [
@@ -154,15 +141,12 @@ describe("slicePatch", () => {
       "+21:new21",
       "+22:new22",
     ]);
-    // Reaching an end of the block takes the rest of the other side from that end.
     expect(slicePatch(rewrite, span(1, 2))?.changed).toEqual({ deletions: 2, additions: 2 });
     expect(slicePatch(rewrite, span(59, 60))?.changed).toEqual({ deletions: 2, additions: 2 });
     expect(slicePatch(rewrite, span(1, count))?.rows).toEqual({ unified: 120, split: 60 });
   });
 
   it("widens to the rest of the other side where the range holds an end of a lopsided change", () => {
-    // Five old lines replaced by two: the range holding the last new line takes the old lines
-    // from its own offset to the end; the one holding only the first takes just its partner.
     const lopsided = fileOf(
       [
         "diff --git a/l.ts b/l.ts",
@@ -181,9 +165,7 @@ describe("slicePatch", () => {
       "l.ts",
     );
     expect(drawn(lopsided, span(2, 2))).toEqual(["-2:a2", "-3:a3", "-4:a4", "-5:a5", "+2:b2"]);
-    // Holding the first new line and not the last: from the start, up to its partner.
     expect(drawn(lopsided, span(1, 1))).toEqual(["-1:a1", "+1:b1"]);
-    // A deletions range in the middle of the five faces no new line at all.
     expect(drawn(lopsided, span(3, 4, "deletions"))).toEqual(["-3:a3", "-4:a4"]);
   });
 
@@ -480,7 +462,6 @@ describe("focusSelection", () => {
       end: 12,
       side: "additions",
     });
-    // A context line has a number on each side; the additions' is the one the range names.
     expect(focusSelection(slice.fileDiff, "additions", { startLine: 10, endLine: 10 })).toEqual({
       start: 10,
       end: 10,

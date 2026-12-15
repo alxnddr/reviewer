@@ -12,12 +12,6 @@ import {
 } from "./pull-request-history";
 import type { ReviewArtifact, ReviewComment } from "./review";
 
-// The composer's edges, each against the text it writes. The whole file, for a pull request with
-// two reviews, every kind of mark, a posted finding and the fixture conversation, is held by
-// `main/pull-request/history.test.ts` against `history.test.md`; these hold what that one file
-// cannot show at once: quoted text that tries to leave its block, the honest sentences for what
-// is missing, and a posting record that is not the review's.
-
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 42);
 const HEAD = "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345";
 const EARLIER = "9a8b7c6d5e4f30211f2e3d4c5b6a798812345678";
@@ -112,7 +106,6 @@ function compose(overrides: Partial<HistoryInput> = {}): string {
   });
 }
 
-/** Every heading of the file as a reader of the markdown sees it, nested ones included. */
 function headings(text: string): string[] {
   const found: string[] = [];
   const visit = (nodes: readonly RootContent[]): void => {
@@ -133,7 +126,6 @@ function headingText(heading: Heading): string {
   return heading.children.map((child) => ("value" in child ? child.value : "")).join("");
 }
 
-/** The block after the heading `marker`: its lines past the blank one, up to the next blank. */
 function after(text: string, marker: string): string {
   const lines = text.split("\n");
   const from = lines.indexOf(marker) + 2;

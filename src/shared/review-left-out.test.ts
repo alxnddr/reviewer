@@ -1,20 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { leftOutOf, ReviewLeftOut, withoutUnknownKeys } from "./review-left-out";
 
-// The record's own rules, and the removal's two properties a whole open cannot show: where a key
-// is removed, and what is shared rather than copied. What a read leaves out of a file is held
-// through `importReview` in `review.test.ts`, which is where a reader meets it.
-
 describe("withoutUnknownKeys", () => {
-  /** `value[key]` for an object or array, else undefined. */
   const member = (value: unknown, key: string): unknown =>
     typeof value === "object" && value !== null
       ? Object.entries(value).find(([name]) => name === key)?.[1]
       : undefined;
 
   it("removes a key at the path reported and nowhere else", () => {
-    // `note` is reported at the root only. The layer is on a reported path too (its `focus`), so
-    // the removal walks through it, and its own `note` stays.
     const document = { note: "top", layers: [{ note: "layer's own", label: "L", focus: 1 }] };
     const reported = [
       { path: [], keys: ["note"] },
@@ -39,10 +32,8 @@ describe("withoutUnknownKeys", () => {
       overview: { title: "T", visual: untouched },
       layers: [{ label: "A" }, sibling],
     });
-    // Shared, not copied: an object off the path is the same reference.
     expect(member(result, "overview")).toBe(document.overview);
     expect(member(member(result, "layers"), "1")).toBe(sibling);
-    // And the input is left as it was.
     expect(document.layers[0]).toEqual({ label: "A", focus: 1 });
   });
 
@@ -54,7 +45,6 @@ describe("withoutUnknownKeys", () => {
     const document = { comments: [{ body: "b", deep }], layers: [{ label: "A", focus: 1 }] };
     const result = withoutUnknownKeys(document, [{ path: ["layers", 0], keys: ["focus"] }]);
 
-    // `toBe`, not `toEqual`: a deep comparison would recurse 100000 levels itself.
     expect(member(result, "comments")).toBe(document.comments);
   });
 });

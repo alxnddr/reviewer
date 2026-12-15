@@ -2,25 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// One rule about how the reader's location changes, held against the source as the backstop
-// to the compiler.
-//
-// History is only as good as its coverage: every move that changes where the reader is has to
-// record the place it leaves, or Back skips it. So the location fields — `surface`,
-// `activeLayerId`, `history` (`slice.ts`'s `LocationKey`) — are written by two functions,
-// `navigate` and `travelTo`, which mint a `Move`, and by `moveSlice`, which writes one. The
-// compiler holds most of that: `setSlice` takes a `SliceWrite`, which has no location keys, and
-// `moveSlice` takes only a `Move`, whose brand only `slice.ts` casts to. What it cannot see is a
-// cast elsewhere, or a slice written through a bare `set({ sessions })` — both typecheck, both
-// land the reader correctly, and neither records a step. So the spelling is asserted here.
-//
-// This replaced `doc-trip.test.ts`, which held the same kind of rule for the one field the
-// overview's *trip* hung off (`overviewOpen: false` only through `leaveDoc`); `overviewOpen` is
-// now `surface`, one of three pages, and the rules hold the same claim over it. A destination is
-// built by `slice.ts`'s `toPage` and `toDiff`, so no other store module spells the key even to
-// say where to go. The preview harness seeds open pages and is the one other file allowed to say
-// so; the slice factory is where the defaults and the reseat live.
-
 const RENDERER_ROOT = join(__dirname, "..", "..");
 
 function sourceFiles(dir: string): string[] {
@@ -36,9 +17,6 @@ function sourceFiles(dir: string): string[] {
   return found;
 }
 
-/** The source with its comments taken out, so prose that names a field ("history: Back from the
- * file…") is not read as a write. Crude — a `//` inside a string would cut it short — and enough
- * for the store, which has no such string. */
 function code(path: string): string {
   return readFileSync(path, "utf8")
     .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
@@ -72,8 +50,6 @@ describe("the reader's location", () => {
   });
 
   it("every store module that moves the reader does so through the one door", () => {
-    // The floor under the rules above: they would also pass if the moves were deleted and the
-    // fields never written at all.
     for (const file of ["stores/review/walkthrough.ts", "stores/review/progress.ts"]) {
       const source = code(join(RENDERER_ROOT, file));
       expect(source, file).toMatch(/moveSlice\(/u);

@@ -51,7 +51,6 @@ describe("pullRequestFailureMessage", () => {
     expect(unfinished).toContain(`git -C '/code/w' worktree unlock ${quoted}`);
     expect(unfinished).toContain(`git -C '/code/w' worktree remove --force ${quoted}`);
 
-    // A lock someone took on purpose says nothing about the tree: unlock, and nothing more.
     for (const reason of ["on a removable drive", ""]) {
       const deliberate = locked(reason);
       expect(deliberate).toContain(`git -C '/code/w' worktree unlock ${quoted}`);
@@ -59,7 +58,6 @@ describe("pullRequestFailureMessage", () => {
       expect(deliberate).not.toContain("never finished");
     }
     expect(locked("on a removable drive")).toContain("(on a removable drive)");
-    // Never a placeholder for the reader to fill in.
     expect(unfinished).not.toContain("<path>");
   });
 

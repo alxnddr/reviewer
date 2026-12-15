@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ReviewLayer } from "../../../shared/review";
 import { chapterTarget } from "./chapter-link";
 
-// Where a `<Chapter label>` goes: one layer, numbered as the rail numbers it, or nowhere.
-
 const layers: ReviewLayer[] = [
   { id: "l1", label: "Contract", ranges: [] },
   { id: "l2", label: "Wire", ranges: [], parent: "l1" },

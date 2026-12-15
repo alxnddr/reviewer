@@ -1,11 +1,8 @@
 import type { GitFailure } from "../../../shared/git";
 import { assertNever } from "../../../shared/assert";
 
-/** Shared with GitFailureText, which renders the path portion in mono. */
 export const NOT_A_REPO_SUFFIX = " is not a git repository.";
 
-/** User-facing sentence for each GitFailure code (stderr never crosses IPC, bar the one
- * scrubbed line `remoteFailed` carries — `shared/git.ts` says why). */
 export function gitFailureMessage(failure: GitFailure): string {
   switch (failure.code) {
     case "gitMissing":
@@ -22,9 +19,6 @@ export function gitFailureMessage(failure: GitFailure): string {
       return "git took too long to answer.";
     case "unexpected":
       return "git failed unexpectedly. Check the application logs.";
-    // The remote's answers (a fetch, a clone). Each one ends on what the reader can do,
-    // because none of them is the app's to fix: git runs with the reader's own credentials,
-    // and the sentences say so rather than implying the app holds any.
     case "authFailed":
       return "git could not sign in to the remote. It uses your own credentials — an SSH key or a credential helper — so check that a plain git fetch of this repository works in a terminal. An organization that enforces single sign-on needs the credential authorized for it.";
     case "remoteNotFound":

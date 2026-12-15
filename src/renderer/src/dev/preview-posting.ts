@@ -9,12 +9,6 @@ import { NO_POSTING, type PostingState } from "../lib/github-posting";
 import type { GitHubCheckState } from "../lib/github-links";
 import { buildPathsPatch } from "../../../shared/diff/fixtures";
 
-// The posting scenes (`components/PostSheet.tsx`, the rail's foot in `GitHubPosting.tsx`, and a
-// card's "For the author" header), as data `preview.ts` seeds: the comments, where they stand on
-// GitHub, the reader's marks, GitHub's diff check, the open conversations GitHub answered, who the
-// window can post as, and whether the sheet is open. Dev-only, like the harness.
-
-/** The pull request the posting scenes are reviews of. */
 export const POSTING_PR: PullRequest = {
   host: "github.com",
   owner: "acme",
@@ -22,10 +16,8 @@ export const POSTING_PR: PullRequest = {
   number: 42,
 };
 
-/** The commit the review read, which GitHub's head still is unless a scene moves it. */
 export const POSTING_HEAD: CommitSha = "2".repeat(40);
 
-/** The files the comments sit on, each `POSTING_LINES` lines added. */
 export const POSTING_PATHS = ["src/retry.ts", "src/widget.ts", "src/legacy.ts", "README.md"];
 export const POSTING_LINES = 40;
 
@@ -36,10 +28,7 @@ export type PostingScene = {
   status: GitHubStatus;
   check: GitHubCheckState | null;
   activity: GitHubPullRequestActivity | null;
-  /** The Post to GitHub sheet is open over the diff. */
   sheetOpen: boolean;
-  /** Where the review opens: on the diff, or on its overview, whose pull request block ends with
-   * the pending line (drafts pending, comments ready, Post to GitHub…). */
   opensOn: "diff" | "overview";
   patch: string;
 };
@@ -65,7 +54,6 @@ function posted(
 
 const id = (n: number): string => `d0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-/** Six comments with text for the author, one finding without any, over the four files. */
 function postingComments(): Comment[] {
   const rows: [file: string, line: number, body: string, postable: string | null][] = [
     [
@@ -139,8 +127,6 @@ const WIDE_BLOCKS = [
   `See ${WIDE_URL} and ${"unbroken".repeat(20)}.`,
 ].join("\n");
 
-/** `POSTING_PATHS` with `src/retry.ts` rewritten rather than added, so split draws it in two
- * columns. */
 function modifiedRetryPatch(): string {
   const old = Array.from({ length: POSTING_LINES }, (_, line) => `-export const v0_${line} = 0;`);
   const now = Array.from(
@@ -160,8 +146,6 @@ function modifiedRetryPatch(): string {
   return retry + buildPathsPatch(POSTING_PATHS.slice(1), POSTING_LINES);
 }
 
-/** `postingComments` with the first one's body, evidence and text for the author each holding a
- * 200-character code line, a twelve-column table and a long unbroken URL and word. */
 function wideComments(): Comment[] {
   const [first, ...rest] = postingComments();
   if (first === undefined) {
@@ -178,8 +162,6 @@ function wideComments(): Comment[] {
   ];
 }
 
-/** A review of a hundred and thirty comments, for the sheet that scrolls and the "Post 100 of
- * 130" its button says. */
 function manyComments(): Comment[] {
   return Array.from({ length: 130 }, (_, index) => ({
     id: id(200 + index),
@@ -192,7 +174,6 @@ function manyComments(): Comment[] {
   }));
 }
 
-/** lee's open thread on `src/retry.ts:6`, where the first comment is. */
 const LEE_THREAD: GitHubReviewThread = {
   path: "src/retry.ts",
   side: "RIGHT",
@@ -215,7 +196,6 @@ const ACTIVITY: GitHubPullRequestActivity = {
   closes: [],
 };
 
-/** GitHub's diff at the reviewed commit leaves `src/legacy.ts` out. */
 function outside(comments: readonly Comment[]): GitHubCheckState {
   return {
     status: "checked",
@@ -243,7 +223,6 @@ function base(comments: Comment[], overrides: Partial<PostingScene> = {}): Posti
   };
 }
 
-/** Two pending (the second edited since), one submitted, one held back, the rest ready. */
 function mixed(comments: Comment[]): Partial<PostingScene> {
   const [, second, third, fourth, , sixth] = comments;
   let discards = NO_DISCARDS;
@@ -264,7 +243,6 @@ function mixed(comments: Comment[]): Partial<PostingScene> {
                   third.id,
                   {
                     state: "pending" as const,
-                    // A digest of other words: the text on screen was edited after it went.
                     postable: "0".repeat(64),
                     url: "https://github.com/acme/widget/pull/42#discussion_r191000003",
                   },
@@ -278,11 +256,9 @@ function mixed(comments: Comment[]): Partial<PostingScene> {
   };
 }
 
-/** The scene `name` names, or undefined for one this file does not hold. */
 export function postingScene(name: string): PostingScene | undefined {
   const comments = postingComments();
   const [first, second, third, fourth, fifth, sixth] = comments;
-  // Every comment that can go is on GitHub: pending, and the last one submitted.
   const allPosted: PostingState = {
     ...NO_POSTING,
     posted: {
@@ -315,7 +291,6 @@ export function postingScene(name: string): PostingScene | undefined {
         status: SIGN_IN_LOST,
         posting: {
           ...NO_POSTING,
-          // One card's Post, refused.
           stopped: {
             failure: { code: "unauthorized" },
             ids: first === undefined ? [] : [first.id],
@@ -353,7 +328,6 @@ export function postingScene(name: string): PostingScene | undefined {
           },
         },
       });
-    // One comment whose every text holds a wide block: on the sheet, on the diff, on the Summary.
     case "post-sheet-wide":
       return base(wideComments(), { patch: modifiedRetryPatch() });
     case "comments-pr-wide":
@@ -370,8 +344,6 @@ export function postingScene(name: string): PostingScene | undefined {
       return base(comments, { sheetOpen: false, status: NO_CONNECTION });
     case "comments-pr-foot":
       return base(comments, { ...mixed(comments), sheetOpen: false });
-    // The overview's pending line: comments ready and nothing on GitHub yet; drafts pending and
-    // comments ready together; and everything on GitHub, where only the drafts are said.
     case "overview-post-ready":
       return base(comments, { sheetOpen: false, opensOn: "overview" });
     case "overview-post-pending-ready":

@@ -4,9 +4,6 @@ import { githubPullRequestOf } from "../../../shared/pull-request";
 import type { PressCommand } from "../stores/agent-command";
 import { elapsed, runLine, STILL_RUNNING_MS, type RunLine } from "./command-run-line";
 
-// The line under a press of Review, one test per row of the design's table (A.5 as amended): what
-// a run says in each state, what a refused press says it did instead, and which copy each offers.
-
 const PR = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
 const STARTED = "2026-12-10T10:00:00.000Z";
 const AT = Date.parse(STARTED);
@@ -120,7 +117,6 @@ describe("runLine, for a run", () => {
   });
 
   it("reads every exit main reports as exited as the program's own, with its last lines", () => {
-    // A script whose own command was not found exits 127 too; that is not env's word.
     for (const code of [127, 126]) {
       const tail = "review-in-herdr: line 4: herdr: command not found";
       expect(
@@ -136,8 +132,6 @@ describe("runLine, for a run", () => {
   });
 
   it("reads env's words in a tail as the program's own, even env's line about the program itself", () => {
-    // `#!/usr/bin/env python` with no python: the script started, and its own env answered. Main
-    // alone decides that env started nothing, from its whole line (`envStartedNothing`).
     for (const [code, tail] of [
       [127, "env: python: No such file or directory"],
       [126, "env: node: Permission denied"],
@@ -225,7 +219,6 @@ describe("runLine, for a run", () => {
     ).toContain(
       `held ".", a folder that isn't a full path, and "/w/acme/api-91/bin", a folder inside`,
     );
-    // The script's PATH could not be read back.
     expect(ended([])).toEqual(
       said(
         "review-in-herdr didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in Settings ▸ GitHub to see which.",

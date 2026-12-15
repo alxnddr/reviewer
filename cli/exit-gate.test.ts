@@ -32,31 +32,10 @@ import {
   type RvwResult,
 } from "./fixtures";
 
-// Real processes, so not the 5s default — see `SPAWN_SUITE_TIMEOUT_MS` for why and how long.
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS, hookTimeout: SPAWN_SUITE_TIMEOUT_MS });
-
-// The exit gate. What is proven here is the composed claim: an agent, with nothing but the
-// distributed `rvw` bundle, presents a **complete** and **valid** review of a repo that is not
-// the Reviewer checkout, and it opens with zero manual fixing.
-//
-// So every command below is spawned as `node dist/rvw.js` with the foreign repo as cwd — the
-// bundle boundary and the repo boundary are both real, and the draft is a folder of files, as an
-// agent writes it. Nothing is mocked, and nothing
-// short-circuits into the in-process cores except the final step, which is the *app's* own open
-// and render path reading the bytes the CLI actually wrote.
-//
-// A green happy path is not a passed gate, so the two negatives are asserted with the same
-// force as the positive: a draft that forgets a changed file is caught by `check
-// --require-complete` with the exact uncovered file (exit 1), and a mis-anchored draft is
-// caught before any bytes reach disk (`emit`, exit 1) and again on the wire (`check`, exit 1)
-// with the exact locator. Neither ever reads ready. And the two files a machine cannot score —
-// a binary and a pure rename — are reported non-coverable, never handed to the agent as work.
 
 const ARTIFACT = "walkthrough.reviewer";
 
-// The walkthrough the agent authors, in reading order (the app re-sorts nothing). Its
-// anchors are not invented here — `authored anchors are read from the printed universe` proves
-// every one of them falls inside a span `rvw diff --json` listed for this range.
 const ENGINE_LAYER: ReviewLayerDraft = {
   label: "Engine",
   summary: "Two entry points rewritten, far apart in the file",
@@ -76,7 +55,6 @@ const UTIL_LAYER: ReviewLayerDraft = {
     { file: "src/util.ts", side: "additions", startLine: 2, endLine: 2 },
   ],
 };
-/** The layer the agent adds *because coverage told it to* — the one file a walkthrough forgets. */
 const CHANGELOG_LAYER: ReviewLayerDraft = {
   label: "Changelog",
   summary: "The change is announced",
@@ -100,9 +78,6 @@ const COMMENTS: ReviewComment[] = [
   },
 ];
 
-/** The anchor an agent could only produce by guessing: `src/engine.ts` is in the diff, but no
- * hunk of it covers line 900. Both deny-paths (`emit`'s pre-write gate and `check`'s
- * on-the-wire check) must name exactly this locator. */
 const MIS_ANCHOR: ReviewAnchor = {
   file: "src/engine.ts",
   side: "additions",
@@ -111,8 +86,6 @@ const MIS_ANCHOR: ReviewAnchor = {
 };
 const MIS_ANCHOR_LOCATOR = "src/engine.ts additions 900-901";
 
-/** The draft an agent hands `rvw`: only what it authored. The range and its patch are the
- * CLI's to work out and capture. */
 type Draft = {
   overview?: ReviewOverview | undefined;
   comments?: ReviewComment[] | undefined;
@@ -131,8 +104,6 @@ let repo: ForeignRepo;
 beforeAll(() => {
   cli = installBundle();
   repo = walkthroughRepo();
-  // Both boundaries the gate rests on, asserted rather than assumed: the bundle carries its own
-  // `@pierre/diffs`, and the repo it reviews has no dependencies to lend it.
   expect(existsSync(cli.bundle)).toBe(true);
   expect(existsSync(join(cli.root, "node_modules"))).toBe(false);
   expect(existsSync(join(repo.path, "node_modules"))).toBe(false);
@@ -143,9 +114,6 @@ afterAll(() => {
   rmSync(repo.path, { recursive: true, force: true });
 });
 
-/** Every `rvw` call in this suite runs the bundle under Node from inside the foreign repo, so
- * the defaulted `--repo` is the repo being reviewed and the Reviewer checkout is never on the
- * path. */
 function run(...args: readonly string[]): RvwResult {
   return rvw(cli, repo, args);
 }
@@ -154,14 +122,10 @@ function range(): string[] {
   return ["--base", repo.base, "--head", repo.head];
 }
 
-/** Both streams, for a failure message that shows whichever one carried the reason. */
 function output(result: RvwResult): string {
   return `${result.stdout}${result.stderr}`;
 }
 
-/** `rvw emit` of `draft`, a draft folder pinned to the range, kept outside the repo so each test
- * emits its own. `--no-open` because the assertion is about the artifact, not the window; the
- * default-on launch is proven in `emit.test.ts` on a platform with no app to launch. */
 function emitFolder(
   draft: Draft,
   ...args: readonly string[]
@@ -174,8 +138,6 @@ function emit(draft: Draft, ...args: readonly string[]): RvwResult {
   return emitFolder(draft, ...args).result;
 }
 
-/** The draft `rvw init` starts in the repo, with `draft`'s files written into it by hand, for the
- * runs that name no draft. Removed again by the caller. */
 function initDraft(draft: Draft, ...initArgs: readonly string[]): string {
   const root = join(repo.path, ".rvw", "review");
   rmSync(root, { recursive: true, force: true });
@@ -202,11 +164,7 @@ function universe(): FileUniverse[] {
   return JSON.parse(result.stdout) as FileUniverse[];
 }
 
-/** Emit the complete walkthrough and assert the artifact reached disk — the step every later
- * assertion reads from, factored out so the loop test and the open-in-app test each drive the
- * real `rvw emit` rather than sharing one run's leftovers. */
 function emitComplete(out: string): void {
-  // A review is never replaced, so a later test's emit to the same name clears the earlier one.
   rmSync(join(repo.path, out), { recursive: true, force: true });
   const result = emit(COMPLETE_DRAFT, "--out", out);
   expect(result.status, output(result)).toBe(0);
@@ -221,8 +179,6 @@ async function readArtifact(out: string): Promise<ReviewArtifact> {
   return loaded.artifact;
 }
 
-/** True when the anchor lies inside a contiguous changed span the universe listed for its file
- * and side — i.e. the line number was read, not guessed. */
 function withinUniverse(files: readonly FileUniverse[], anchor: ReviewAnchor): boolean {
   const file = files.find((candidate) => candidate.file === anchor.file);
   if (file === undefined || !file.coverable) {
@@ -236,8 +192,6 @@ function withinUniverse(files: readonly FileUniverse[], anchor: ReviewAnchor): b
   );
 }
 
-/** Deterministic identity so an open stays reproducible: the app assigns this on open
- * (crypto.randomUUID); the gate pins it. */
 function stamp(): ReviewStamp {
   let n = 0;
   return { newId: () => `id-${(n += 1)}` };
@@ -245,8 +199,6 @@ function stamp(): ReviewStamp {
 
 const UI: CommentUiState = { editing: null, draft: null };
 
-/** Where the app's render path put a comment: `lineNumber` is the placed line (0 = pinned to the
- * file header) and `outdated` is the resolver verdict CodeView renders. */
 type PlacedAnnotation = { lineNumber: number; outdated: boolean };
 
 function annotationFor(items: ReturnType<typeof buildDiffItems>, file: string): PlacedAnnotation {
@@ -261,7 +213,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
   it("authored anchors are read from the printed universe, not guessed", () => {
     const files = universe();
 
-    // The listing an agent reads: five changed files, the two unscoreable ones named as such.
     expect(files.map((file) => file.file)).toEqual([
       "assets/logo.png",
       "docs/CHANGELOG.md",
@@ -269,8 +220,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       "src/new-name.ts",
       "src/util.ts",
     ]);
-    // `src/engine.ts` is the multi-hunk file: two changed regions, both sides, far apart. An
-    // anchor authored off a single-hunk assumption would miss the second.
     expect(files.find((file) => file.file === "src/engine.ts")).toEqual({
       file: "src/engine.ts",
       status: "modified",
@@ -281,8 +230,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
         { side: "additions", startLine: 2, endLine: 2 },
         { side: "additions", startLine: 18, endLine: 18 },
       ],
-      // Where an anchor may sit: each region's whole hunk, context included — wider than the
-      // changed line it carries, which is the room a `pre-existing` finding is pinned in.
       hunks: [
         { side: "deletions", startLine: 1, endLine: 5 },
         { side: "deletions", startLine: 15, endLine: 20 },
@@ -291,9 +238,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       ],
     });
 
-    // Every anchor of the walkthrough — comment and layer range alike — falls inside a span the
-    // universe printed. This is what makes the fixture's line numbers evidence rather than
-    // coincidence: change the diff and this fails before any coverage number does.
     const authored: ReviewAnchor[] = [
       ...COMMENTS,
       ...(COMPLETE_DRAFT.layers ?? []).flatMap((layer) => layer.ranges ?? []),
@@ -301,14 +245,10 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     for (const anchor of authored) {
       expect(withinUniverse(files, anchor), `${anchor.file} ${anchor.side}`).toBe(true);
     }
-    // And the guessed one does not — the universe would have told the agent so.
     expect(withinUniverse(files, MIS_ANCHOR)).toBe(false);
   });
 
   it("prints the same diff the gate judges against, so nothing has to be reproduced by hand", async () => {
-    // The reason `rvw diff` exists: the authoring instructions used to hand the agent a git
-    // incantation to run itself, and any drift from the CLI's own capture would mean anchors
-    // authored against different path bytes. One capture, one output.
     const printed = run("diff", ...range());
     expect(printed.status, output(printed)).toBe(0);
 
@@ -335,9 +275,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       hunks: [],
     });
 
-    // The honesty that matters is in the *coverage* report an agent acts on: both files appear,
-    // both as `nonCoverable`, neither in the denominator and neither in the uncovered spans. A
-    // tool that counted them would send the agent to write a layer over bytes it cannot anchor.
     const out = "gap.reviewer";
     expect(emit(GAP_DRAFT, "--out", out).status).toBe(0);
     const scored = run("check", out, "--coverage", "--json");
@@ -354,8 +291,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       status: "nonCoverable",
       reason: "pureRename",
     });
-    // Eight coverable changed lines: CHANGELOG 2, engine 4, util 2. Not ten — the two
-    // non-coverable files contribute nothing to either side of the ratio.
     expect(report.coverage.headline.coverableChangedLines).toBe(8);
     for (const span of report.coverage.uncoveredSpans) {
       expect(span.file).not.toBe("assets/logo.png");
@@ -367,15 +302,11 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     const files = universe();
     expect(files.length).toBe(5);
 
-    // 1. The draft that forgets `docs/CHANGELOG.md` — the file easy to leave out of every
-    // layer. It is a perfectly valid review, so it emits, and the artifact is real.
     const gapOut = "loop.gap.reviewer";
     const emitted = emit(GAP_DRAFT, "--out", gapOut);
     expect(emitted.status, output(emitted)).toBe(0);
     expect(existsSync(join(repo.path, gapOut))).toBe(true);
 
-    // 2. Coverage is advisory, so asking for it exits 0: the gap is a fact reported with its
-    // file, not yet a verdict — and the flattened spans stay out of the text channel.
     const advisory = run("check", gapOut, "--coverage");
     expect(advisory.status, output(advisory)).toBe(0);
     expect(advisory.stdout).toContain("uncovered      docs/CHANGELOG.md");
@@ -383,8 +314,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     expect(advisory.stdout).not.toContain("uncovered spans:");
     expect(advisory.stderr).toContain("warning: a coverable changed line is in no layer");
 
-    // 3. The same gap under the opt-in gate is a refusal, with the same locator in --json. This
-    // is the negative the gate turns on: a review missing a whole changed file never reads ready.
     const gated = run("check", gapOut, "--require-complete");
     expect(gated.status, output(gated)).toBe(1);
     expect(gated.stdout).toContain("uncovered      docs/CHANGELOG.md");
@@ -397,8 +326,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       { file: "docs/CHANGELOG.md", side: "additions", startLine: 2, endLine: 3 },
     ]);
 
-    // 4. The agent adds the layer coverage asked for and re-emits. Now every coverable changed
-    // line is in some layer, and the gate that just refused passes on the same range and core.
     emitComplete(ARTIFACT);
     const checked = run("check", ARTIFACT, "--require-complete");
     expect(checked.status, output(checked)).toBe(0);
@@ -406,8 +333,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     expect(checked.stdout).toContain("coverage 100% (8/8 changed lines)");
     expect(checked.stdout).toContain("ready to hand over");
 
-    // The artifact describes the *foreign* repo, not the checkout the CLI was built from, and
-    // carries the range that was asked for rather than a ref that would re-derive elsewhere.
     expect(await readArtifact(ARTIFACT)).toMatchObject({
       repo: repo.path,
       base: repo.base,
@@ -416,23 +341,17 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
   });
 
   it("presents a comments-only review — layers are the product, not the price of entry", async () => {
-    // An agent arriving with findings from its own review command and no walkthrough must be
-    // able to show them. It used to be refused outright: `layers` was a required array.
     const out = "comments-only.reviewer";
     const emitted = emit({ comments: COMMENTS }, "--out", out);
     expect(emitted.status, output(emitted)).toBe(0);
     expect((await readArtifact(out)).layers).toEqual([]);
 
-    // And it is not nagged about coverage it never claimed: a review with no layers has no
-    // coverage story to be incomplete about.
     const checked = run("check", out, "--coverage");
     expect(checked.status, output(checked)).toBe(0);
     expect(checked.stderr).toBe("");
   });
 
   it("works out the range when the agent names none of it", async () => {
-    // The target invocation: the agent is standing in the repo it reviewed, so `rvw init` takes
-    // the head from the checked-out branch, and `rvw emit` reads the draft with no path at all.
     const out = "defaulted.reviewer";
     const overview = { title: "Two entry points move", body: "The helper follows them." };
     const draft = initDraft({ ...COMPLETE_DRAFT, overview }, "--base", repo.base);
@@ -446,8 +365,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       head: "main",
       opened: false,
     });
-    // A branch head is stored as a branch, so the app re-derives it live; the artifact still
-    // opens against exactly the diff the gate validated.
     expect((await readArtifact(out)).head).toBe("main");
   });
 
@@ -466,20 +383,12 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     expect(result.stderr).toContain(
       `comment anchor does not place in the diff: ${MIS_ANCHOR_LOCATOR}`,
     );
-    // The refusal names the draft it was handed, not a file that never existed.
     expect(result.stderr).toContain(`draft ${draft} refused`);
     expect(result.stderr).not.toContain(out);
-    // The load-bearing half of the contract: a refused artifact is not a bad file on disk, it is
-    // no file at all. There is nothing for the agent to hand over by mistake.
     expect(existsSync(join(repo.path, out))).toBe(false);
   });
 
   it("reads a 2 MB body to its end from a writer that pauses mid-text — exit 0, every byte", async () => {
-    // The pause is where the child has read all there is and the writer is still there. fd 0 is
-    // non-blocking in every run of the bundle (node builds `process.stdin` while the bundle loads;
-    // `readStdinUnlessIdle` in context.ts says why), so that read throws `EAGAIN`. This test is
-    // what holds the loop that waits it out: let `EAGAIN` fail the read past the first byte, and
-    // the run ends "cannot read the finding's body from stdin: EAGAIN" (exit 2) with this pause.
     const draft = initDraft({}, "--base", repo.base, "--head", repo.head);
     const line = "x".repeat(200);
     const body = Array.from({ length: Math.ceil(2_000_000 / (line.length + 1)) }, () => line).join(
@@ -503,10 +412,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
   });
 
   it("catches a mis-anchor on the wire: check refuses with the locator and scores nothing", async () => {
-    // `emit` cannot produce this artifact, so it is hand-built from one that emitted clean —
-    // the shape a tamper, a hand-edit, or a validator-bypassing tool produces. It stays
-    // refs-only, `check` re-derives the diff from its recorded repo/refs (the foreign repo is
-    // present), and the drifted anchor places nowhere in that re-derived diff.
     emitComplete(ARTIFACT);
     const artifact = await readArtifact(ARTIFACT);
     const tampered: ReviewArtifact = {
@@ -524,9 +429,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       `comment anchor does not place in the diff: ${MIS_ANCHOR_LOCATOR}`,
     );
 
-    // `check` composes the two severities: a mis-anchor is a hard failure, so it refuses at the
-    // validate stage and reports no coverage — there is nothing sound left to measure. A gate
-    // that printed "100% covered" beside a mis-anchor would be a false green wearing a number.
     const asJson = run("check", path, "--coverage", "--json");
     expect(asJson.status, output(asJson)).toBe(1);
     const report = JSON.parse(asJson.stdout) as CheckReport;
@@ -541,11 +443,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
     async (out) => {
       emitComplete(out);
 
-      // The app's *own* open path, driven on the file the CLI just wrote. `reviewOpenFromArgv` is
-      // the argv → request step (`Reviewer walkthrough.reviewer`), and `importReviewFromPath` is
-      // the one seam every open funnels through — argv, File→Open, drag-drop alike.
-      // Both are Electron-free, so the gate exercises the real thing rather than a stand-in: what
-      // is left unproven here is the window's pixels, not the app's acceptance of the artifact.
       const request = reviewOpenFromArgv(["electron", ".", out], repo.path);
       expect(request).toEqual({ path: join(repo.path, out), repo: null });
       if (request === null) return;
@@ -556,10 +453,6 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       if (!opened.ok) return;
       const review = opened.review;
 
-      // The artifact is refs-only: it carries no patch, so the app re-derives base...head
-      // from git on open and anchors resolve positionally against that live diff. Resolve the same
-      // diff through the CLI's own `artifactDiff` (the foreign repo is present) to render against.
-      // The foreign repo and both refs are right here, so the app's source check answers live.
       const pin = pinReview(review, { kind: "live", repo: review.repo });
       expect(pin.ok && pin.reviewDiff.kind).toBe("refs");
       expect(review.patch).toBeNull();
@@ -569,23 +462,15 @@ describe("exit gate: the agent's toolchain, end to end in a foreign repo", () =>
       if (!captured.ok) throw new Error(captured.message);
       const files = parsePatch(captured.patch, "m6-exit-gate");
 
-      // Derived mode is the mode the app renders a refs-only artifact in, and the mode that can
-      // *fail*: it resolves each anchor against the re-derived diff's hunks. Every comment lands on
-      // its authored line, none outdated — nothing for a human to fix on open.
       const derived = buildDiffItems(files, review.comments, UI, false);
       expect(annotationFor(derived, "src/engine.ts")).toEqual({ lineNumber: 2, outdated: false });
       expect(annotationFor(derived, "src/util.ts")).toEqual({ lineNumber: 2, outdated: false });
 
-      // Layer order is reading order — the app re-sorts nothing, so the walkthrough steps
-      // in the sequence the agent authored, changelog last because coverage put it there.
       expect(review.layers.map((layer) => layer.label)).toEqual(["Engine", "Util", "Changelog"]);
     },
   );
 
   it("opens a review emitted with --pr, and keeps the pull request it names", async () => {
-    // `pr` is a key the app's strict artifact schema has to know, so this is the claim that the
-    // importer and the bundle agree about it: the CLI writes it, the app's own open path reads
-    // it back, and it reaches the review the comment cards link from.
     const out = "pull-request.reviewer";
     const result = emit(
       COMPLETE_DRAFT,

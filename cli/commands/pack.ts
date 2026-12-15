@@ -11,21 +11,8 @@ import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } fr
 import { outInsideReview, sourceError } from "../review-source";
 import { writtenOrError } from "./emit";
 
-// `rvw pack` — a sealed `.reviewer` folder as one `.reviewer.zip` file to send. The zip holds the
-// folder's files byte for byte (`writeReviewZip`: one top folder, entries sorted, a fixed time, so
-// one review always zips to the same bytes), so the digest `rvw emit` sealed it with still holds.
-//
-// It packs only what rvw sealed: a folder whose files no longer match its digest was edited since,
-// and a zip of it would arrive looking like rvw's work. That is a review problem (exit 1), and the
-// way through is the one that gates the edit — `rvw unpack --draft`, then `rvw emit --zip` — not a
-// flag here. A `--force` was considered and left out: the digest is the one thing that tells a
-// reader the review is what the gate passed, and a pack that could re-seal an edit would make it
-// mean nothing. A folder with no digest is refused the same way (nothing says what it holds was
-// gated), and so is a draft, which is not a review yet.
-
 type PackFlags = JsonFlags & { readonly out?: string };
 
-/** Why a folder is not packed: edited since it was sealed, never sealed, or a draft. */
 type Unsealed = "edited" | "noDigest" | "draft";
 
 const UNSEALED: { readonly [K in Unsealed]: string } = {
@@ -98,8 +85,6 @@ export const packCommand = buildCommand<PackFlags, [string], LocalContext>({
       });
       return;
     }
-    // A zip inside the sealed folder it packs, or another review's, is a file that folder's
-    // grammar has no place for: the next `check` of it fails.
     const inside = outInsideReview(out);
     if (inside !== null) {
       writeCannotRun(this, layout, inside);
@@ -119,8 +104,6 @@ export const packCommand = buildCommand<PackFlags, [string], LocalContext>({
   },
 });
 
-/** Whether the folder is what rvw sealed, or why not. A `review.json` that does not read at all is
- * reported as no digest: nothing says what the files are. */
 function unsealedReason(files: ReadonlyMap<string, Uint8Array>): Unsealed | null {
   const bytes = files.get(REVIEW_JSON);
   const decoded = bytes === undefined ? null : decodeText(REVIEW_JSON, bytes, "json");

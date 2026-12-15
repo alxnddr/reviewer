@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolvePoolSize } from "./DiffWorkerPool";
 
-// Diff highlighting is bursty and cache-backed, not throughput-bound, so the pool is capped
-// at 4 workers regardless of core count — see the comment on resolvePoolSize. This guards
-// against a many-core machine (e.g. hardwareConcurrency: 16) spawning one worker per core,
-// each carrying the full resolved theme + grammar payload.
 describe("resolvePoolSize", () => {
   it("never exceeds 4 workers on many-core machines", () => {
     expect(resolvePoolSize(16)).toBe(4);

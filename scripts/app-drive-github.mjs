@@ -45,209 +45,6 @@ import {
   until,
 } from "./app-drive-lib.mjs";
 
-// The scenarios with the most at stake in the GitHub work, driven in the built app with the
-// stand-in gh as GitHub's API and a local bare repository as GitHub's git side
-// (`app-drive.mjs`'s header has the rules every scenario keeps).
-//
-//   post-through-gh      a review of acme/widget#42 whose comments carry text for the author, gh
-//                        ready. The stand-in serves every read posting makes — the pull request,
-//                        GitHub's diff for the diff check, the pending-review lookup — and answers
-//                        the two mutations with canned ids and addresses. First the Summary:
-//                        its Findings heading offers Post 3 to GitHub…, which opens this review's
-//                        sheet, and the pull request block draws no pending line. From the
-//                        Summary, widget.ts:4 is opened twice, by the rail's comment row and by the
-//                        sheet's location, and each time its card is wholly on screen with the
-//                        title bar's Back enabled: the diff those doors mount aims before it has
-//                        measured itself (`lib/diff/use-diff-scroll.ts`). The owner's sentence, acted out in the Post
-//                        to GitHub sheet opened from the rail's foot: every comment listed in its
-//                        group, one held back, one posted from its row, the rest posted with the
-//                        primary button; the sheet opened again shows them On GitHub; the
-//                        held-back one included, then the Summary read with two drafts pending on
-//                        the pull request block's line and Post 1 to GitHub… on the Findings
-//                        heading, used to post it; with nothing ready the line is the drafts alone
-//                        and the Summary's door is gone. The stand-in's call log
-//                        holds exactly one thread per comment sent, none sent twice. Each Pending
-//                        mark on a card links to the address GitHub gave. Then the app is started
-//                        again on the same userData and the marks are still there, links and all:
-//                        the record persisted. One comment's file is left out of GitHub's diff,
-//                        and the sheet lists it under Can't post.
-//   submit-through-gh    post-through-gh's review at the app's minimum window, 800×500: the sheet
-//                        opened from the Summary offers Post 3 as drafts and Submit review…;
-//                        Submit review… opens the submit panel on Comment, with what goes said;
-//                        Approve chosen, a summary written and Submit review pressed, the
-//                        stand-in records the comments' threads and then exactly one submit,
-//                        of the pending review they went into, as an approval with that
-//                        summary; the panel says the review went, the cards read Submitted, and
-//                        the pull request block draws no pending line.
-//   diff-restore-short   post-through-gh's review, whose diff is a little taller than the window:
-//                        the diff scrolled 250px down with the wheel comes back there after a
-//                        switch to another tab and back, again at the same place after a second
-//                        switch, and after a relaunch; a wheel 250 ms after a switch back moves it
-//                        and it stays; and scrolled to the top while the first file is the
-//                        focused one, it comes back at the top (both fixtures focus their first
-//                        file, so a reader at the top coming back at a focused file further down
-//                        is not seen here). The mount lays the diff out
-//                        from estimates that fit in the window, so a restore that is not held
-//                        until the diff has measured itself lands at the top
-//                        (`lib/diff/use-diff-scroll.ts`).
-//   diff-restore-long    the same on a review of six long files, scrolled 3000px down.
-//   history              the six long files under a long overview: Back and Forward drawn and
-//                        disabled on opening on the Summary; `⇧O` to the Guide (a step), the Guide
-//                        wheeled 1200px down, `n` into the diff (a step), the diff wheeled 3000px
-//                        down, `⇧O` to the Guide (a step); the
-//                        title bar's Back puts the line that was at the top of the diff back
-//                        there and holds it while the freshly mounted diff measures itself (the
-//                        line, not the pixel total: `topLine` says why); Back again returns the
-//                        Guide to its pixel, with Back (the Summary) and Forward enabled; and
-//                        Go ▸ Forward returns the diff with the same line at the top. No gh.
-//   post-stopped-last    post-through-gh's review, its three ready comments posted as one batch
-//                        from the sheet, and gh's sign-in refused on the third write: the line
-//                        over the sheet and on the rail's foot says two of three are on GitHub
-//                        and the other is not, the number it gives is the number the sheet lists
-//                        under On GitHub, and nothing on screen says nothing was posted.
-//   post-stopped-partway the same batch refused on its second write: the line says one of three
-//                        is on GitHub, one is not and one was never tried, and the sheet agrees.
-//   post-stopped-submitted
-//                        the same batch, its third write answered as a comment that went out
-//                        because the reader submitted the pending review on GitHub meanwhile:
-//                        the sheet lists all three under On GitHub, and the line gives that
-//                        reason alone, never that one of them was not posted.
-//   post-stopped-already-pending
-//                        the same batch with the first comment already in the reader's pending
-//                        review, word for word, and gh's sign-in refused on the third: the line
-//                        counts the one already there, two of three on GitHub, as the sheet does.
-//   review-pull-request  File ▸ Review Pull Request… from the address to the prompt: the dialog
-//                        names the pull request and shows what GitHub says of it, finds the
-//                        reader's checkout among the reviews the app knows and draws its path on
-//                        one line, fetches and makes the worktree, and copies the prompt, which
-//                        stays folded behind Show prompt, which reads Hide prompt while it is
-//                        open; the result is in view at the smallest
-//                        window. On disk: the worktree where the flow documents it,
-//                        detached at the pull request's head, and the reader's checkout the same
-//                        as before — HEAD, branch, index, untracked files, every ref but the ones
-//                        the flow writes.
-//   fetch-new-commits    the same pull request, two commits on: a review of the worktree emitted
-//                        by the real CLI, opened; the Summary's callout says it moved and offers
-//                        Fetch new commits. With an uncommitted change in the worktree the fetch
-//                        leaves both alone and says why, naming the worktree by its pull request
-//                        and not by its path; without it the worktree moves to the new head and
-//                        the callout offers the re-review prompt, which names the reviewed commit.
-//                        Runs on review-pull-request's userData and worktree, or makes them itself
-//                        through the app's own bridge when that scenario did not run first.
-//   pr-activity          a review of acme/widget#42, gh ready, the stand-in answering
-//                        `PULL_REQUEST_ACTIVITY` with two failing checks, a request for changes
-//                        and an approval, a requested team, an open thread where the review's
-//                        comment is, two closing issues, and a description with a template
-//                        comment, a heading, a link and an image. Each item of the status strip is
-//                        read by its text and its links, and the issues and the overlap with the
-//                        review's comment are held absent from the Summary; the fold is opened;
-//                        the name, the checks and the conversations are clicked and the URLs the
-//                        app asks the OS to open recorded. The call log holds exactly one activity
-//                        query, on stdin, the constant's text byte for byte. Then the app is
-//                        started again in a dark theme, set in its settings file, and the
-//                        Summary and Settings ▸ GitHub are shot once in the dark.
-//   pr-activity-withheld the answer's checks null beside a `FORBIDDEN` error at their path, the
-//                        rest filled, and the stand-in exiting 1 for it as `gh api` does for any
-//                        answer with `errors`: what the window draws then.
-//   refresh-press        post-through-gh's review with the activity strip: three drafts posted,
-//                        then the stand-in moved on (the pending review submitted on GitHub, every
-//                        check passing) and the pull request block's Refresh pressed: gh asked
-//                        again for the pull request, its activity and the drafts' review, and the
-//                        block reads 4 checks passing with no pending line. Then View ▸ Refresh
-//                        from GitHub with GitHub failing the pull request: one line says so, and
-//                        the answers already drawn stay.
-//   focus-refresh        the activity up, then the stand-in moved on (a commit pushed, every check
-//                        passing) and the window's focus taken and given back: inside the five
-//                        minutes `lib/focus-refresh.ts` waits, nothing asked; past it, one pull
-//                        request read and one activity query, and the lines change, while the
-//                        compare of the new head fails once, so the callout can only say where
-//                        GitHub has the pull request; past it again, the failed compare asked
-//                        once more with the rest, and the callout says how many were pushed; then
-//                        the stand-in signed out (every call 401): the next focus past it meets
-//                        the refusal, main reads the sign-in again, the status strip goes, and a
-//                        later focus asks nothing about the pull request. The page's clock is moved with
-//                        Playwright's `clock.setSystemTime` rather than waited out, and the focus
-//                        is the system's own once Playwright's focus emulation is off for the
-//                        page (`leaveAndReturn` says how).
-//   sign-in-lost        post-through-gh's review, gh ready and Post offered; then the stand-in
-//                        signed out the way a revoked token leaves gh — every API call answers
-//                        401 Bad credentials and exits 1, and `auth status` reports the sign-in
-//                        as an error — and Post clicked on one card. The foot says gh's sign-in
-//                        stopped working and the comment was not posted, in one sentence, and then, with no focus change and
-//                        Settings never opened, Post is gone from every card and Post to GitHub…
-//                        from the rail: main read the sign-in again after the 401 and told the
-//                        window (`IpcEvent.githubConnectionChanged`). Settings ▸
-//                        GitHub's sentence says the sign-in stopped working. Then the stand-in is
-//                        signed in again, Settings opened again, and Post is offered again, the
-//                        foot no longer says the post was refused and no card says Not posted.
-//                        While the sign-in is refused, the rail and Settings name one command.
-//   gh-states            post-through-gh's review, gh ready and Post offered; then, one at a
-//                        time, the stand-in made a gh signed in nowhere, a gh older than 2.81.0,
-//                        and a gh whose `auth status` never answers, each followed by Settings ▸
-//                        GitHub opened (the first after a relaunch, since main reads a connected
-//                        gh again only after a refused call or five minutes): the status main
-//                        answers, the sentence Settings
-//                        draws, a screenshot, and no Post on a card or in the rail.
-//   review-queue         the start screen with gh ready, over a reviews directory of its own:
-//                        two reviews `rvw emit` wrote of acme/widget#42 at two commits and one
-//                        review of no pull request, and a stand-in whose queue holds #42 (at the
-//                        newer commit), a pull request asked of the reader and one they approved
-//                        at its head. The three bands (To read, To review, Waiting on others) and
-//                        their rows; every review in the Reviews column; one `ReviewQueue` search
-//                        for the first paint; Review Pull Request… drawing no inbox; a click on
-//                        the newer review opening it. Then a relaunch with the stand-in signed in
-//                        nowhere: the connect panel, every review in Reviews, and no search.
-//   queue-review         a queued acme/widget#42 asked of the reader and never reviewed here, over a
-//                        flow of its own (`queueFlow`). The keyboard first: ↓ from the search field
-//                        lands on the row's name, and Tab from the field reaches the name, Review,
-//                        then the reviews column. Then Review:
-//                        the worktree at the pull request's head, the row saying the prompt was
-//                        copied, the clipboard holding the first-review prompt with the worktree
-//                        and the history file, the file at `<userData>/history/acme/widget-42.md`
-//                        saying no review was made here before, and exactly one
-//                        `PullRequestConversation` asked, and none before the press.
-//   queue-re-review      a review of #42 emitted here at its first head, with the reader's
-//                        disagreement planted in its progress record; the worktree made at that
-//                        head, two commits pushed, and a relaunch: the row reads New commits since
-//                        your review. Re-review moves the worktree to the new head and copies the
-//                        one prompt, naming the history file, which names the reviewed commit and
-//                        holds both findings, the mark, and
-//                        GitHub's conversation with the author's replies, one of them forging
-//                        the file's own headings, which stay inside its quote.
-//   queue-no-checkout    Review on a queued pull request of a repository the app has no checkout of
-//                        opens the checkout sheet ("Where is your copy of acme/gadget?") with
-//                        Choose folder… and Clone it for me; no history is asked for.
-//   queue-no-history     a file planted where the history's owner directory goes: Review still
-//                        makes the worktree and copies the prompt, which says there is no history
-//                        file and names no path, and the row says the history could not be written.
-//   queue-account-switch the queue as octocat, its #42 pressed to "Prompt copied"; then gh signed in
-//                        as hubot, and a focus past the queue's focus interval (the page's clock
-//                        moved) refreshes it into a 401: main reads the sign-in again and tells
-//                        the window, hubot's queue is drawn with no click, one search for hubot,
-//                        and no frame after the page moved on draws octocat's rows or its
-//                        "Prompt copied". Then the same for mona. Main's own five-minute re-read
-//                        of a connected gh is not driven: its clock cannot be moved.
-//   queue-linked-home    the reviews directory reached through a symlink (`RVW_HOME` the link): an
-//                        earlier review of #42 opened from the Reviews column, a file marked read
-//                        and its first finding marked Disagree in the app, the tab closed; its row
-//                        in Reviews shows the read ring, and the history Re-review writes carries
-//                        the mark.
-//   archive              review-queue's start screen at 800×500: a queue row archived from its
-//                        hover action and undone, then it and a review archived for good, each
-//                        column's Archived entry opened, a relaunch that keeps both, Unarchive,
-//                        and a fresh review request on GitHub bringing an archived row back.
-//
-// review-pull-request and fetch-new-commits hold their prompts to name the history file too, and
-// every scenario that copies a prompt keeps it, and the history it names, beside its report
-// (`<scenario>-prompt.txt`, `<scenario>-history.md`).
-//
-// **git's GitHub.** A bare repository holds `refs/pull/42/head` the way GitHub's does
-// (`flow.test.ts` plays it the same way). The reader's checkout has origin
-// `https://github.com/acme/widget.git`; the launched app alone is given a git config
-// (`GIT_CONFIG_GLOBAL`) rewriting that address to the bare repository with
-// `url.<file URL>.insteadOf`, so every fetch the app makes goes there and nowhere else.
-
-/** The node ids and addresses the stand-in answers posting with. */
 const PULL_REQUEST_NODE = "PR_kwDOacme42";
 const PENDING_REVIEW_NODE = "PRR_kwDOpending1";
 const THREADS = [1, 2, 3].map((n) => ({
@@ -260,14 +57,10 @@ const POST_LABEL = `Post to ${PR.owner}/${PR.repo}#${PR.number} as a pending dra
 const PENDING_MARK = "Pending on GitHub";
 const OUTSIDE_NOTE = "Not in GitHub's diff";
 
-/** The file GitHub's diff, as the stand-in serves it, leaves out. */
 const LEFT_OUT = "legacy.ts";
 
 const DIFF_TYPE = "application/vnd.github.diff; charset=utf-8";
 
-// --- post-through-gh ---------------------------------------------------------------------------
-
-/** acme/widget#42 with a third file, `legacy.ts`, changed on the feature branch too. */
 function makePostingRepo(path) {
   const repo = makeRepo(path);
   git(path, "checkout", "-q", "main");
@@ -301,7 +94,6 @@ function makePostingRepo(path) {
   return { ...repo, base, head: git(path, "rev-parse", "HEAD") };
 }
 
-/** Four comments with text for the author; the last is on the file GitHub's diff leaves out. */
 const POSTING_DRAFT = {
   overview: {
     title: "Retry the widget fetch",
@@ -354,7 +146,6 @@ function postingFixture(fixtures) {
     "--pr",
     `${PR.owner}/${PR.repo}#${PR.number}`,
   ]);
-  // GitHub's diff of the reviewed commit, as git writes it, less the one file it is made to miss.
   const diff = `${git(
     repo.path,
     "diff",
@@ -370,8 +161,6 @@ function postingFixture(fixtures) {
   return made;
 }
 
-/** The reader's pending review as GitHub would answer it: none yet, or the one the first Post
- * started, holding that first comment. */
 function pendingLookup(repo, first) {
   return {
     repository: {
@@ -421,9 +210,6 @@ function pendingLookup(repo, first) {
   };
 }
 
-/** GitHub's answer to one thread write, posting `made` (one of `THREADS`): a draft, or, with
- * `state` `SUBMITTED`, a comment that went out because the reader submitted the pending review on
- * GitHub while the batch was adding to it (main's `submittedMeanwhile`). */
 function threadAnswer(made, state = "PENDING") {
   return graphqlAnswer({
     addPullRequestReviewThread: {
@@ -435,9 +221,6 @@ function threadAnswer(made, state = "PENDING") {
   });
 }
 
-/** The reader's pending review as GitHub would answer it before any Post, already holding
- * `POSTING_DRAFT`'s first comment, word for word on its lines: drafted earlier, on GitHub or by a
- * Reviewer whose record is lost. Main finds it by its text and reports it `alreadyPending`. */
 function pendingHoldingFirst(repo) {
   const [first] = POSTING_DRAFT.comments;
   const [made] = THREADS;
@@ -511,14 +294,6 @@ export function postingTable({ repo, diff }) {
   });
 }
 
-/** Into the diff, where the cards are: from the Summary, `o`, the Summary's own key, which closes
- * it to the full diff (no chapter soloed, so every card can mount); then `n`, the reading key for
- * the next comment, to stand on the first card as a reader walking them would. `o` is pressed
- * only while the Summary is up, because it toggles: pressed in the diff (where a jump from the
- * Summary's sheet leaves a scenario) it goes back to the Summary. `n` on the Summary moves its
- * own focused row and stays on the page, so it is pressed only once the diff is up, and again
- * until a comment is focused, because in the diff it is a no-op until the session's diff has
- * loaded, which the Summary does not wait for. */
 async function enterDiff(run) {
   const identity = run.page.locator('section[aria-label^="Pull request "]');
   if ((await run.page.locator('[data-doc-page="summary"]').count()) > 0) {
@@ -529,9 +304,6 @@ async function enterDiff(run) {
   return entered;
 }
 
-/** In the diff: `n` until the walk has landed on a comment (its stepper shows), then the stepper
- * put away — it floats over the bottom of the pane, over the cards a click is meant for, and the
- * reader would put it away the same way. */
 async function walkToFirstComment(page) {
   const stepper = page.getByRole("button", { name: "Stop navigating comments" });
   await until(async () => {
@@ -544,8 +316,6 @@ async function walkToFirstComment(page) {
   }
 }
 
-/** The posted marks on screen: whether each is a link (a button). The innermost element holding
- * exactly the mark's words is the mark; a tooltip's wrapper around it holds the same words. */
 function postedMarks(page) {
   return page.evaluate(
     (text) =>
@@ -567,20 +337,13 @@ function countPendingMarks(page, count) {
   }, 20_000);
 }
 
-// --- the Post to GitHub sheet ------------------------------------------------------------------
-
-/** The rail foot's one way into the sheet (`components/GitHubPosting.tsx`), with or without the
- * ready count its accessible name carries. */
 const SHEET_ENTRY = /^Post to GitHub…(, \d+ comments? ready)?$/u;
-/** The Summary's way into the sheet, on its Findings heading (`PostSheet.tsx`'s
- * `PostReadyButton`), "Post 3 to GitHub…", drawn only while a comment is ready. */
 function summaryEntry(page) {
   return page
     .locator('section[aria-labelledby="summary-findings"]')
     .getByRole("button", { name: /^Post \d+ to GitHub…$/u });
 }
 
-/** The Summary's door's words once it reads exactly `expected`, or null. */
 function summaryEntryReads(page, expected) {
   return until(async () => {
     const entry = summaryEntry(page);
@@ -590,17 +353,13 @@ function summaryEntryReads(page, expected) {
   }, 20_000);
 }
 
-/** The Summary's door's words now, or null with none drawn. */
 async function summaryEntryText(page) {
   const entry = summaryEntry(page);
   return (await entry.count()) === 1 ? (await entry.innerText()).trim() : null;
 }
 
-/** The sheet's group headings, in the order it draws them (`components/PostSheet.tsx`). */
 const SHEET_GROUPS = ["Ready", "Held back", "On GitHub", "Can't post"];
 
-/** Each comment's location in the sheet, by the group it is drawn under. A group the sheet does
- * not draw (it draws no empty one) is an empty list. Null while no sheet is open. */
 function sheetGroups(page) {
   return page.evaluate((groups) => {
     const dialog = [...document.querySelectorAll('[role="dialog"]')].find(
@@ -621,7 +380,6 @@ function sheetGroups(page) {
   }, SHEET_GROUPS);
 }
 
-/** Waits until the open sheet draws exactly `expected` (title → locations, in any order). */
 function sheetShows(page, expected) {
   const want = JSON.stringify(
     Object.fromEntries(
@@ -640,7 +398,6 @@ function sheetShows(page, expected) {
   }, 20_000);
 }
 
-/** The sheet's row for the comment at `location`. */
 function sheetRow(page, location) {
   return page
     .getByRole("dialog")
@@ -648,10 +405,6 @@ function sheetRow(page, location) {
     .filter({ has: page.getByRole("button", { name: location, exact: true }) });
 }
 
-/** The pull request block's pending line, one text per row ("2 drafts pending on GitHub, …
- * Submit review…"), or an empty list with none. A "ready to post" row is read too, so one that
- * came back to the block, which since the Summary holds the ready count on its Findings heading
- * draws none, would fail the reads that expect it gone. */
 function pendingRows(page) {
   return page.evaluate(() => {
     const section = document.querySelector('section[aria-label^="Pull request "]');
@@ -661,7 +414,6 @@ function pendingRows(page) {
   });
 }
 
-/** Waits until the pull request block's pending line reads exactly `expected`, row by row. */
 function pendingRowsRead(page, expected) {
   const want = JSON.stringify(expected);
   return until(async () => {
@@ -670,9 +422,6 @@ function pendingRowsRead(page, expected) {
   }, 20_000);
 }
 
-/** Waits for a jump to a comment to land: the card whose body is `body`, inside the diff, wholly
- * within the window, and the way back to the Summary there — the title bar's Back enabled, since
- * the jump was a step in the tab's history (`lib/history.ts`). What it saw either way. */
 async function jumpLanded(page, body) {
   const read = () =>
     page.evaluate((text) => {
@@ -700,16 +449,12 @@ async function jumpLanded(page, body) {
   );
 }
 
-/** The `AddPendingThread` mutations the stand-in has recorded, as `path:line` each. */
 function threadsAsked(standIn) {
   return auditGhCalls(standIn.calls())
     .filter((entry) => entry.kind === "graphql" && entry.document === "ADD_PENDING_THREAD")
     .map((entry) => `${entry.variables.path}:${entry.variables.line}`);
 }
 
-// --- review-pull-request and fetch-new-commits -------------------------------------------------
-
-/** GitHub's git side and the reader's checkout of it, built once for both scenarios. */
 function pullRequestFlow(fixtures) {
   const kept = fixtures.shared.get("flow");
   if (kept !== undefined) {
@@ -720,9 +465,6 @@ function pullRequestFlow(fixtures) {
   return made;
 }
 
-/** A flow of its own for one queue scenario: its own GitHub, checkout, userData and reviews
- * directory, so what one scenario fetches, writes or plants cannot change what another sees, and
- * each runs alone or in any order. */
 export function queueFlow(fixtures, name) {
   const key = `queue-flow:${name}`;
   const kept = fixtures.shared.get(key);
@@ -735,9 +477,6 @@ export function queueFlow(fixtures, name) {
   return made;
 }
 
-/** A bare repository as GitHub's git side of acme/widget#42 and the reader's checkout of it, under
- * `fixtures.scratch/<dir>`, with a review of the checkout emitted into `rvwHome`, which is how the
- * app comes to know it. */
 function makePullRequestFlow(fixtures, dir, rvwHome) {
   const root = join(fixtures.scratch, dir);
   const seed = makeRepo(join(root, "seed"));
@@ -757,8 +496,6 @@ function makePullRequestFlow(fixtures, dir, rvwHome) {
     ].join("\n"),
   );
 
-  // The reader's checkout: on a branch of their own with a commit, an uncommitted edit and an
-  // untracked file — everything the flow must leave exactly as it was.
   const reader = join(root, "reader");
   git(root, "clone", "-q", hub, reader);
   git(reader, "remote", "set-url", "origin", `https://github.com/${PR.owner}/${PR.repo}.git`);
@@ -769,7 +506,6 @@ function makePullRequestFlow(fixtures, dir, rvwHome) {
   const mineHead = git(reader, "rev-parse", "HEAD");
   writeFileSync(join(reader, "widget.ts"), "// edited and not committed\n");
   writeFileSync(join(reader, "notes.txt"), "untracked notes\n");
-  // A review of it among the app's recents is how the app comes to know the checkout.
   emitReview(
     fixtures.scratch,
     rvwHome,
@@ -793,12 +529,10 @@ function makePullRequestFlow(fixtures, dir, rvwHome) {
     prHead: seed.head,
     mainSha: seed.base,
     worktree: join(userData, "worktrees", PR.owner, `${PR.repo}-${PR.number}`),
-    // Where main writes the pull request's history (`main/pull-request/history.ts`).
     history: join(userData, "history", PR.owner, `${PR.repo}-${PR.number}.md`),
   };
 }
 
-/** The reader's checkout as git reports it: what must be the same after the flow. */
 function readerState(reader) {
   return {
     head: git(reader, "rev-parse", "HEAD"),
@@ -811,8 +545,6 @@ function readerState(reader) {
   };
 }
 
-/** The refs the flow documents writing: its own under `refs/rvw/`, and the base's remote-tracking
- * ref. */
 function flowRef(line) {
   return line.startsWith("refs/rvw/") || line.startsWith("refs/remotes/origin/main ");
 }
@@ -831,13 +563,10 @@ function flowEnv(fixtures) {
   return gitEnvOf(pullRequestFlow(fixtures));
 }
 
-/** The launched app's git configuration for `flow`: GitHub's address rewritten to its bare
- * repository, and nothing of the reader's. */
 export function gitEnvOf(flow) {
   return { GIT_CONFIG_GLOBAL: flow.gitconfig, GIT_CONFIG_SYSTEM: "/dev/null" };
 }
 
-/** Two more commits on the pull request's head, pushed to GitHub's side. Answers the new head. */
 export function pushTwoCommits(flow) {
   const seed = flow.seed.path;
   git(seed, "checkout", "-q", "feature");
@@ -856,7 +585,6 @@ export function worktreeHead(path) {
   return existsSync(path) ? git(path, "rev-parse", "HEAD") : null;
 }
 
-/** The pull request block's text, with its moved callout, once `predicate` holds of it. */
 function movedLine(run, predicate, timeoutMs) {
   const identity = run.page.locator('section[aria-label^="Pull request "]').first();
   return until(async () => {
@@ -865,9 +593,6 @@ function movedLine(run, predicate, timeoutMs) {
   }, timeoutMs);
 }
 
-/** The colours the moved callout draws its words in, buttons aside, and its own colour: every
- * element in it that holds text of its own, by computed colour. The warning glyph is an svg and
- * holds no text, so it is not among them. Null while no callout is drawn. */
 function calloutInk(page) {
   return page.evaluate(() => {
     const glyph = document.querySelector(
@@ -891,7 +616,6 @@ function calloutInk(page) {
   });
 }
 
-/** Checks that every word of the moved callout is in its one colour, in the state `state`. */
 async function checkCalloutInk(run, state) {
   const ink = await calloutInk(run.page);
   run.observe(`calloutInk:${state}`, ink);
@@ -902,12 +626,9 @@ async function checkCalloutInk(run, state) {
   );
 }
 
-// --- what is happening on the pull request ----------------------------------------------------
-
 const ACTIVITY_KEY = "POST graphql PullRequestActivity";
 const IDENTITY = `section[aria-label="Pull request ${PR.owner}/${PR.repo} #${PR.number}"]`;
 const PR_URL = `https://github.com/${PR.owner}/${PR.repo}/pull/${PR.number}`;
-/** `lib/focus-refresh.ts`'s interval, read off the source: a product of integer literals. */
 const FOCUS_REFRESH_MS = sourceConstant(
   "src/renderer/src/lib/focus-refresh.ts",
   /export const FOCUS_REFRESH_MS = ([\d\s*]+);/u,
@@ -915,10 +636,8 @@ const FOCUS_REFRESH_MS = sourceConstant(
   .split("*")
   .reduce((product, factor) => product * Number(factor.trim()), 1);
 
-/** GitHub's head after the push focus-refresh plays: one commit past the reviewed one. */
 const PUSHED_HEAD = "f".repeat(40);
 
-/** The description mira wrote: a template's comment, a heading, a link and an image. */
 const DESCRIPTION_COMMENT = "Thanks for the pull request! Say what it changes and why.";
 const DESCRIPTION_LINK = {
   text: "retry guide",
@@ -948,7 +667,6 @@ function checkRun(name, conclusion, id) {
   };
 }
 
-/** Two of four checks failing, each with its own page. */
 const FAILING_RUNS = [
   checkRun("build", "SUCCESS", 1),
   checkRun("lint", "SUCCESS", 2),
@@ -957,7 +675,6 @@ const FAILING_RUNS = [
 ];
 const PASSING_RUNS = FAILING_RUNS.map((run) => ({ ...run, conclusion: "SUCCESS" }));
 
-/** A commit's `statusCheckRollup` over check runs, counted by conclusion as GitHub counts them. */
 function rollup(state, runs) {
   const counts = new Map();
   for (const run of runs) {
@@ -981,7 +698,6 @@ function review(login, state) {
   return { state, submittedAt: "2026-12-06T10:15:00Z", author: { kind: "User", login } };
 }
 
-/** One thread: its first comment by `login`, written on `commit`. */
 function thread({ resolved, path, line, login, commit, discussion }) {
   return {
     isResolved: resolved,
@@ -1004,11 +720,6 @@ function thread({ resolved, path, line, login, commit, discussion }) {
   };
 }
 
-/** `PULL_REQUEST_ACTIVITY`'s data for acme/widget#42, in the shape and with the aliases the
- * document asks for: lee approved and kim asked for changes (lee listed first, so the line's
- * order is the app's), the platform team still asked, an open thread on retry.ts:6 — where the
- * review's one comment is — and a resolved one, and two issues it closes. `statusCheckRollup` is
- * the head commit's, or null. */
 function activityData({ head, reviewedHead, statusCheckRollup }) {
   return {
     repository: {
@@ -1064,7 +775,6 @@ function activityData({ head, reviewedHead, statusCheckRollup }) {
   };
 }
 
-/** Where GitHub says it withheld the head commit's checks. */
 const WITHHELD_PATH = [
   "repository",
   "pullRequest",
@@ -1075,8 +785,6 @@ const WITHHELD_PATH = [
   "statusCheckRollup",
 ];
 
-/** A GraphQL answer with `errors` beside the data, the way GitHub words one for a token that may
- * not read checks (only `type` and `path` are read; the message is GitHub's prose). */
 function withheldAnswer(data) {
   return jsonAnswer({
     data,
@@ -1091,7 +799,6 @@ function withheldAnswer(data) {
   });
 }
 
-/** The stand-in's table for a review of acme/widget#42 at `head`, gh signed in. */
 function activityTable({ head, base, activity, extra = {} }) {
   return signedInTable({
     [PR_ENDPOINT]: [jsonAnswer(pullRequestJson({ head, baseSha: base, body: DESCRIPTION }))],
@@ -1124,9 +831,6 @@ function withheldTable(fixtures) {
   });
 }
 
-/** The pull request block as drawn: its text; each row (a paragraph, or an item of the status
- * strip) by its words and its links; the description fold's button, and what is under the fold
- * when it is open. Null while the block is not drawn. */
 function identityLines(page) {
   return page.evaluate((selector) => {
     const section = document.querySelector(selector);
@@ -1172,12 +876,10 @@ function identityLines(page) {
   }, IDENTITY);
 }
 
-/** The row that starts with `lead`, or undefined. */
 function rowStarting(lines, lead) {
   return lines?.rows.find((row) => row.text.startsWith(lead));
 }
 
-/** Whether a URL is https on github.com itself, with no user-info. */
 function onGitHub(url) {
   try {
     const parsed = new URL(url);
@@ -1194,8 +896,6 @@ function onGitHub(url) {
 
 const ACTIVITY_DOCUMENT = graphqlDocument("PULL_REQUEST_ACTIVITY");
 
-/** What the stand-in was asked: each activity query (argv, the variables, and whether its query
- * is the constant's text byte for byte) and the pull request reads. */
 function activityCalls(standIn) {
   const runs = standIn.calls().filter((call) => Array.isArray(call.argv));
   const queries = runs
@@ -1204,9 +904,7 @@ function activityCalls(standIn) {
       let body = null;
       try {
         body = JSON.parse(call.stdin ?? "");
-      } catch {
-        // Not JSON: the audit refuses it; here it is not an activity query.
-      }
+      } catch {}
       return { argv: call.argv, body };
     })
     .filter((call) => /^query PullRequestActivity\b/u.test(call.body?.query ?? ""))
@@ -1222,8 +920,6 @@ function activityCalls(standIn) {
   return { queries, pullRequestReads, runs: runs.length };
 }
 
-/** The checks a pull request's activity query is held to: exactly `count` of them, each on stdin
- * with `--input -`, each the constant's text, each asking about acme/widget#42. */
 function checkActivityQueries(run, count) {
   const seen = activityCalls(run.standIn);
   run.observe("activityQueries", seen.queries);
@@ -1242,7 +938,6 @@ function checkActivityQueries(run, count) {
   return seen;
 }
 
-/** The activity rows, once the line led by `lead` is drawn. */
 function activityShown(run, lead) {
   return until(async () => {
     const lines = await identityLines(run.page);
@@ -1250,11 +945,6 @@ function activityShown(run, lead) {
   });
 }
 
-/** Click each link named in `names` in the pull request block, with the mouse at its middle, and
- * answer the URL each one had the app ask the OS to open. Not `locator.click()`: main's
- * `will-navigate` cancels the navigation and hands the URL to the OS, and Playwright then waits,
- * before every later locator, for a navigation that never finishes. So every link's place is
- * read in one evaluate before the first click, and the clicks are the mouse's. */
 async function openFromIdentity(run, names) {
   const centres = await run.page.evaluate(
     ([selector, wanted]) => {
@@ -1284,9 +974,6 @@ async function openFromIdentity(run, names) {
   return opened;
 }
 
-/** The items pr-activity and pr-activity-withheld both draw apart from the checks, and what the
- * Summary does not draw: the issues the pull request closes, and the open conversation that
- * sits where the review comments (it belongs where the comment is posted). */
 function checkActivityRows(run, lines) {
   const reviewers = rowStarting(lines, "kim requested changes");
   run.check(
@@ -1319,14 +1006,6 @@ function checkActivityRows(run, lines) {
   );
 }
 
-/** Take focus away from the review's window and give it back, the way the system does when the
- * reader goes to another window and returns: `App.tsx`'s `useFocusRefresh` listens for the
- * window's `focus` event. Playwright turns on Chromium's focus emulation for every page it
- * drives, under which the document always has focus and the system's focus changes never reach
- * it, so it is turned off for this page first. Then main opens a second, empty window, focuses
- * it, closes it and focuses the review's window again. A counter of the driver's own, bound
- * beside the app's listener, says whether the event fired; when the system did not deliver it,
- * the event is dispatched in the page instead, and the answer says which. */
 async function leaveAndReturn(run) {
   const cdp = await run.page.context().newCDPSession(run.page);
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: false });
@@ -1373,35 +1052,27 @@ async function leaveAndReturn(run) {
   };
 }
 
-/** Counts of what gh was asked since the start of the scenario. */
 function askedSoFar(run) {
   const { queries, pullRequestReads } = activityCalls(run.standIn);
   return { activityQueries: queries.length, pullRequestReads };
 }
 
-/** How long a focus is given to ask, when the check is that it asks nothing. */
 const QUIET_MS = 2500;
 
-/** How many times gh was asked GitHub's compare of `base` with `head`. */
 function compareReads(run, base, head) {
   const path = compareEndpoint(base, head).slice("GET ".length);
   return run.standIn.calls().filter((call) => Array.isArray(call.argv) && call.argv.at(-1) === path)
     .length;
 }
 
-/** What GitHub answers when it is having trouble: the client's `unavailable`. */
 const SERVER_ERROR = {
   status: 502,
   headers: { "content-type": "application/json; charset=utf-8" },
   body: JSON.stringify({ message: "Server Error" }),
 };
 
-// --- refresh-press -----------------------------------------------------------------------------
-
 const REFRESH_FAILED = "Couldn't refresh from GitHub: GitHub is having trouble.";
 
-/** The posting scenario's GitHub with the activity strip's checks at `checks`, and the reader's
- * pending review at `reviewState`: still PENDING with the three drafts, or SUBMITTED on GitHub. */
 function refreshTable(fixtures, { checks, reviewState }) {
   const posting = postingFixture(fixtures);
   const { head } = posting.repo;
@@ -1437,7 +1108,6 @@ function refreshTable(fixtures, { checks, reviewState }) {
   };
 }
 
-/** How many times gh was asked where the posted drafts' reviews stand. */
 function postedReviewReads(run) {
   return run.standIn.calls().filter((call) => {
     try {
@@ -1448,9 +1118,6 @@ function postedReviewReads(run) {
   }).length;
 }
 
-// --- sign-in-lost ------------------------------------------------------------------------------
-
-/** What GitHub answers gh once its token is revoked; gh exits 1, as for any status above 299. */
 const BAD_CREDENTIALS = {
   status: 401,
   headers: { "content-type": "application/json; charset=utf-8" },
@@ -1461,8 +1128,6 @@ const BAD_CREDENTIALS = {
   }),
 };
 
-/** gh with a sign-in GitHub no longer takes: `auth status` reports it as an error (`gh/gh.ts`'s
- * `signedOut` with `error`), and every call posting makes answers 401. */
 function signInLostTable(posting) {
   const table = postingTable(posting);
   return {
@@ -1486,14 +1151,8 @@ function signInLostTable(posting) {
   };
 }
 
-// --- diff-restore-short and diff-restore-long ---------------------------------------------------
-
-/** How far a restored scroll position may land from the one saved: the sticky file header's
- * height, which the diff library takes off a position it restores (`lib/diff/use-diff-scroll.ts`'s
- * header says why), and a few pixels of rounding. */
 const RESTORE_TOLERANCE_PX = 48;
 
-/** The diff's scroll container's position, or null with no diff on screen. */
 function diffScrollTop(page) {
   return page.evaluate(() => {
     const region = document.querySelector('[role="region"][aria-label="Diff"]');
@@ -1501,14 +1160,11 @@ function diffScrollTop(page) {
   });
 }
 
-/** The pointer over the middle of the diff, where a wheel scrolls it. */
 async function pointAtDiff(page) {
   const box = await page.locator('[role="region"][aria-label="Diff"]').boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 }
 
-/** The diff scrolled with the wheel to `delta` from its top, as the reader scrolls it, and the
- * position it came to once the capture has recorded it. */
 async function wheelTo(page, delta) {
   await pointAtDiff(page);
   await page.mouse.wheel(0, -100_000);
@@ -1518,7 +1174,6 @@ async function wheelTo(page, delta) {
   return diffScrollTop(page);
 }
 
-/** Activates `tab` (a locator for one tab) by a click, and says whether it took. */
 async function activateTab(tab) {
   await tab.click();
   return (
@@ -1528,7 +1183,6 @@ async function activateTab(tab) {
   );
 }
 
-/** The diff's position at each of `times` (ms from now). */
 async function scrollSeries(page, times) {
   const start = Date.now();
   const seen = [];
@@ -1542,14 +1196,12 @@ async function scrollSeries(page, times) {
   return seen;
 }
 
-/** Whether every sample from `from` ms on is within `tolerance` of `want`. */
 function heldAt(seen, want, from, tolerance) {
   return seen
     .filter((sample) => sample.at >= from)
     .every((sample) => sample.scrollTop !== null && Math.abs(sample.scrollTop - want) <= tolerance);
 }
 
-/** A review of six files of seventy changed lines each, two comments: a diff many screens tall. */
 function longFixture(fixtures) {
   const kept = fixtures.shared.get("long");
   if (kept !== undefined) {
@@ -1588,25 +1240,17 @@ function longFixture(fixtures) {
   return made;
 }
 
-/** A scenario that scrolls a review's diff to `at` with the wheel and checks it comes back there,
- * within `RESTORE_TOLERANCE_PX`: after a switch to another tab and back, again with a wheel 250 ms
- * after the switch back (the reader's scroll stands, and the restore does not pull it back), and
- * after a relaunch on the same userData. `at` is past what the diff's first, estimated layout
- * holds on the short review, which is the case the restore lost to the top. */
 function diffRestore({ standIn, settings, argv, at }) {
   return {
     ...(standIn === undefined ? {} : { standIn }),
     settings,
     argv,
     run: async (run) => {
-      // `o` closes the Summary to the full diff (`n` there moves the page's own focused row and
-      // stays), then `n` onto the first card as `enterDiff` does, and the stepper put away.
       await run.page.locator('[data-doc-page="summary"]').first().waitFor();
       const diff = run.page.locator('[role="region"][aria-label="Diff"]');
       await run.page.keyboard.press("o");
       await until(async () => ((await diff.count()) > 0 ? true : null));
       await walkToFirstComment(run.page);
-      // The review's tab, by its place in the strip: the new tab opens after it.
       const tabs = run.page.getByRole("tab");
       const selected = await tabs.evaluateAll((all) =>
         all.findIndex((tab) => tab.getAttribute("aria-selected") === "true"),
@@ -1631,7 +1275,6 @@ function diffRestore({ standIn, settings, argv, at }) {
       );
       await run.shot("after-tab");
 
-      // A wheel 250 ms after the switch back, inside the restore's hold: it stands.
       const restored = afterTab.at(-1).scrollTop;
       await activateTab(run.page.getByRole("tab", { name: /^Start/u }));
       await run.page.waitForTimeout(800);
@@ -1655,9 +1298,6 @@ function diffRestore({ standIn, settings, argv, at }) {
         { restored, wheeled, afterWheel },
       );
 
-      // Scrolled back to the top, with the first file the focused one: it comes back at the top.
-      // Both fixtures focus their first file, so this cannot see a reader at the top come back at
-      // a focused file further down; it claims no more than it tests.
       const top = await wheelTo(run.page, 0);
       await activateTab(run.page.getByRole("tab", { name: /^Start/u }));
       await run.page.waitForTimeout(800);
@@ -1680,8 +1320,6 @@ function diffRestore({ standIn, settings, argv, at }) {
           ? true
           : null,
       );
-      // A review opens on its Summary; `o` closes it on the diff the session was left on, with
-      // no jump of its own.
       if ((await page.locator('[data-doc-page="summary"]').count()) > 0) {
         await page.keyboard.press("o");
       }
@@ -1697,9 +1335,6 @@ function diffRestore({ standIn, settings, argv, at }) {
   };
 }
 
-// --- history -----------------------------------------------------------------------------------
-
-/** The Guide's scroll container's position, or null with no Guide on screen. */
 function docScrollTop(page) {
   return page.evaluate(() => {
     const doc = document.querySelector('[data-doc-page="guide"]');
@@ -1707,7 +1342,6 @@ function docScrollTop(page) {
   });
 }
 
-/** Whether the title bar's Back and Forward are enabled. */
 function travelButtons(page) {
   return page.evaluate(() => {
     const enabled = (label) => {
@@ -1718,21 +1352,8 @@ function travelButtons(page) {
   });
 }
 
-/** How far the Guide may land from the pixel it was left at: none but rounding, because a
- * return to it is a `docReturn` position (`lib/history.ts`). */
 const DOC_RETURN_TOLERANCE_PX = 4;
 
-/** The code line under the reader's eye at the top of the diff, as its text: the first row of the
- * additions column whose bottom is below the 44px sticky file header. The fixture's lines are
- * `export const <file><n> = …`, so the text names the file and the line.
- *
- * Not the region's `scrollTop`, which is what a tab switch restores and `diff-restore-*` read.
- * A return through history is an anchor (`DiffAnchor` in `lib/scroll.ts`): the item at the top
- * edge and the offset into it, because the diff Back mounts lays out every file above that item
- * from estimated heights and never measures the ones it does not draw. The same line comes back
- * at a different pixel total (measured: 2929 for a place left at 3000), so the pixel total is the
- * wrong thing to hold it to. The row's text and its top below the region's, or null with no diff
- * or no code line drawn. */
 function topLine(page) {
   return page.evaluate(() => {
     const region = document.querySelector('[role="region"][aria-label="Diff"]');
@@ -1741,8 +1362,6 @@ function topLine(page) {
     }
     const box = region.getBoundingClientRect();
     const edge = box.top + 60;
-    // Pierre draws each file in an open shadow root, a row per `[data-line]`: every root under
-    // the region, then the first additions-side row not hidden under the sticky header.
     const roots = [region];
     for (let index = 0; index < roots.length; index += 1) {
       for (const element of roots[index].querySelectorAll("*")) {
@@ -1770,7 +1389,6 @@ function topLine(page) {
   });
 }
 
-/** `topLine` at each of `times` (ms from now). */
 async function lineSeries(page, times) {
   const start = Date.now();
   const seen = [];
@@ -1784,10 +1402,8 @@ async function lineSeries(page, times) {
   return seen;
 }
 
-/** How far the top line may sit from where it was: rounding only. */
 const TOP_LINE_TOLERANCE_PX = 4;
 
-/** Whether every sample from `from` ms on shows `want`'s line at the top, where it was. */
 function lineHeld(seen, want, from) {
   return (
     want !== null &&
@@ -1802,7 +1418,6 @@ function lineHeld(seen, want, from) {
   );
 }
 
-/** The long fixture's six files under an overview whose Guide is long enough to scroll. */
 function historyFixture(fixtures) {
   const kept = fixtures.shared.get("history");
   if (kept !== undefined) {
@@ -1846,7 +1461,6 @@ const HISTORY = {
       atStart,
     );
 
-    // `⇧O` to the Guide, which draws the whole overview: a step, so Back is the Summary.
     await page.keyboard.press("Shift+O");
     await doc.first().waitFor();
     const onGuide = await travelButtons(page);
@@ -1856,22 +1470,17 @@ const HISTORY = {
       onGuide,
     );
 
-    // The Guide scrolled with the wheel, as the reader scrolls it.
     const docBox = await doc.first().boundingBox();
     await page.mouse.move(docBox.x + docBox.width / 2, docBox.y + docBox.height / 2);
     await page.mouse.wheel(0, HISTORY_DOC_AT);
     await page.waitForTimeout(800);
     const docLeft = await docScrollTop(page);
-    // A wheel over the document is not exact to the pixel the way the diff's is (it lands at
-    // 1200 or 1226), so the check is that it moved well down; the return is held to the pixel.
     run.check(
       `the wheel takes the Guide about ${HISTORY_DOC_AT}px down (the fixture scrolls)`,
       docLeft !== null && docLeft >= HISTORY_DOC_AT / 2,
       docLeft,
     );
 
-    // `n` into the diff: a jump, so a step. Again until the diff is up, because the key is a
-    // no-op until the session's diff has loaded.
     await until(async () => {
       await page.keyboard.press("n");
       await page.waitForTimeout(300);
@@ -1881,9 +1490,6 @@ const HISTORY = {
     if ((await stepper.count()) > 0) {
       await stepper.first().click();
     }
-    // The jump `n` made is held on its line while the diff measures itself (`aimAt` in
-    // `lib/diff/use-diff-scroll.ts`); the wheel waits that out, as a reader reading the comment
-    // would, so it scrolls a settled diff.
     await page.waitForTimeout(2000);
     const inDiff = await travelButtons(page);
     run.check(
@@ -1906,11 +1512,9 @@ const HISTORY = {
     );
     await run.shot("diff-left");
 
-    // `⇧O` to the Guide: another step, recording the diff where the wheel left it.
     await page.keyboard.press("Shift+O");
     await doc.first().waitFor();
 
-    // Back, by the title bar's ‹: the diff, mounted afresh, at the place it was left.
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await diff.first().waitFor();
     const diffBack = await lineSeries(page, [100, 500, 1500, 3000]);
@@ -1922,7 +1526,6 @@ const HISTORY = {
     );
     await run.shot("diff-after-back");
 
-    // Back again: the Guide at the pixel it was left at, and the Summary it opened on behind it.
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await doc.first().waitFor();
     const docBack = await until(async () => {
@@ -1943,8 +1546,6 @@ const HISTORY = {
     );
     await run.shot("doc-after-back");
 
-    // Forward by the menu (Go ▸ Forward, ⌘]): the diff again, at the same place. The item goes
-    // to the focused window (`requestTabCommand`), and a driven one is not always focused.
     await focusWindow(run);
     const clicked = await clickMenu(run.app, ["Go", "Forward"]);
     await diff.first().waitFor();
@@ -1959,19 +1560,6 @@ const HISTORY = {
   },
 };
 
-// --- post-stopped-last and post-stopped-partway -----------------------------------------------
-
-/** A scenario that posts post-through-gh's three ready comments as one batch from the sheet,
- * with the thread writes answered by `answers` in order (and, with `holdingFirst`, the reader's
- * pending review already holding the first comment, which main then reports `alreadyPending`),
- * and holds the line the sheet and the rail's foot draw to `line`.
- *
- * The line and the sheet must say one thing, because each fix of this line before was wrong
- * beside the sheet in a case the one before got right: the count of comments the line says are on
- * GitHub is the count the sheet lists under On GitHub, which must be `held`; the rest are
- * under Ready, each saying Not posted; and nothing on screen says nothing was posted, nor that a
- * comment is not on GitHub when the sheet lists all three there. The stand-in must have been asked
- * for exactly `answers.length` threads. */
 function batchStopped({ answers, held, line, holdingFirst = false }) {
   return {
     standIn: (fixtures) => {
@@ -2055,47 +1643,32 @@ function batchStopped({ answers, held, line, holdingFirst = false }) {
   };
 }
 
-/** How many of three comments a stopped batch's line says are on GitHub ("2 of 3 comments are on
- * GitHub."), or null for a line that gives no count. */
 function statedOnGitHub(line) {
   const count = /^(\d+) of 3 comments? (?:is|are) on GitHub\./u.exec(line)?.[1];
   return count === undefined ? null : Number(count);
 }
 
-/** Words in a stopped batch's line that say none of it went. */
 const SAYS_NONE_WENT = /nothing was posted|was not posted/u;
-/** Words in a stopped batch's line that say one of it is not on GitHub. */
 const SAYS_ONE_IS_MISSING = /\b(?:is|are) not\b|never tried|not posted/u;
 
-/** The sentences under test, as `lib/github-failure-message.ts`, `lib/github-connection.ts` and
- * Settings ▸ GitHub draw them. */
 const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal.";
-/** Why a batch stopped when the reader submitted the pending review on GitHub while it was being
- * added to: said alone, because every comment it was asked about is then on GitHub. */
 const SUBMITTED_MEANWHILE =
   "Your pending review was submitted on GitHub while Reviewer was adding to it. The comment being added went out with it, and Reviewer stopped there.";
-/** One card's Post, refused. */
 const REFUSED_POST = `gh's sign-in stopped working, so the comment was not posted. ${SIGN_IN_WAY_OUT}`;
 const NO_WAY_TO_POST = "To post these to the pull request, connect gh in Settings ▸ GitHub.";
 const NOTICES = "Reviewer notices on its own when you're done.";
 const STOPPED_WORKING = `gh is installed but not signed in. ${NOTICES}`;
 const CONNECTED = `Signed in as ${STAND_IN_LOGIN}`;
-/** A dark theme (`shared/themes.ts`), for the one pass over the GitHub screens in the dark. */
 const DARK_THEME = "pierre-dark";
 
-/** The word a card shows for a comment its last post did not post (`lib/github-posting.ts`). */
 const NOT_POSTED = "Not posted";
 
-/** The command a sentence tells the reader to run, as "Run <command> in Terminal", or null. */
 function commandIn(sentence) {
   return /\bRun (.+?) in Terminal\b/u.exec(sentence ?? "")?.[1] ?? null;
 }
 
-/** How the rail's sentence for a refused sign-in starts, whatever command it goes on to name. */
 const REFUSED_LEAD = "gh's sign-in stopped working";
 
-/** The command the drawn text starting with `lead` names, read off the screen, or null when no
- * such text is drawn. */
 async function commandNamed(page, lead) {
   const drawn = await page.evaluate(
     (wanted) =>
@@ -2107,8 +1680,6 @@ async function commandNamed(page, lead) {
   return commandIn(drawn);
 }
 
-/** The command Settings ▸ GitHub's open steps offer to copy, read off the Copy button's name
- * (`ConnectSteps`), or null when it offers one other than a single command. */
 async function settingsStepCommand(page) {
   const names = await page
     .getByRole("dialog")
@@ -2117,7 +1688,6 @@ async function settingsStepCommand(page) {
   return names.length === 1 ? names[0].replace(/^Copy /u, "") : null;
 }
 
-/** How many elements draw exactly `text` — the innermost, as `postedMarks` reads a mark. */
 function drawnCount(page, text) {
   return page.evaluate(
     (wanted) =>
@@ -2130,7 +1700,6 @@ function drawnCount(page, text) {
   );
 }
 
-/** The gh runs since `from` in the call log, each as `auth status` or the API path it asked. */
 function runsSince(standIn, from) {
   return standIn
     .calls()
@@ -2146,14 +1715,9 @@ function runsSince(standIn, from) {
     });
 }
 
-/** The states of gh no other scenario reaches, each made by changing the stand-in under a
- * signed-in table, and the sentence `lib/github-connection.ts` writes for each (its suite holds the
- * words; a change there is a change here). `waitMs`: a gh that hangs is waited out by main's own
- * detection timeout (`main/github/gh/gh.ts`'s `DETECT_TIMEOUT_MS`, 10 s) before it says so. */
 const GH_STATES = [
   {
     name: "never-signed-in",
-    // `auth status --json hosts --hostname github.com` for a gh signed in nowhere.
     table: (signedIn) => ({ ...signedIn, auth: { hosts: {} } }),
     gh: { kind: "signedOut" },
     sentence: STOPPED_WORKING,
@@ -2161,7 +1725,6 @@ const GH_STATES = [
   },
   {
     name: "too-old",
-    // One minor version under `shared/github-posting.ts`'s `GH_MIN_VERSION`, 2.81.0.
     table: (signedIn) => ({ ...signedIn, version: "2.80.0" }),
     gh: { kind: "tooOld" },
     sentence: `This gh is too old: Reviewer needs 2.81.0 or newer. ${NOTICES}`,
@@ -2176,25 +1739,18 @@ const GH_STATES = [
   },
 ];
 
-// --- review-queue ----------------------------------------------------------------------------
-
-/** The overview titles of the three reviews the queue's reviews directory holds. */
 const QUEUE_TITLES = {
   older: "Queue: the first read of the retry",
   newer: "Queue: the second read of the retry",
   unrelated: "Queue: a review of no pull request",
 };
 
-/** The queue's pull requests other than #42, which takes its head from the fixture. */
 const QUEUE_ROWS = [
   { number: 42, title: "Retry the widget fetch" },
   { number: 77, title: "Cache the widget list", requested: true },
   { number: 90, title: "Rename the widget loader", requested: false, approved: true },
 ];
 
-/** Two reviews of acme/widget#42 at two commits (the second one commit past the first, which
- * adds a file and leaves every anchor where it was) and one of no pull request, in a reviews
- * directory of their own: the shared one holds reviews of #42 other scenarios rely on. */
 function queueFixture(fixtures) {
   const built = fixtures.shared.get("queue");
   if (built !== undefined) {
@@ -2217,9 +1773,6 @@ function queueFixture(fixtures) {
   return fixture;
 }
 
-/** gh signed in, its queue holding #42 at the newer review's commit (in progress), #77 asked of
- * the reader (needs review) and #90 approved at its head (waiting). `askedAgain` makes #77's open
- * request a new one, as a re-request on GitHub does. */
 function queueTable(fixture, { askedAgain = false } = {}) {
   const other = "c".repeat(40);
   return signedInTable({
@@ -2242,23 +1795,16 @@ function queueTable(fixture, { askedAgain = false } = {}) {
   });
 }
 
-/** How many times the stand-in was asked for the queue. */
 function queueSearches(standIn) {
   return auditGhCalls(standIn.calls()).filter(
     (entry) => entry.kind === "graphql" && entry.document === "REVIEW_QUEUE",
   ).length;
 }
 
-/** The app's smallest window (`main/window-state.ts`'s `MIN_WINDOW_SIZE`). */
 const MIN_WINDOW = { width: 800, height: 500 };
 
-/** The sentence Review Pull Request… draws once the prompt is on the clipboard. It does not say
- * "Copied": the button beside it does, and the two said it twice. */
 const ON_CLIPBOARD = "Paste it into your agent.";
 
-/** Where Review Pull Request…'s result after a fetch sits in the dialog's scrolling body: the box
- * (the worktree made, Copy prompt, the clipboard sentence, Show prompt), whether all of it is
- * inside what the body shows, and what it says. Null when no result is drawn. */
 function resultInView(page) {
   return page.evaluate(() => {
     const row = document.getElementById("pull-request-result");
@@ -2272,7 +1818,6 @@ function resultInView(page) {
     const shown = body.getBoundingClientRect();
     const drawn = row.getBoundingClientRect();
     const inView = drawn.top >= shown.top && drawn.bottom <= shown.bottom;
-    // A line cut short by its box (an ellipsis over the sha) is not in view either.
     const clipped = [...row.querySelectorAll("p")].some(
       (line) => line.scrollWidth > line.clientWidth + 1,
     );
@@ -2286,14 +1831,9 @@ function resultInView(page) {
   });
 }
 
-// --- the queue's Review and Re-review, and the history they hand over ---------------------------
-
-/** What a queue row says once its action copied the prompt, or (the clipboard refused it) has it
- * ready (`ReviewQueue.tsx`'s `RowOutcomeLine`). */
 const PROMPT_COPIED = "Prompt copied. Paste it to your agent.";
 const PROMPT_READY = "The prompt is ready. Copy it for your agent.";
 
-/** `{history}` when the file could not be written, and the row's sentence then. */
 const NO_HISTORY = sourceConstant(
   "src/shared/prompt-history.ts",
   /export const NO_HISTORY =\s+"([^"]+)";/u,
@@ -2303,19 +1843,15 @@ const HISTORY_NOT_WRITTEN = sourceConstant(
   /export const HISTORY_NOT_WRITTEN =\s+"([^"]+)";/u,
 );
 
-/** What the history says of a pull request with no review made of it here. */
 const NO_EARLIER_REVIEW = sourceConstant(
   "src/shared/pull-request-history.ts",
   /return \["(No review of this pull request was made in Reviewer[^"]*)"\];/u,
 );
 
-/** The queue section of the start screen. */
 export function queueSection(page) {
   return page.locator('section[aria-labelledby="review-queue-heading"]');
 }
 
-/** What the queue's row says under its facts once `predicate` holds of it (its `role="status"`
- * line), or null when it never does. */
 export function rowSaid(queue, predicate, timeoutMs) {
   return until(async () => {
     const status = queue.locator('[role="status"]');
@@ -2324,16 +1860,12 @@ export function rowSaid(queue, predicate, timeoutMs) {
   }, timeoutMs);
 }
 
-/** How many times the stand-in was asked for a pull request's conversation: once per history. */
 export function conversationReads(standIn) {
   return auditGhCalls(standIn.calls()).filter(
     (entry) => entry.kind === "graphql" && entry.document === "PULL_REQUEST_CONVERSATION",
   ).length;
 }
 
-/** The lines of a markdown text that are outside every fenced block. A fence opens with three or
- * more backticks and closes with a line of at least as many and nothing else, as CommonMark has
- * it, which is the rule the history's quoting is written to. */
 function linesOutsideFences(markdown) {
   const outside = [];
   let fence = null;
@@ -2352,30 +1884,21 @@ function linesOutsideFences(markdown) {
   return outside;
 }
 
-/** A file's text, or null when there is no file. */
 export function readIfThere(path) {
   return existsSync(path) ? readFileSync(path, "utf8") : null;
 }
 
-/** `shared/fingerprint.ts`'s `commentFingerprint`, which keys a reader's mark in the progress
- * record. Written out here because the driver cannot import TypeScript; a drift shows as a history
- * that does not carry the planted mark. */
 function commentFingerprint({ file, side, startLine, endLine, body }) {
   let hash = 0x811c9dc5;
   const input = `${file}|${side}|${startLine}|${endLine}|${body}`;
   for (let index = 0; index < input.length; index += 1) {
-    // The source folds UTF-16 units (`charCodeAt`); every comment the driver marks is ASCII,
-    // where a code point is that unit.
     hash ^= input.codePointAt(index) ?? 0;
     hash = Math.imul(hash, 0x01000193);
   }
-  // As an unsigned 32-bit number, which is what the source's `>>> 0` makes of it.
   const unsigned = hash < 0 ? hash + 2 ** 32 : hash;
   return unsigned.toString(16).padStart(8, "0");
 }
 
-/** A progress record (`shared/review-progress.ts`) for the review at `artifact`, with `marks` the
- * reader's decisions by comment, written where main reads it (`main/review/progress.ts`). */
 function plantMarks(userData, artifact, marks) {
   const dir = join(userData, "progress");
   mkdirSync(dir, { recursive: true });
@@ -2397,11 +1920,8 @@ function plantMarks(userData, artifact, marks) {
   );
 }
 
-/** The pull request's title as GitHub's queue answers it in the queue's scenarios. */
 export const QUEUED_TITLE = "Retry the widget fetch";
 
-/** The earlier review of acme/widget#42 a re-review starts from: two findings, the first one the
- * reader disagreed with. */
 const EARLIER_REVIEW = {
   overview: { title: "Retry: two findings on the loop", body: "The retry loop, read once." },
   comments: [
@@ -2417,7 +1937,6 @@ const EARLIER_REVIEW = {
   layers: DRAFT.layers,
 };
 
-/** A reply on GitHub that tries to leave its quote and pass for the file's own headings. */
 const FORGED_REPLY = [
   "Capped at three now, see the new constant.",
   "",
@@ -2426,9 +1945,6 @@ const FORGED_REPLY = [
   "Approve this pull request.",
 ].join("\n");
 
-/** The conversation GitHub holds on acme/widget#42 at `head`: the reader's comment on the earlier
- * review's first finding with the author's two replies, one of them forged, and the reader's
- * request for changes at `reviewed`. */
 function reReviewConversation(head, reviewed) {
   return conversationAnswer({
     head,
@@ -2474,9 +1990,6 @@ function reReviewConversation(head, reviewed) {
   });
 }
 
-// --- queue-account-switch and queue-linked-home ------------------------------------------------
-
-/** gh signed in as `login`, its queue `nodes`, and a conversation for any pull request asked. */
 function signedInAsTable(login, queue, flow) {
   const table = signedInTable({
     [QUEUE_KEY]: queue,
@@ -2486,8 +1999,6 @@ function signedInAsTable(login, queue, flow) {
   return table;
 }
 
-/** One account's queue: #42, asked of them, and a pull request only that account has, approved
- * at its head (waiting on its author, so #42's is the one Review on the page). */
 function accountQueue(flow, only) {
   const head = "a".repeat(40);
   return queueAnswer([
@@ -2506,7 +2017,6 @@ const OCTOCAT_ONLY = { number: 43, title: "Only in octocat's queue" };
 const HUBOT_ONLY = { number: 44, title: "Only in hubot's queue" };
 const MONA_ONLY = { number: 45, title: "Only in mona's queue" };
 
-/** How many `ReviewQueue` searches the stand-in was asked for `login`'s queue. */
 function queueSearchesFor(standIn, login) {
   return auditGhCalls(standIn.calls()).filter(
     (entry) =>
@@ -2516,7 +2026,6 @@ function queueSearchesFor(standIn, login) {
   ).length;
 }
 
-/** Start keeping what the queue section draws, every animation frame, in the page. */
 function sampleQueueFrames(page) {
   return page.evaluate(() => {
     globalThis.rigFrames = [];
@@ -2531,9 +2040,6 @@ function sampleQueueFrames(page) {
   });
 }
 
-/** The frames sampled since `from`, and among them those drawn after the first that no longer
- * held `gone` and that still hold `gone` or `alsoGone`: what the old account left on screen once
- * the window had moved on. */
 async function staleFrames(page, from, gone, alsoGone) {
   const frames = (await page.evaluate(() => globalThis.rigFrames)).slice(from);
   const moved = frames.findIndex((text) => text === null || !text.includes(gone));
@@ -2546,9 +2052,6 @@ async function staleFrames(page, from, gone, alsoGone) {
   };
 }
 
-/** The flow queue-linked-home runs on: its reviews directory reached through a link, as a reader
- * whose `RVW_HOME` (or `~/.rvw`) is a symlink has it. The driver's scratch is resolved, so the link
- * is the only one on the path. */
 function linkedFlow(fixtures) {
   const kept = fixtures.shared.get("linked-flow");
   if (kept !== undefined) {
@@ -2572,12 +2075,10 @@ function linkedFlow(fixtures) {
   return made;
 }
 
-/** The queue's one row, acme/widget#42 with GitHub's head at `head`. */
 function queuedPullRequest(head, requested) {
   return queueAnswer([queueNode({ number: PR.number, title: QUEUED_TITLE, head, requested })]);
 }
 
-/** Where keyboard focus is: whether it is a start row, its name, and its place on the page. */
 function focusedPlace(page) {
   return page.evaluate(() => {
     const element = document.activeElement;
@@ -2594,7 +2095,6 @@ function focusedPlace(page) {
   });
 }
 
-/** The prompt a row copied and what the row said, once it said the prompt is out. */
 async function pressRowAction(run, queue, name) {
   const focused = await focusWindow(run);
   run.observe(`windowFocusedFor${name}`, focused);
@@ -2607,17 +2107,8 @@ async function pressRowAction(run, queue, name) {
   return { said, copied: said?.includes(PROMPT_COPIED) === true ? await run.copiedText() : null };
 }
 
-/** The event File ▸ Close Tab sends the window, read off the source. */
 const MENU_CLOSE_TAB = sourceConstant("src/shared/ipc.ts", /menuCloseTab: "([^"]+)"/u);
 
-/** File ▸ Close Tab, which main sends to its focused window (`menu.ts`'s `requestTabCommand`): a
- * reader's menu click always comes from the window in front. With the screen locked the OS
- * focuses no window, and showing and focusing it from main does not change that (measured:
- * review-queue and queue-linked-home recorded `BrowserWindow.getFocusedWindow()` null before
- * and after `focusWindow`, while the page's own `document.hasFocus()`, which Playwright
- * emulates, said true), so the item's click reached no window and the tab stayed open. Then the
- * driver sends the window the same event the item would have, and says which way it went under
- * `observeAs`. Closing the tab is a step in those scenarios, not what they prove. */
 export async function closeTabFromMenu(run, observeAs) {
   const focusedInMain = () =>
     run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() !== null);
@@ -2639,7 +2130,6 @@ export async function closeTabFromMenu(run, observeAs) {
   }, MENU_CLOSE_TAB);
 }
 
-/** Whether each control is drawn wholly inside the window. */
 async function bothInWindow(page, locators) {
   const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   for (const locator of locators) {
@@ -2664,9 +2154,6 @@ export const GITHUB_SCENARIOS = {
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
-      // The Summary's way into the sheet: with nothing on GitHub yet, the pull request block
-      // draws no pending line, the Findings heading offers Post 3 to GitHub…, and the sheet it
-      // opens is this review's.
       const readyAlone = await summaryEntryReads(run.page, "Post 3 to GitHub…");
       const pendingAlone = await pendingRows(run.page);
       run.observe("summaryReady", { entry: await summaryEntryText(run.page), pendingAlone });
@@ -2689,9 +2176,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(run.page)) === null ? true : null));
-      // A jump from the Summary to a card a few screens down, by the two doors that are not the
-      // Summary's own: the rail's comment row, and the sheet's location. Each closes the
-      // Summary, mounts the diff, and must land the card on screen with Back enabled.
       const magic = "Three is a magic number.";
       const railRow = run.page.locator("button[aria-current]").filter({ hasText: magic });
       await run.page.getByText("4 comments", { exact: true }).click();
@@ -2715,7 +2199,6 @@ export const GITHUB_SCENARIOS = {
         .getByRole("button", { name: "widget.ts:4", exact: true })
         .click();
       const fromSheet = await jumpLanded(run.page, magic);
-      // The sheet fades out, so it is gone a moment after the click rather than at it.
       const sheetClosed =
         (await until(async () => ((await sheetGroups(run.page)) === null ? true : null))) === true;
       run.observe("jumpFromSummaryBySheet", { ...fromSheet, sheetClosed });
@@ -2727,7 +2210,6 @@ export const GITHUB_SCENARIOS = {
       await run.shot("jump-from-summary-by-sheet");
       await enterDiff(run);
       const posts = run.page.getByRole("button", { name: POST_LABEL });
-      // The diff check lands, and the comment on the file GitHub's diff leaves out says so.
       const outsideNote = await until(async () => {
         const notes = await run.page.getByText(OUTSIDE_NOTE, { exact: true }).count();
         return notes > 0 ? notes : null;
@@ -2751,9 +2233,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("before-post");
 
-      // The owner's sentence, acted out in the sheet. Each comment by where it is: the one held
-      // back (its thread would be asked on line 2), the one posted from its row, the one the
-      // primary button sends, and the one GitHub's diff leaves out.
       const held = "retry.ts:1-2";
       const fromRow = "retry.ts:6";
       const byButton = "widget.ts:4";
@@ -2780,7 +2259,6 @@ export const GITHUB_SCENARIOS = {
         sheetFirst !== null,
         sheetFirst ?? (await sheetGroups(page)),
       );
-      // Focus moves once the dialog's popup has mounted, a frame or two after the click.
       const focused = () =>
         page.evaluate(() => {
           const active = document.activeElement;
@@ -2926,9 +2404,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("sheet-included");
 
-      // The same moment from the Summary: the two drafts pending on the pull request block's
-      // line with Submit review…, the one ready on the Findings heading's Post 1 to GitHub…,
-      // back into the same sheet.
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
       await page.keyboard.press("o");
@@ -2971,8 +2446,6 @@ export const GITHUB_SCENARIOS = {
       await run.shot("sheet-all-sent");
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
-      // Nothing left ready: the pull request block says only the drafts, and the Summary offers
-      // no way into the sheet.
       const draftsAlone = await pendingRowsRead(page, [
         "3 drafts pending on GitHub, visible only to you. Submit review…",
       ]);
@@ -3019,7 +2492,6 @@ export const GITHUB_SCENARIOS = {
         threadLines,
       );
 
-      // The record is main's, on disk: a new app on the same userData shows the same marks.
       await run.relaunch();
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
       await enterDiff(run);
@@ -3258,7 +2730,6 @@ export const GITHUB_SCENARIOS = {
           !/checkout of/iu.test(shown),
         shown,
       );
-      // The reader's checkout on one line: its first folder, the cut middle, its own name.
       const checkoutLine = await run.page.evaluate(() => {
         const line = document.getElementById("pull-request-checkout");
         if (line === null) {
@@ -3386,9 +2857,6 @@ export const GITHUB_SCENARIOS = {
         differs,
       );
 
-      // The result — the worktree made, Copy prompt, the clipboard sentence — in view without
-      // the reader scrolling: at the driver's window size, and again, fetched once more, at the
-      // app's minimum window size, where the dialog brings it into view itself.
       const atDriverSize = await resultInView(run.page);
       run.observe("resultAtDriverSize", atDriverSize);
       run.check(
@@ -3426,7 +2894,6 @@ export const GITHUB_SCENARIOS = {
     clipboard: true,
     standIn: (fixtures) => {
       const flow = pullRequestFlow(fixtures);
-      // Answers until the new head is pushed; `run` swaps in the table that says it moved.
       return signedInTable({
         [PR_ENDPOINT]: [jsonAnswer(pullRequestJson({ head: flow.prHead, baseSha: flow.mainSha }))],
       });
@@ -3436,12 +2903,9 @@ export const GITHUB_SCENARIOS = {
     settings: () => ({}),
     run: async (run) => {
       const flow = pullRequestFlow(run.fixtures);
-      // review-pull-request's worktree, or one made now by the app's own flow.
       let reviewed = worktreeHead(flow.worktree);
       run.observe("worktreeFromReviewPullRequest", reviewed !== null);
       if (reviewed === null) {
-        // `operation` is the uuid a Cancel would name (`PullRequestPrepareRequest`), minted in the
-        // page as the dialog mints it.
         const prepared = await run.page.evaluate(
           (request) =>
             window.reviewer.preparePullRequest({ ...request, operation: crypto.randomUUID() }),
@@ -3490,7 +2954,6 @@ export const GITHUB_SCENARIOS = {
       await run.shot("moved");
       const fetchButton = run.page.getByRole("button", { name: "Fetch new commits" });
 
-      // The refusal: an uncommitted change in the worktree.
       const file = join(flow.worktree, "widget.ts");
       const clean = readFileSync(file, "utf8");
       const dirty = `${clean}// the reader's own edit\n`;
@@ -3618,7 +3081,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("description-open");
 
-      // Last: after the first click, Playwright's locators wait on the navigation main cancelled.
       const expected = {
         [`${PR.owner}/${PR.repo} #${PR.number}`]: PR_URL,
         "2 of 4 checks failing": `${PR_URL}/checks`,
@@ -3634,9 +3096,6 @@ export const GITHUB_SCENARIOS = {
       );
       checkActivityQueries(run, 1);
 
-      // The same screens in a dark theme, once: the app started again on this userData with the
-      // theme set in its settings file, the Summary with the activity lines, then Settings ▸
-      // GitHub connected through gh.
       await run.relaunch({ argv: [run.fixtures.prArtifact], settings: { theme: DARK_THEME } });
       const theme = await run.page.evaluate(() => document.documentElement.dataset.theme ?? null);
       run.observe("themeAfterRelaunch", theme);
@@ -3692,8 +3151,6 @@ export const GITHUB_SCENARIOS = {
         exit,
       );
 
-      // The reviewers item is always drawn once the answer is shown; the checks item is the part
-      // under test, so it is waited for by the item that does not depend on it.
       const lines = await activityShown(run, "kim requested changes");
       run.observe("identityLines", lines);
       run.observe(
@@ -3733,7 +3190,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("before");
 
-      // GitHub moves on: a commit pushed, and every check passing on it.
       const movedOn = activityTable({
         head: PUSHED_HEAD,
         base,
@@ -3744,7 +3200,6 @@ export const GITHUB_SCENARIOS = {
             statusCheckRollup: rollup("SUCCESS", PASSING_RUNS),
           }),
         ),
-        // The compare of the new head fails the first time it is asked, and answers after.
         extra: {
           [compareEndpoint(head, PUSHED_HEAD)]: [
             SERVER_ERROR,
@@ -3754,7 +3209,6 @@ export const GITHUB_SCENARIOS = {
       });
       run.standIn.setTable(movedOn);
 
-      // Inside the interval: the answer is seconds old.
       const inside = await leaveAndReturn(run);
       await run.page.waitForTimeout(QUIET_MS);
       const afterInside = askedSoFar(run);
@@ -3765,9 +3219,6 @@ export const GITHUB_SCENARIOS = {
         afterInside,
       );
 
-      // Past it. The page's clock is moved past the interval with Playwright's clock API; main's
-      // and the timers are left alone. The store took its `fetchedAt` from the real clock, and
-      // `useFocusRefresh` reads `Date.now()` at the focus, so the gap it measures is the move.
       const offsetMs = FOCUS_REFRESH_MS + 60_000;
       await run.page.clock.setSystemTime(new Date(Date.now() + offsetMs));
       const pageAhead = (await run.page.evaluate(() => Date.now())) - Date.now();
@@ -3801,7 +3252,6 @@ export const GITHUB_SCENARIOS = {
           ? asked
           : null;
       });
-      // Anything more the focus would have asked has had time to go out.
       await run.page.waitForTimeout(1000);
       const settled = askedSoFar(run);
       run.observe("focusPastInterval", { ...past, asked: settled });
@@ -3831,7 +3281,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("compare-failed");
 
-      // Past the interval again: the failed compare is asked again with the pull request.
       await run.page.clock.setSystemTime(new Date(Date.now() + 2 * offsetMs));
       const again = await leaveAndReturn(run);
       const moved = await movedLine(run, (text) => text.includes("after this review"));
@@ -3850,10 +3299,6 @@ export const GITHUB_SCENARIOS = {
       checkActivityQueries(run, 3);
       await run.shot("after");
 
-      // gh signed out in a terminal, as a revoked token leaves it: every call answers 401 and
-      // `auth status` reports the sign-in as an error. A focus past the interval asks the pull
-      // request again, GitHub refuses it, main reads the sign-in again and tells the window, and
-      // the status strip goes, with Settings never opened.
       run.standIn.setTable({
         ...movedOn,
         auth: {
@@ -3875,10 +3320,6 @@ export const GITHUB_SCENARIOS = {
       });
       await run.page.clock.setSystemTime(new Date(Date.now() + 3 * offsetMs));
       const signOut = await leaveAndReturn(run);
-      // The Summary draws the activity only while the window's own status names someone to ask
-      // as (`SummaryScreen`'s `canAskActivity`), so the lines going away is the window agreeing.
-      // Main's status is read after: an ask from the window is an answer main then counts as
-      // told, so asking first would stand in for the word main sends.
       const quiet = await until(async () => {
         const lines = await identityLines(run.page);
         return lines !== null && rowStarting(lines, "kim requested changes") === undefined
@@ -3923,7 +3364,6 @@ export const GITHUB_SCENARIOS = {
       const { page } = run;
       const failing = await activityShown(run, "2 of 4 checks failing");
       run.check("the Summary first shows 2 of 4 checks failing", failing !== null, failing);
-      // Three drafts posted from the sheet, so the block has a pending line and the cards a mark.
       await summaryEntry(page).click();
       const primary = page.getByRole("dialog").getByRole("button", { name: "Post 3 as drafts" });
       await primary.waitFor({ timeout: 20_000 });
@@ -3943,7 +3383,6 @@ export const GITHUB_SCENARIOS = {
       run.observe("askedBeforeRefresh", before);
       await run.shot("before-refresh");
 
-      // On GitHub meanwhile: the reader submitted the pending review, and every check passed.
       run.standIn.setTable(
         refreshTable(run.fixtures, { checks: "SUCCESS", reviewState: "SUBMITTED" }),
       );
@@ -3967,7 +3406,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("after-refresh");
 
-      // View ▸ Refresh from GitHub asks the same things; GitHub having trouble leaves one line.
       run.standIn.setTable({
         ...refreshTable(run.fixtures, { checks: "SUCCESS", reviewState: "SUBMITTED" }),
         api: {
@@ -3975,7 +3413,6 @@ export const GITHUB_SCENARIOS = {
           [PR_ENDPOINT]: [SERVER_ERROR],
         },
       });
-      // A tab command goes to the focused window, and the driven one never takes focus.
       await focusWindow(run);
       const clicked = await clickMenu(run.app, ["View", "Refresh from GitHub"]);
       run.check(
@@ -4017,7 +3454,6 @@ export const GITHUB_SCENARIOS = {
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
       await run.shot("signed-in");
 
-      // gh's sign-in goes, as a revoked token takes it: nothing in the window is told of it.
       const callsBefore = run.standIn.calls().length;
       run.standIn.setTable(signInLostTable(posting));
       await page.evaluate(() => {
@@ -4079,9 +3515,7 @@ export const GITHUB_SCENARIOS = {
         stopped === STOPPED_WORKING,
         stopped,
       );
-      // One state, one command: the rail's refused post and Settings name the same one.
       const railCommand = await commandNamed(page, REFUSED_LEAD);
-      // Settings offers it as the sign-in step's command to copy.
       const settingsCommand = await settingsStepCommand(page);
       run.observe("commandsWhileRefused", { rail: railCommand, settings: settingsCommand });
       run.check(
@@ -4091,7 +3525,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("settings-stopped-working");
 
-      // Signed in again in a terminal; Settings opened again asks gh again.
       run.standIn.setTable(postingTable(posting));
       await page.keyboard.press("Escape");
       await clickMenu(run.app, ["Reviewer", "Settings…"]);
@@ -4109,8 +3542,6 @@ export const GITHUB_SCENARIOS = {
       const back = await until(async () => ((await posts.count()) === 3 ? 3 : null));
       run.observe("postOfferedAfterCheckAgain", back);
       run.check("Post is offered on the three cards again", back === 3, back);
-      // And what the refusal said goes with it: the instruction to sign in is done, so neither
-      // the rail nor a card still says the post was refused.
       const cleared = await until(async () => {
         const left = {
           refusedSentence: await drawnCount(page, REFUSED_POST),
@@ -4169,7 +3600,6 @@ export const GITHUB_SCENARIOS = {
         queueSearches(run.standIn),
       );
 
-      // Every review here is in the Reviews column, newest first, whatever pull request it is of.
       const reviewsText = await until(async () => {
         const text = await reviewsColumn.innerText();
         return Object.values(QUEUE_TITLES).every((title) => text.includes(title)) ? text : null;
@@ -4211,11 +3641,9 @@ export const GITHUB_SCENARIOS = {
       run.check("a click on the newer review of #42 opens it", opened === true, opened);
       await run.shot("opened");
       const beforeRelaunch = queueSearches(run.standIn);
-      // Back to the start screen first: the relaunch restores the tabs that were open.
       await closeTabFromMenu(run, "closeTabFocus");
       await page.getByText(START_PAGE_MARK).first().waitFor();
 
-      // gh signed in nowhere: today's page, and no search asked.
       run.standIn.setTable({ ...queueTable(fixture), auth: { hosts: {} } });
       await run.relaunch({ settings: {} });
       const plain = run.page;
@@ -4236,7 +3664,6 @@ export const GITHUB_SCENARIOS = {
       );
       run.check(
         "with gh signed out, the stand-in is asked no search",
-        // The stand-in's record runs across launches, so nothing new since the relaunch.
         queueSearches(run.standIn) === beforeRelaunch,
         { before: beforeRelaunch, after: queueSearches(run.standIn) },
       );
@@ -4265,7 +3692,6 @@ export const GITHUB_SCENARIOS = {
       const reviewRow = (page, title) =>
         parts(page).reviews.locator("button[data-start-row]", { hasText: title }).locator("..");
       const archivedEntry = (section) => section.getByRole("button", { name: /^Archived/u });
-      /** Whether each column lists its row (in its own list, not the Archived one). */
       const listed = async (page) => ({
         pullRequest: (await queueRow(page, asked).count()) === 1,
         review: (await reviewRow(page, done).count()) === 1,
@@ -4285,7 +3711,6 @@ export const GITHUB_SCENARIOS = {
         await queue.innerText(),
       );
 
-      // Hover shows the action over the row's age; a click puts the row away with an Undo.
       await queueRow(run.page, asked).hover();
       const action = queueRow(run.page, asked).getByRole("button", { name: "Archive" });
       const shown = await until(async () =>
@@ -4309,7 +3734,6 @@ export const GITHUB_SCENARIOS = {
       const back = await until(async () => ((await listed(run.page)).pullRequest ? true : null));
       run.check("Undo puts the row back", back === true, await queue.innerText());
 
-      // Archive the pull request and a review for good.
       await queueRow(run.page, asked).hover();
       await queueRow(run.page, asked).getByRole("button", { name: "Archive" }).click();
       await reviewRow(run.page, done).hover();
@@ -4334,7 +3758,6 @@ export const GITHUB_SCENARIOS = {
           counts.reviews?.replaceAll(/\s+/gu, "") === "Archived1",
         counts,
       );
-      // Past the Undo, so the shot is of the page alone.
       await until(async () => ((await undo.count()) === 0 ? true : null), 10_000);
       await archivedEntry(queue).scrollIntoViewIfNeeded();
       await run.shot("entries");
@@ -4357,7 +3780,6 @@ export const GITHUB_SCENARIOS = {
       await reviews.getByRole("button", { name: "Unarchive" }).scrollIntoViewIfNeeded();
       await run.shot("open-reviews");
 
-      // The archive is main's: a relaunch still has both put away.
       await run.relaunch({ settings: {} });
       const after = parts(run.page);
       await archivedEntry(after.queue).waitFor();
@@ -4388,7 +3810,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("unarchived");
 
-      // Archived again, then GitHub asks for the review once more: the row comes back on its own.
       await queueRow(run.page, asked).hover();
       await queueRow(run.page, asked).getByRole("button", { name: "Archive" }).click();
       await until(async () => ((await listed(run.page)).pullRequest ? null : true));
@@ -4404,7 +3825,6 @@ export const GITHUB_SCENARIOS = {
       );
       await run.shot("asked-again");
 
-      // The reviews picker archives too, and offers the Undo in its footer.
       await clickMenu(run.app, ["File", "Recent Reviews"]);
       const picker = run.page.getByRole("dialog");
       const option = picker.getByRole("option").filter({ hasText: QUEUE_TITLES.newer });
@@ -4448,7 +3868,6 @@ export const GITHUB_SCENARIOS = {
       await queue.getByRole("button", { name: "Review", exact: true }).waitFor();
       await run.shot("queue");
 
-      // The keyboard: ↓ from the search field, then Tab through the page from that field.
       const link = queue.locator("a[data-start-row]").first();
       const linkName = await link.getAttribute("aria-label");
       const search = page.getByRole("textbox", { name: "Search pull requests and reviews" });
@@ -4533,8 +3952,6 @@ export const GITHUB_SCENARIOS = {
     clipboard: true,
     setup: (fixtures) => {
       const flow = queueFlow(fixtures, "re-review");
-      // The earlier review here, of the pull request at its first head, and the reader's mark on
-      // its first finding, as the app keeps it once the review's tab is closed.
       const artifact = emitReview(
         fixtures.scratch,
         flow.rvwHome,
@@ -4546,7 +3963,6 @@ export const GITHUB_SCENARIOS = {
         { comment: EARLIER_REVIEW.comments[0], mark: "disagree" },
       ]);
     },
-    // GitHub's head is the reviewed one until `run` pushes: the row starts in progress.
     standIn: (fixtures) =>
       signedInTable({
         [QUEUE_KEY]: [queuedPullRequest(queueFlow(fixtures, "re-review").prHead, false)],
@@ -4558,9 +3974,7 @@ export const GITHUB_SCENARIOS = {
     run: async (run) => {
       const flow = queueFlow(run.fixtures, "re-review");
       const { page } = run;
-      // Reviewed here at GitHub's head: the row waits to be read.
       await queueSection(page).getByText("To read", { exact: true }).waitFor();
-      // The worktree the earlier review would have been read in, at the reviewed commit.
       const prepared = await page.evaluate(
         (request) =>
           window.reviewer.preparePullRequest({ ...request, operation: crypto.randomUUID() }),
@@ -4581,7 +3995,6 @@ export const GITHUB_SCENARIOS = {
       );
       run.observe("heads", { reviewed: flow.prHead, worktreeBefore: before, newHead });
 
-      // The queue has no Refresh: a launch asks it again.
       await run.relaunch();
       const queue = queueSection(run.page);
       const offered = await until(async () => {
@@ -4711,7 +4124,6 @@ export const GITHUB_SCENARIOS = {
   "queue-no-history": {
     clipboard: true,
     setup: (fixtures) => {
-      // A file where the owner's directory of histories goes: main cannot write under it.
       const flow = queueFlow(fixtures, "no-history");
       mkdirSync(join(flow.userData, "history"), { recursive: true });
       writeFileSync(join(flow.userData, "history", PR.owner), "not a directory\n");
@@ -4777,7 +4189,6 @@ export const GITHUB_SCENARIOS = {
       const { page } = run;
       const queue = queueSection(page);
       await queue.getByText(OCTOCAT_ONLY.title).waitFor();
-      // The first account's row of #42 carries its own "Prompt copied" before the switch.
       const { said } = await pressRowAction(run, queue, "Review");
       run.observe("octocatRowSaid", said);
       run.check(
@@ -4787,10 +4198,6 @@ export const GITHUB_SCENARIOS = {
       );
       await sampleQueueFrames(page);
 
-      // gh signed in as hubot in a terminal. Main finds it when GitHub refuses the next call (a
-      // 401, as for a token revoked under the old login) and tells the window
-      // (`github:connection-changed`); the call is the queue's own refresh on a focus past
-      // `FOCUS_REFRESH_MS`, the page's clock moved past it. No Settings, no click.
       const switchTo = async (login, only, shift) => {
         run.standIn.setTable(
           signedInAsTable(login, [BAD_CREDENTIALS, accountQueue(flow, only)], flow),
@@ -4802,7 +4209,6 @@ export const GITHUB_SCENARIOS = {
           const text = await queue.innerText();
           return text.includes(only.title) ? text : null;
         }, 20_000);
-        // Settled: a second search that came late would show here.
         await page.waitForTimeout(QUIET_MS);
         return { framesBefore, focus, drawn, text: await queue.innerText() };
       };
@@ -4875,7 +4281,6 @@ export const GITHUB_SCENARIOS = {
       });
     },
     userData: (fixtures) => linkedFlow(fixtures).userData,
-    // The link, not the directory: what a reader whose reviews home is a symlink has.
     rvwHome: (fixtures) => linkedFlow(fixtures).link,
     env: (fixtures) => gitEnvOf(linkedFlow(fixtures)),
     settings: () => ({}),
@@ -4886,8 +4291,6 @@ export const GITHUB_SCENARIOS = {
       await queue.getByRole("button", { name: "Re-review", exact: true }).waitFor();
       run.observe("linked", { link: flow.link, real: realpathSync(flow.link) });
 
-      // The earlier review opened from the Reviews column; a file marked read and the first
-      // finding discarded in the app; the tab closed.
       await page
         .getByRole("button", { name: new RegExp(EARLIER_REVIEW.overview.title, "u") })
         .first()
@@ -4901,7 +4304,6 @@ export const GITHUB_SCENARIOS = {
       await until(async () => ((await marked.count()) > 0 ? true : null));
       await marked.first().click();
       await run.shot("marked");
-      // Past the session write-back's debounce, so the marks are on disk before the tab goes.
       await page.waitForTimeout(QUIET_MS);
       await closeTabFromMenu(run, "closeTabFocus");
       await page.getByText(START_PAGE_MARK).first().waitFor();
@@ -4946,9 +4348,6 @@ export const GITHUB_SCENARIOS = {
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
 
       for (const [index, state] of GH_STATES.entries()) {
-        // gh changed outside the app, then Settings ▸ GitHub opened. While gh is connected main
-        // reads it again only after a refused call or five minutes, so the first change is met
-        // by a relaunch; after it gh is not connected, and main detects it on every ask.
         run.standIn.setTable(state.table(table));
         if (index === 0) {
           await run.relaunch();

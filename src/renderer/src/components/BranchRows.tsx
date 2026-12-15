@@ -41,23 +41,13 @@ import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { useReviewQueueStore } from "@/stores/review-queue";
 
-// The start tab's "Your branches": the reader's own branches from their projects folders, under
-// the reviews in the right column, each with one button by its stage (`lib/branch-rows.ts`). The
-// column is narrow, so a row is two lines: the branch, and its repository, age and stage. With no
-// projects folder yet, one quiet line that opens main's dialog to choose one.
-
-/** How many branches show before "N more". */
 const BRANCHES_SHOWN = 5;
 
 type BranchesSectionProps = {
-  /** The rows not archived, or a search's matches among them. */
   rows: readonly BranchRow[];
-  /** The branches the reader archived, listed under the Archived entry at the section's foot. */
   archived: readonly BranchRow[];
   searching: boolean;
   now: Date;
-  /** Whether to say what Review runs here: the pull requests' column says it while gh is
-   * connected. */
   commandHint: boolean;
 };
 
@@ -175,13 +165,9 @@ export function BranchesSection({
 
 type BranchPress = (row: BranchRow, action: QueuePressAction, focus: string) => Promise<void>;
 
-/** A row's press, its outcome kept in the store by the branch's key, and the scan asked again
- * after it. */
 function useBranchPress(): BranchPress {
   const setOutcome = useLocalBranchesStore((state) => state.setOutcome);
   const refresh = useLocalBranchesStore((state) => state.refresh);
-  // A prompt that lands after the reader left the start tab must not overwrite what they copied
-  // since.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -236,7 +222,6 @@ function BranchRowView({
         ARCHIVABLE,
       )}
     >
-      {/* Its own row, so the button's width on the line below does not cut the name. */}
       <span className="col-span-2 flex min-w-0 items-center justify-between gap-x-2">
         <TooltipHint
           content={`${branch.name}: ${branch.ahead} ${branch.ahead === 1 ? "commit" : "commits"} ahead of ${base}`}
@@ -285,14 +270,11 @@ function BranchRowView({
       <div className="col-span-2">
         <BranchOutcomeView outcome={outcome} target={targetOf(row)} />
       </div>
-      {/* Last, so Tab meets it after the row's own button; drawn over the age, as a pull request's. */}
       <ArchiveButton onArchive={onArchive} className="absolute top-1 right-1.5" />
     </div>
   );
 }
 
-/** An archived branch under the section's Archived entry: its name and where it is, and the way
- * back. */
 function ArchivedBranchRow({
   row,
   now,
@@ -353,7 +335,6 @@ function BranchButtonView({
       <Button
         size="xs"
         variant={button.quiet ? "ghost" : "outline"}
-        // `aria-disabled` while it waits, so the tooltip that says why still opens.
         className={cn(
           holds !== null && "cursor-default opacity-50",
           !button.quiet && "rounded-r-none",
@@ -391,8 +372,6 @@ function BranchButtonView({
   );
 }
 
-/** Under a row: why main could not make the branch ready, the prompt copied, or the line about the
- * reader's command, which `CommandRunLine` also finds for a run started from elsewhere. */
 function BranchOutcomeView({
   outcome,
   target,
@@ -469,9 +448,6 @@ function PromptCopiedLine({
   );
 }
 
-/** Under the Summary's drift line, for a review of one of the reader's branches that has moved
- * since: the branch row's own button (Re-review, or Read once a review of the new tip is here),
- * and what its press came to. Nothing when the branch is not one the projects scan lists. */
 export function BranchReReview(): ReactElement | null {
   const now = useCoarseNow();
   const repoPath = useReviewStore((state) => selectActiveSlice(state)?.repo.path ?? null);

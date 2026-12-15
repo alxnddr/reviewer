@@ -14,33 +14,12 @@ import type { CliError } from "./errors";
 import { locatedFileProblem, locatedLine } from "./located";
 import { defaultReviewPath, readCliReview, type CliReview } from "./review-source";
 
-// A review read for the verbs that only read one — `rvw show`, `rvw brief` and `rvw carry` — as
-// its findings, each under its id, its layers, and what its diff is cut from.
-//
-// A finding's id is its file's numeric prefix (`010` for `findings/010-rerun-discards.md`), in a
-// draft and in a sealed folder or zip alike, because that is the name an agent sees in the folder
-// and types back; its whole name is the file's stem. One id and one name, read by one lookup (`cli/entry-id.ts`), so `show`, `brief`
-// and `add evidence` name the same finding the same ways.
-//
-// A written review is read the way the app opens it: tolerantly, what this build does not know
-// dropped and named (`leftOut`, said as a `warning:` line). These verbs read; they never author,
-// so refusing a review over a key another build wrote, or an `Icon\r` Finder left in a folder, would
-// leave a reader who can open it in the app unable to brief or carry it — and the re-review step
-// carries whatever review the history names. A draft is read strictly first, because it is the
-// author's, and `rvw show` says how many problems `rvw check` would list.
-
-/** One finding, the whole name of its file (`015-halfway-finding`) and the id the verbs list it by
- * (that name's prefix, `015`). Either one names it to `rvw brief` (`entryById`). */
 export type IdentifiedFinding = {
   readonly id: string;
   readonly name: string;
   readonly comment: ReviewComment;
 };
 
-/** One layer under the whole name of its file or folder (`020-callers`) and its id, that name's
- * prefix (`020`): the id `rvw add layer --after` takes. A child's id and name are written below its
- * parent's (`020/010`, `020-callers/010-setup`), the way its file sits in the folder, so no two
- * rows of `rvw show` share an id. */
 export type IdentifiedLayer = {
   readonly id: string;
   readonly name: string;
@@ -48,35 +27,25 @@ export type IdentifiedLayer = {
   readonly children: readonly IdentifiedLayer[];
 };
 
-/** What a review's diff is cut from: a draft's pinned commits, or a written review's refs and
- * whatever patch it embeds. */
 export type ReviewOrigin =
   | { readonly form: "draft"; readonly root: string; readonly reviewJson: DraftReviewJson }
   | { readonly form: "written"; readonly artifact: ReviewArtifact };
 
 export type ReadableReview = {
-  /** The path as the caller named it, or the draft found when it named none. */
   readonly path: string;
   readonly findings: readonly IdentifiedFinding[];
-  /** The whole names of a draft's finding files that did not read, so a lookup can say a finding
-   * is there and broken rather than absent; empty for every other form, which reads whole. */
   readonly unreadFindings: readonly string[];
   readonly layers: readonly IdentifiedLayer[];
   readonly origin: ReviewOrigin;
-  /** What the tolerant read of a written review dropped; null when nothing, and for a draft. */
   readonly leftOut: ReviewLeftOut | null;
-  /** How many problems `rvw check` would report: a draft is listed while it is being written,
-   * with what reads; every other form is listed only when it reads whole, so this is 0. */
   readonly problems: number;
 };
 
 export type ReadableReviewRead =
   | { readonly kind: "read"; readonly review: ReadableReview }
-  /** The review is there and does not read: its problems, one line each, for exit 1. */
   | { readonly kind: "refused"; readonly path: string; readonly lines: readonly string[] }
   | { readonly kind: "cannotRun"; readonly error: CliError };
 
-/** Reads the review at `given`, or with none the draft `rvw check` would read. */
 export async function readReviewForReading(
   env: NodeJS.ProcessEnv,
   cwd: string,
@@ -105,7 +74,6 @@ export async function readReviewForReading(
   if (partly !== null) {
     return partly;
   }
-  // Read again only when the strict read refused: one that passed has nothing to leave out.
   const read = await readCliReview(cwd, path, "tolerant");
   if (read.kind !== "read") {
     return read.kind === "cannotRun"
@@ -119,7 +87,6 @@ export async function readReviewForReading(
   return readable(path, read.review);
 }
 
-/** A review that read, listed. */
 function readable(path: string, review: CliReview): ReadableReviewRead {
   switch (review.form) {
     case "draft":
@@ -149,7 +116,6 @@ function readable(path: string, review: CliReview): ReadableReviewRead {
               ? { form: "draft", root: review.root, reviewJson: review.reviewJson }
               : { form: "written", artifact: review.artifact },
           leftOut: review.form === "draft" ? null : review.leftOut,
-          // What `rvw check` would count: a draft with no overview yet has that one problem.
           problems: review.form === "draft" && review.overviewPending ? 1 : 0,
         },
       };
@@ -157,10 +123,6 @@ function readable(path: string, review: CliReview): ReadableReviewRead {
   }
 }
 
-/** A draft the strict read refused, listed by what of it reads (`readDraftEntries`), with how many
- * problems that read had; null when `path` is no draft or its `review.json` does not read, which
- * stays a refusal. A draft is the one form an agent reads while still writing it, and `rvw init`'s
- * empty title alone would otherwise hide every finding it has written. */
 async function draftInProgress(
   cwd: string,
   path: string,
@@ -193,8 +155,6 @@ async function draftInProgress(
   };
 }
 
-/** Each comment under the prefix of the file its body was read from; null when the read located
- * one in no finding file, which `readReviewFiles` never does. */
 function identified(
   comments: readonly ReviewComment[],
   locations: FileLocations,
@@ -210,9 +170,6 @@ function identified(
   return findings;
 }
 
-/** Each layer under the name of the file or folder its label was read from, children within; null
- * when the read located a label in no layer file, which `readReviewFiles` never does. `field` is
- * the layers' path as the read's `locations` key it (`layers`, `layers[1].children`). */
 function folderLayers(
   layers: readonly FolderLayer[],
   locations: FileLocations,
@@ -237,8 +194,6 @@ function folderLayers(
   return named;
 }
 
-/** A review that does not read, as every reading verb reports it: exit 1, the count, then each
- * problem where it sits, the way `rvw check` prints them. */
 export function writeUnreadable(
   context: LocalContext,
   path: string,

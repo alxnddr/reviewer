@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reviewFileName, reviewsDir } from "./reviews-dir";
 
-// The default-output location and name are pure of the process and the clock (env, home, and
-// the timestamp are arguments), so both are proven here without writing a file or touching the
-// real home directory. `emit.test.ts` proves they are actually written to, and
-// `main/review/recent.test.ts` proves the app reads the same place.
-
 describe("reviewsDir", () => {
   it("defaults to ~/.rvw/reviews under the given home", () => {
     expect(reviewsDir({}, "/home/dev")).toBe("/home/dev/.rvw/reviews");

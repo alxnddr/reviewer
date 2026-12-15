@@ -26,14 +26,8 @@ import {
   type ForeignRepo,
 } from "./fixtures";
 
-// The folder form end to end, in process, against real temp repositories: `rvw init` writes a
-// draft in the checkout, `check` and `emit` read it with no flags and hold it to its pins, a
-// problem is printed at the file and line it sits on, `emit` writes a sealed folder (or a zip), and `unpack` / `pack` move a review between its forms. Every run's home is a
-// temp directory, so nothing here touches the real `~/.rvw`.
-
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
 
-/** A minimal repo and a run of `rvw` standing in it, with `RVW_HOME` in a temp dir. */
 type Bench = {
   readonly repo: ForeignRepo;
   readonly home: string;
@@ -60,14 +54,12 @@ function put(root: string, path: string, text: string): void {
   writeFileSync(file, text);
 }
 
-/** `minimalRepo`'s change: line 2 rewritten, line 4 added, so `a.txt:2-4` is the new side's hunk. */
 const OVERVIEW =
   "---\ntitle: Capitalise two\nverdict: ready\n---\nTwo is shouted now, and four is new.\n";
 const FINDING = "---\nat: a.txt:4\nseverity: minor\ntag: nit\n---\nFour has no trailing context.\n";
 const LAYER =
   "---\nlabel: The text\nranges: |\n  a.txt:1-4\n  a.txt:2@deletions\n---\nThe one file.\n";
 
-/** A draft that passes: `rvw init` plus an overview, one finding and one layer. */
 async function writtenDraft(): Promise<Bench> {
   const b = bench();
   const init = await b.run(["init", "--base", b.repo.base]);
@@ -257,7 +249,6 @@ describe("rvw check on a draft", () => {
 
   it("locates each problem at the file and line where its text sits", async () => {
     const b = await writtenDraft();
-    // A place with no lines: the folder's own problem, at the `at:` line.
     put(b.draft, "findings/020-whole.md", "---\nat: a.txt\n---\nNo lines.\n");
     const first = await b.run(["check"]);
     expect(first.stderr).toContain(
@@ -265,9 +256,6 @@ describe("rvw check on a draft", () => {
     );
     rmSync(join(b.draft, "findings", "020-whole.md"));
 
-    // The gate's problems: a range that does not place (the line of its item), a link in a finding's
-    // postable to a file not at the head (where the link's target starts), and a tag in a layer description (the
-    // tag's own line and column, counted from the file's first line).
     put(
       b.draft,
       "layers/020-more.md",
@@ -307,7 +295,6 @@ describe("rvw check on a draft", () => {
   });
 });
 
-/** Emits the bench's draft in `kind` and returns the path written. */
 async function emitted(b: Bench, kind: ReviewKind): Promise<string> {
   const run = await b.run(["emit", "--no-open", "--format", kind]);
   expect(run.code).toBe(0);
@@ -419,8 +406,6 @@ describe("rvw check on each written form", () => {
     async (kind) => {
       const b = await writtenDraft();
       const out = await emitted(b, kind);
-      // Back to the base's text: `base...main` is now an empty diff, so the window shows no
-      // change for the review's anchors to sit on, though reviewedHead still holds one.
       put(b.repo.path, "a.txt", "one\ntwo\nthree\n");
       fixtureGit(b.repo.path, "commit", "-qam", "undo");
       const run = await b.run(["check", out, "--json"]);
@@ -608,7 +593,6 @@ describe("which draft a path-less verb means", () => {
     expect(checked.code).toBe(0);
     expect(checked.stdout).toContain(`${b.draft}: valid`);
     expect((await b.run(["emit", "--no-open", "--dry-run"])).code).toBe(0);
-    // Standing in the draft itself still means the draft.
     const inside = await runCli(["check"], {
       cwd: b.draft,
       home: b.home,
@@ -703,8 +687,6 @@ describe("where a problem about one of two findings on one anchor sits", () => {
 describe("rvw unpack --draft in another repository", () => {
   it("refuses to pin a head that repository does not have", async () => {
     const a = await writtenDraft();
-    // A clone holds the base, so the head is the one thing it lacks once the review moves on to a
-    // commit made after it was cloned.
     const clone = join(realpathSync(mkdtempSync(join(tmpdir(), "rvw-clone-"))), "repo");
     fixtureGit(a.home, "clone", "-q", a.repo.path, clone);
     fixtureGit(a.repo.path, "commit", "--amend", "-qm", "only in the original");
@@ -727,7 +709,6 @@ describe("rvw unpack --draft in another repository", () => {
 describe("what rvw says beside the result", () => {
   it("init --layers files names no layer file it did not write", async () => {
     const b = bench();
-    // A range whose one change is a binary: nothing to range over.
     put(b.repo.path, "blob.bin", "\u0000\u0001\u0002binary\u0000");
     fixtureGit(b.repo.path, "add", "blob.bin");
     fixtureGit(b.repo.path, "commit", "-qm", "binary");

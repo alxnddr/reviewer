@@ -5,9 +5,6 @@ import type { PressPlan } from "./agent-command-press";
 import { named } from "./agent-command-words";
 import type { StageLine } from "./review-queue";
 
-// The start screen's branch rows in the window's words: the line each stage says, the one button it
-// offers, and the search over the rows. The stage itself is `shared/local-branches.ts`'s.
-
 export function branchStageLine(stage: BranchStage, now: number): StageLine {
   switch (stage.kind) {
     case "unreviewed":
@@ -44,8 +41,6 @@ function minutesSince(at: number, now: number): string {
   return minutes < 1 ? "just now" : `${minutes} min`;
 }
 
-/** A branch row's one button: a press, quiet while an agent is thought to be at work or the tip is
- * read, or the review opened. */
 export type BranchButton =
   | { kind: "press"; action: QueuePressAction; label: string; quiet: boolean }
   | { kind: "open"; path: string; label: string; primary: boolean };
@@ -72,7 +67,6 @@ export function branchButton(stage: BranchStage): BranchButton {
   }
 }
 
-/** The press's tooltip: what it will do with the branch. */
 export function branchPressHint(action: QueuePressAction, plan: PressPlan): string {
   const then = plan.kind === "run" ? `runs ${named(plan.name)}` : "copies a prompt for your agent";
   switch (action.kind) {
@@ -83,7 +77,6 @@ export function branchPressHint(action: QueuePressAction, plan: PressPlan): stri
   }
 }
 
-/** The rows a query matches: every word somewhere in the branch's or the repository's name. */
 export function filterBranchRows(rows: readonly BranchRow[], query: string): readonly BranchRow[] {
   const words = query
     .toLowerCase()

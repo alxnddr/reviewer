@@ -10,8 +10,6 @@ import {
   type ReviewerBridge,
 } from "../shared/ipc";
 
-// ipcRenderer.invoke returns Promise<any>; this wrapper is what actually ties each
-// channel to its contract types, so a channel/payload mix-up fails to compile.
 function invoke<Channel extends IpcChannelName>(
   channel: Channel,
   request: IpcRequest<Channel>,
@@ -19,9 +17,6 @@ function invoke<Channel extends IpcChannelName>(
   return ipcRenderer.invoke(channel, request);
 }
 
-/** Menu commands are payload-free: the electron event object is dropped
- * so renderer-side listener signatures stay free of electron types, and any
- * meaning (direction, ordinal) is derived here from the channel constant. */
 function subscribeCommand(event: IpcEventName, listener: () => void): () => void {
   const subscription = (): void => listener();
   ipcRenderer.on(event, subscription);
@@ -41,9 +36,6 @@ const bridge: ReviewerBridge = {
   openReviewByPath: (request) => invoke(IpcChannel.reviewOpenPath, request),
   locateReviewRepo: (request) => invoke(IpcChannel.reviewLocateRepo, request),
   listRecentReviews: () => invoke(IpcChannel.reviewsRecent, undefined),
-  // webUtils stays in the sandboxed preload, never the renderer. A File
-  // built in JS (not backed by disk) yields "" — surfaced as null so the caller
-  // never invokes with an empty path.
   getPathForFile: (file) => {
     const path = webUtils.getPathForFile(file);
     return path === "" ? null : path;

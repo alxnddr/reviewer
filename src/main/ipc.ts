@@ -35,8 +35,6 @@ import { locateCheckout } from "./pull-request/flow";
 
 export function registerIpcHandlers(
   reviewDeps: ReviewOpenDeps,
-  /** Settles once restored reviews are re-pinned (`review/source.ts`). `sessions:list` answers
-   * after it, so the renderer never hydrates a pin that is about to change underneath it. */
   sessionsRepinned: Promise<void>,
   pullRequestDeps: PullRequestDeps,
   github: {
@@ -44,10 +42,7 @@ export function registerIpcHandlers(
     gh: Gh;
     exposedBy: () => readonly ExposingSwitch[];
   },
-  /** Where pull request histories are written: `<userData>/history` (`pull-request/history.ts`). */
   historyDir: string,
-  /** The reader's command (`agent-command/handlers.ts`), which Review automatically runs as a
-   * press does. */
   agentCommand: AgentCommandHandlers,
 ): void {
   const { runner: gitRunner, store: sessionStore, progress: progressStore } = reviewDeps;
@@ -60,16 +55,12 @@ export function registerIpcHandlers(
     openInEditor(
       {
         findSession: (id) => sessionStore.list().sessions.find((session) => session.id === id),
-        // Resolved the way the renderer resolves it, so main and the dialog agree on what "no
-        // editor" is: the absent key, not only an explicit `none`.
         editor: () => getUserSettings().editor ?? SETTINGS_DEFAULTS.editor,
       },
       request,
     ),
   );
 
-  // What the reader put away (`archive.ts`): the queue's rows and the reviews listing are marked
-  // with it on their way to the window, and main's background check skips what is archived.
   const archive = storeArchive();
   registerGitIpcHandlers(gitRunner);
   registerReviewIpcHandlers(reviewDeps, archive);
@@ -87,7 +78,6 @@ export function registerIpcHandlers(
   const writeHistory = registerPullRequestHistoryHandler(
     historyDeps(reviewDeps, historyDir, githubReads),
   );
-  // `systemDark` decides only the theme, which is not read here.
   const resolved = (): ResolvedSettings =>
     resolveSettings(getUserSettings(), { systemDark: false });
   const confirmedLine = (): string | null => agentCommand.status().command;
@@ -98,8 +88,6 @@ export function registerIpcHandlers(
     confirm: confirmInDialog,
   });
   autoReviewConsent.followSettings(resolved().autoReview);
-  // Main's background check of the review queue (`queue-watch/`): the queue through the reader
-  // the GitHub rows use, joined with the reviews made here as the start screen joins them.
   const queueWatch = registerQueueWatch({
     queue: githubReads.queue,
     recents: async () => {
@@ -133,7 +121,6 @@ export function registerIpcHandlers(
   registerIpcHandler(IpcChannel.settingsSet, (settings) => {
     setUserSettings(settings);
     autoReviewConsent.followSettings(resolved().autoReview);
-    // The background check follows its setting at once: off stops it, on checks now.
     queueWatch.configure(queueWatchSetting());
   });
 
@@ -150,12 +137,6 @@ export function registerIpcHandlers(
       sessionStore.list().sessions.find((stored) => stored.id === incoming.id),
     );
     sessionStore.update(session);
-    // The session is authoritative while its tab is open; the artifact's record is a mirror
-    // of it, so it is refreshed from the same debounced write-back rather than on a channel
-    // of its own — one message, one truth, and no way for the two to disagree about what
-    // was read. Only review sessions have somewhere to mirror *to*; a plain repo session's
-    // progress lives in the session and nowhere else. The store skips writes that did not
-    // move the marks, so a scroll costs nothing here.
     if (session.reviewPath !== null) {
       void progressStore.write(session.reviewPath, {
         readFiles: session.readFiles,

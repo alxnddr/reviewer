@@ -1,30 +1,13 @@
 import { DRAFT, emitReview, until } from "./app-drive-lib.mjs";
 
-// The title-bar tab strip, driven in the built app by `app-drive.mjs`, whose header says how
-// every launch is isolated (scratch HOME, userData and RVW_HOME; no gh; nothing reaches GitHub).
-//
-//   tab-close  a review with a long title, a review titled "docs" and a start tab: uncrowded,
-//              the start tab and the "docs" tab show their close buttons. Fifteen more start
-//              tabs crowd the strip, and both drop their buttons; middle-clicking the fifteen
-//              closed gives both buttons back. Then the window is narrowed to the app's minimum
-//              width with the start tabs opened again, and widened back with them closed: the
-//              buttons go and come back the same way. A tab "shows its button" when its
-//              `data-narrow` is false and its `[data-tab-close]` is displayed.
-
-/** A review whose tab name is short: under the narrow threshold with its button, like "Start",
- * but over the floor with it, so crowding squeezes it. */
 const SHORT_TITLE = "docs";
 const SHORT_DRAFT = { ...DRAFT, overview: { ...DRAFT.overview, title: SHORT_TITLE } };
 
-/** Start tabs opened on top of the first, enough to crowd a 1280px window's strip past the
- * threshold. */
 const CROWDING_TABS = 15;
-/** How long the strip is given to settle after a change before what it shows is read as final. */
 const SETTLE_MS = 3000;
 const MIN_WINDOW = { width: 800, height: 500 };
 const DRIVER_WINDOW = { width: 1280, height: 800 };
 
-/** Every tab as the strip draws it, and whether the strip overflows. */
 function stripState(page) {
   return page.evaluate(() => {
     const strip = document.querySelector('[role="tablist"]');
@@ -46,7 +29,6 @@ function stripState(page) {
   });
 }
 
-/** The first start tab and the "docs" tab, from a strip state. */
 function watched(state) {
   return {
     start: state.tabs.find((tab) => tab.name === "Start") ?? null,
@@ -62,8 +44,6 @@ function dropsButton(tab) {
   return tab !== null && tab.narrow && !tab.closeShown;
 }
 
-/** The strip state once `want` holds for the watched tabs, or the last state read when it does
- * not within `SETTLE_MS`, with whether it held. */
 async function stripWhen(page, want) {
   const held = await until(async () => {
     const state = await stripState(page);
@@ -82,8 +62,6 @@ async function openStartTabs(page, count) {
   }
 }
 
-/** Middle-click every start tab but the first closed, the way a reader closes a tab whose button
- * is gone. */
 async function closeExtraStartTabs(page) {
   for (;;) {
     const starts = page.locator('[data-tab][id^="start-tab-"]');

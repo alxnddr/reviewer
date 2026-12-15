@@ -4,10 +4,6 @@ import { parsePatch } from "../../../shared/diff/patch";
 import type { Comment } from "../../../shared/review";
 import { gitHubTargetFor } from "./open-on-github";
 
-// Which file and lines ⇧G sends to GitHub. The opening itself is a `window.open` and is not
-// tested here (no DOM); the choice of target is the part a reader would notice going wrong.
-
-// oldname.txt → newname.txt is a rename in the fixture.
 const FILES = parsePatch(MULTI_STATUS_PATCH, "open-on-github");
 
 const COMMENT: Comment = {

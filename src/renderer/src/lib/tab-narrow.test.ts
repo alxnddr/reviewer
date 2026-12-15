@@ -1,20 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { narrowTabs, restingWidths, type TabStripGeometry } from "./tab-narrow";
 
-/** The strip as the app lays it out: min-w-14, max-w-48, gap-3, and TabBar's NARROW_TAB_PX. */
 const STRIP: TabStripGeometry = { floor: 56, cap: 192, gap: 12, narrowBelow: 76 };
 
-/** "Start" is about 28px of text, and a tab's chrome with its button is 42px. */
 const START = 70;
-/** A session named like "reviewer · per-tab history". */
 const SESSION = 150;
-/** A name past the cap. */
 const LONG = 300;
 
-/** The owner's strip: a start tab among seven sessions. */
 const CROWD = [START, ...Array.from({ length: 7 }, () => SESSION)];
 
-/** The room every tab gets its asked width in. */
 function roomFor(asked: readonly number[]): number {
   return (
     asked.reduce((total, width) => total + Math.min(width, STRIP.cap), 0) + 12 * (asked.length - 1)
@@ -27,18 +21,14 @@ describe("restingWidths", () => {
   });
 
   it("shrinks each tab in proportion to its basis, a capped one from its basis and not its cap", () => {
-    // 250 of room for bases 300 and 100: 150 to give up, 3 parts to 1.
     expect(restingWidths([LONG, 100], 262, STRIP)).toEqual([187.5, 62.5]);
   });
 
   it("freezes a tab at its cap and lets the rest take up what is left", () => {
-    // 290 of room: the long tab would be 217.5, over the cap, so it holds 192 and the other 98.
     expect(restingWidths([LONG, 100], 302, STRIP)).toEqual([STRIP.cap, 98]);
   });
 
   it("freezes a tab at its floor and lets the rest give up what it could not", () => {
-    // 260 of room for 70 + 150 + 150 = 370: proportionally the start tab would be 49.2,
-    // under the floor, so it holds 56 and the sessions split the remaining 204.
     expect(restingWidths([START, SESSION, SESSION], 284, STRIP)).toEqual([56, 102, 102]);
   });
 
@@ -49,7 +39,6 @@ describe("restingWidths", () => {
 
 describe("narrowTabs", () => {
   it("keeps the close button on a start tab and a short-named session in an uncrowded strip", () => {
-    // A session named "api" is about 20px of text: 62 with its button, under the threshold.
     expect(narrowTabs([START, 62, SESSION], 1200, STRIP)).toEqual([false, false, false]);
   });
 
@@ -85,7 +74,6 @@ describe("narrowTabs", () => {
   });
 
   it("keeps the button on a tab squeezed by less than a pixel", () => {
-    // A start tab alone in 69.5px is half a pixel short of its asked 70.
     expect(narrowTabs([START], 69.5, STRIP)).toEqual([false]);
   });
 
@@ -102,7 +90,6 @@ describe("narrowTabs", () => {
   });
 
   it("keeps the button on a long name crowded but still over the threshold", () => {
-    // 3 × 300 into 3 × 80 + 24: each tab is 80 wide, under its ask, over the threshold.
     expect(narrowTabs([LONG, LONG, LONG], 264, STRIP)).toEqual([false, false, false]);
   });
 });

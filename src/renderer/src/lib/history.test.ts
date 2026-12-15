@@ -56,7 +56,6 @@ const ON_DIFF: PlaceView = {
 
 describe("placeOf", () => {
   it("reads a page's live scroll over its last debounced report", () => {
-    // The click that leaves is routinely made the instant scrolling stops, inside the debounce.
     expect(placeOf(ON_GUIDE, { kind: "guide", top: 1480.6 })).toEqual<Place>({
       kind: "guide",
       top: 1481,
@@ -103,8 +102,6 @@ describe("placeOf", () => {
   });
 
   it("never lets one surface's reader answer for another", () => {
-    // A reader left registered across the swap: the diff's anchor is not a place on a page, and
-    // one page's pixel is not a place on the other.
     expect(placeOf(ON_GUIDE, { kind: "diff", anchor: { path: "a.ts", offset: 9 } })).toEqual(
       placeOf(ON_GUIDE, null),
     );
@@ -133,13 +130,11 @@ describe("samePlace", () => {
         openFindings: new Set(),
       }),
     ).toBe(true);
-    // The focused row is part of the place: Back to the Summary puts the reader on that row.
     expect(samePlace(SUMMARY_DEEP, { ...SUMMARY_DEEP, commentId: "c" })).toBe(false);
     expect(samePlace(diff(null, 0), SUMMARY_DEEP)).toBe(false);
   });
 
   it("tells the Summary's open rows apart by membership, not by the set's identity", () => {
-    // The pixel was measured on those rows: the same pixel on other rows is another page height.
     const open = { ...SUMMARY_DEEP, openFindings: new Set(["a", "b"]) };
     expect(samePlace(open, { ...SUMMARY_DEEP, openFindings: new Set(["b", "a"]) })).toBe(true);
     expect(samePlace(open, { ...SUMMARY_DEEP, openFindings: new Set(["a"]) })).toBe(false);
@@ -209,7 +204,6 @@ describe("travel", () => {
     });
 
     const forward = travel(back?.history ?? NO_HISTORY, diff("l", 55), "forward");
-    // Here is recorded as the reader left it — 55, not the 40 they came back to.
     expect(forward).toEqual({
       history: { back: [DOC_DEEP, diff("l", 55)], forward: [] },
       to: diff("m", 900),

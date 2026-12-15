@@ -3,12 +3,6 @@ import { reviewFolderSchema } from "../../src/tools/review-schema";
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeJson, type JsonFlags } from "../errors";
 
-// `rvw schema` — the shape an agent authors against, derived from the same zod objects `rvw check`
-// and the app read with, never hand-written (the hand-written copy is the one that drifts): each
-// file kind's JSON Schema in a review folder (`review.json`, and each markdown file's front
-// matter). Read-only and I/O-free apart from stdout, so it cannot fail: exit 0, always.
-
-/** What text mode adds under the folder schema, for a human reading it. */
 const FOLDER_NOTE = [
   "",
   "note: a file that satisfies these schemas is well-formed, not necessarily valid: whether a",
@@ -46,7 +40,6 @@ export const schemaCommand = buildCommand<JsonFlags, [], LocalContext>({
   },
   func(this: LocalContext, flags: JsonFlags): void {
     const layout = jsonLayout(flags);
-    // Text mode is the schema for a human to read, with notes under it, so it is indented.
     writeJson(this, reviewFolderSchema(), layout ?? "pretty");
     if (layout === null) {
       for (const line of FOLDER_NOTE) {

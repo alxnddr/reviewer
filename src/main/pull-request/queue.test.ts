@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createKeyedQueue } from "./queue";
 
-// The keys are the whole point: a prepare holds its repository and its worktree, so two
-// prepares in one repository never overlap (they would both write the base's remote-tracking
-// ref, and one would fail on git's ref lock), while work in another repository does not wait.
-
-/** A task that records when it ran, and finishes when told to. */
 function gate(log: string[], name: string): { task: () => Promise<string>; open: () => void } {
   let open: () => void = () => {};
   const done = new Promise<void>((resolve) => {

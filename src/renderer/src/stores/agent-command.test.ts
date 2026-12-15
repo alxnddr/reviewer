@@ -8,9 +8,6 @@ import { githubPullRequestOf } from "../../../shared/pull-request";
 import { NO_COMMAND, stubBridge } from "./__fixtures__/bridge";
 import { createAgentCommandStore, runFor, runIsOut } from "./agent-command";
 
-// The command store under the store rules: the draft kept apart from the saved line, one ask at a
-// time, an answer a newer ask replaced dropped, and runs kept by pull request.
-
 const LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 const SAVED: AgentCommandStatus = {
   ...NO_COMMAND,
@@ -88,7 +85,6 @@ describe("propose", () => {
       busy: null,
       refusal: { code: "cancelled" },
     });
-    // Typing on clears the sentence about the line that was refused.
     store.getState().setDraft(`${LINE} y`);
     expect(store.getState().refusal).toBeNull();
   });
@@ -163,8 +159,6 @@ describe("status answers", () => {
     const store = createAgentCommandStore();
     store.setState({ status: SAVED });
     const checking = store.getState().check();
-    // The line was removed meanwhile (the status asked after the check says so): the check's
-    // answer about the old line must not put it back.
     await store.getState().load();
     check.settle({
       ...SAVED,

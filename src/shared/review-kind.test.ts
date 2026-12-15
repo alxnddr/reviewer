@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reviewKindOf } from "./review-kind";
 
-// The kind is told by the name alone, before anything is read, so these are the whole contract.
-
 describe("reviewKindOf", () => {
   it.each([
     ["x.reviewer", "folder"],

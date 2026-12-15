@@ -28,87 +28,8 @@ import {
 } from "./app-drive-lib.mjs";
 import { closeTabFromMenu, gitEnvOf, queueFlow, queueSection } from "./app-drive-github.mjs";
 
-// Main's background check of the review queue (`src/main/queue-watch/`), driven in the built app:
-// turned on from the start page's Notify me and from Settings, its first check a silent baseline,
-// a pull request that newly needs the reader told once (by the Dock on this build, by a banner when
-// macOS shows one), the row marked New until the reader has looked, a click on the notification
-// bringing the start page forward, sleep and the screen lock holding it, Off stopping it, and gh
-// not connected pausing it. `app-drive.mjs`'s header has the rules every scenario keeps; these add
-// the following.
-//
-//   queue-watch          Off by default: no check, Notify me in the heading, and a sleep and a
-//                        wake ask nothing. Notify me: settings.json holds every 10 minutes, the
-//                        one announcement is recorded and macOS's refusal (recorded `failed`)
-//                        makes the Dock the delivery, the heading says so, and Settings' row
-//                        shows the choice and the Dock's sentence. The first check tells nothing.
-//                        A pull request newly asked of the reader: one bounce and the count, no
-//                        second notification tried; the row marked New, the count cleared once
-//                        the window has seen it. A check with nothing new tells nothing. One told
-//                        while a review is in front stays unseen, the count with it, until the
-//                        reader is back on the start page. Reset stops it: a wake armed before
-//                        it asks nothing. Then a launch with the check already on, where the
-//                        first told check tries a notification, which fails, and is told by the
-//                        Dock in the same plan; the next is the Dock's alone.
-//   queue-watch-sleep    The check held by a suspend and by a screen lock however long past the
-//                        wake's due time, a resume under a lock arming nothing, and exactly one
-//                        check ten seconds after both have cleared, not two; a quit with a wake
-//                        pending is not held up.
-//   queue-watch-banner   macOS showing (recorded `show`): turned on from Settings' row, which then
-//                        says a notification; the words of a first request, a request again, new
-//                        commits and two at once, each byte for byte from the stand-in's pull
-//                        requests and silent; a pull request that fell off the page and came back
-//                        not told again; the shown notification kept by main through a garbage
-//                        collection; a click on it with a review in front and the window hidden
-//                        showing the window on the start page with that row New and in view, the
-//                        review still open; and, with main made to see the window focused, a told
-//                        check said with no notification and no bounce.
-//   queue-watch-paused   gh signed in nowhere: the row says the check is paused and links to
-//                        Settings ▸ GitHub, the queue is never asked, nothing is told.
-//   auto-review          Review automatically on, at most one a day, with a recorder as the
-//                        reader's command (`agent-command/fixture.ts`'s machine). Launched on with
-//                        nothing confirmed, a request runs nothing and the row asks to confirm, at
-//                        800×500; turning it on shows main's dialog, whose Cancel leaves it off and
-//                        whose confirm turns it on; raising the cap asks again. Two requests
-//                        arrive in one check: the command runs once, for the first, with its
-//                        values; the second is skipped, one at a time, and a later check starts
-//                        nothing; the notification says Reviewing … automatically; the row reads
-//                        Your agent is reviewing; Settings' row says 1 of 1 today, the last
-//                        review and the skip, at 800×500, and off. After Stop and a relaunch, a
-//                        third request is skipped for the day's cap and nothing runs.
-//
-// **Recorded, never shown.** Before a scenario turns the check on, main's `Notification.prototype`
-// `show` and `close`, `Notification.remove`, and `app.dock`'s `setBadge` and `bounce` are replaced
-// through `app.evaluate` with recorders (`installTellRecorders`), so no notification, badge or
-// bounce reaches this Mac. The replaced `show` records the notification's words and answers it on
-// the next tick the way the scenario says macOS does (`failed`, as for every build not signed by
-// its developer, measured in `notif-proto`; or `show`), and holds the object only weakly, so
-// whether main keeps it is main's to prove. The seam is checked before anything relies on it: a
-// notification built in main after the patch resolves `show` to the recorder. A launch with the
-// check already on starts its first check before the recorders are in, which is harmless: a first
-// check is a baseline and only clears a count no one set.
-//
-// **No product constant is shortened.** A check after the first is reached by the real path:
-// `powerMonitor`'s `suspend` and `resume` emitted in main, after which the check arms one wake
-// `WAKE_DELAY_MS` (ten seconds) later, and the scenario waits for it. The stand-in's table decides
-// what each check finds.
-//
-// **The screen is locked while this runs, and it is driven locked.** Main then has no focused
-// window (`BrowserWindow.getFocusedWindow()` is null, recorded at each step), so its "nothing loud
-// while Reviewer is in front" cannot be seen as in front, while the page's `document.hasFocus()`,
-// which Playwright emulates, is true, so the window's "seen" runs for real. The one check that
-// needs main to see a focused window replaces `getFocusedWindow` for that check alone and says so
-// in its name. Real `lock-screen` and `unlock-screen` events may arrive meanwhile and hold the
-// check; every power event main heard is recorded with whether the driver sent it.
-//
-// **An exposed run is not driven.** Exposure is read only on a packaged build
-// (`github/exposure.ts`'s `exposingSwitches`), the driver runs `out/` unpackaged and never a
-// packaged app, so a run here is never exposed; `watch.test.ts` and `queue-watch-row.test.ts` hold
-// that case.
-
-/** Where the queue's pull requests live: a repository no review of the shared fixtures is of. */
 const API = { owner: "acme", repo: "api" };
 
-/** The pull requests the scenarios queue, each with its own head. */
 const PRS = {
   waiting: { number: 1, title: "Pin the client's TLS version" },
   asked: { number: 2, title: "Retry uploads with backoff" },
@@ -121,18 +42,14 @@ const PRS = {
   focused: { number: 9, title: "Close the pool on shutdown" },
 };
 
-/** A commit of `pr`'s, `which` telling two apart. */
 function headOf(pr, which = "a") {
   return `${which}${String(pr.number)}`.repeat(20);
 }
 
-/** `pr` as the queue's search answers it: asked of the reader (`requested`), or with their own
- * review (`mine`, `{ state, commit }`). */
 function node(pr, { head = headOf(pr), requested = true, mine = null } = {}) {
   return queueNode({ ...API, number: pr.number, title: pr.title, head, requested, mine });
 }
 
-/** Approved at its head and asked of nobody: waiting on the author. */
 function waitingNode(pr, head = headOf(pr)) {
   return node(pr, { head, requested: false, mine: { state: "APPROVED", commit: head } });
 }
@@ -141,19 +58,16 @@ function table(nodes) {
   return signedInTable({ [QUEUE_KEY]: [queueAnswer(nodes)] });
 }
 
-/** How the notification names a pull request (`shared/queue-watch.ts`'s `headingName`). */
 function named(pr) {
   return `${API.owner}/${API.repo} #${pr.number}`;
 }
 
-/** The words main says when the reader turns the check on (`queue-watch/tell.ts`). */
 const ANNOUNCEMENT = {
   title: "Review requests",
   body: "Reviewer will tell you here when a pull request needs your review.",
 };
 const NOTIFICATION_ID = "review-requests";
 
-/** Settings ▸ Pull requests' row, and the words under it (`lib/queue-watch-words.ts`). */
 const WATCH_LABEL = "Check for new review requests";
 const DOCK_SENTENCE =
   "When a pull request needs your review, Reviewer's Dock icon bounces once and the start page marks it New. macOS doesn't show notifications from this copy of Reviewer, because it isn't signed by its developer.";
@@ -164,11 +78,8 @@ const PAUSED_NO_GH =
 const TURNED_ON_DOCK =
   "Reviewer now checks every 10 minutes. When a pull request needs your review, the Dock icon bounces and its row is marked New here.";
 
-/** How long a wake's check is waited for: `WAKE_DELAY_MS` and the ask behind it. */
 const WAKE_WAIT_MS = 40_000;
-/** How long past a due time a scenario waits to say nothing ran. */
 const PAST_DUE_MS = 20_000;
-/** `watch.ts`'s `WAKE_DELAY_MS`, read off the source. */
 const WAKE_DELAY_MS = Number(
   /export const WAKE_DELAY_MS = ([\d_]+);/u
     .exec(
@@ -176,19 +87,12 @@ const WAKE_DELAY_MS = Number(
     )?.[1]
     ?.replaceAll("_", ""),
 );
-/** How much later than `WAKE_DELAY_MS` a wake's ask may reach the stand-in: gh's start, and an
- * `auth status` before it once the sign-in is five minutes old. */
 const WAKE_SLACK_MS = 6000;
 
-/** The garbage collector main exposes for the kept-notification check. */
 const EXPOSE_GC = "--js-flags=--expose-gc";
-
-// --- the fixture -------------------------------------------------------------------------------
 
 const WATCH_REVIEW_TITLE = "Tidy the fetch helper";
 
-/** A reviews directory of its own holding one review of no pull request, to have a review in front
- * of the start page. */
 function watchFixture(fixtures) {
   const built = fixtures.shared.get("watch");
   if (built !== undefined) {
@@ -207,11 +111,6 @@ function watchFixture(fixtures) {
   return made;
 }
 
-// --- main's recorders ----------------------------------------------------------------------------
-
-/** Replaces what main would show with recorders (the header says why and how), and listens to
- * `powerMonitor`. `answer` is what macOS is made to say to a notification: "failed" or "show".
- * Answers the seam check. */
 function installTellRecorders(app, answer) {
   return app.evaluate(({ app: electronApp, Notification, powerMonitor }, macOS) => {
     const watch = {
@@ -238,7 +137,6 @@ function installTellRecorders(app, answer) {
         hasReply: this.hasReply,
         actions: this.actions?.length ?? 0,
       });
-      // Weakly: whether the object lives is main's to keep, which a check below proves.
       watch.objects.push(new WeakRef(this));
       const said = watch.answer;
       setImmediate(() => {
@@ -272,8 +170,6 @@ function installTellRecorders(app, answer) {
         });
       });
     }
-    // The seam: a notification main builds after this resolves `show` to the recorder, through
-    // the prototype, and the Dock's two calls are the recorders. Built, never shown.
     const probe = new Notification({ title: "probe", silent: true });
     return {
       showReachesInstances:
@@ -286,7 +182,6 @@ function installTellRecorders(app, answer) {
   }, answer);
 }
 
-/** Everything the recorders saw, the objects aside. */
 function recordedTelling(app) {
   return app.evaluate(() => {
     const watch = globalThis.rig.watch;
@@ -301,7 +196,6 @@ function recordedTelling(app) {
   });
 }
 
-/** Emits `name` on `powerMonitor` in main, marked as the driver's. Answers when. */
 function emitPower(app, name) {
   return app.evaluate(({ powerMonitor }, event) => {
     const watch = globalThis.rig.watch;
@@ -315,7 +209,6 @@ function emitPower(app, name) {
   }, name);
 }
 
-/** Whether main sees a focused window. */
 function mainFocused(app) {
   return app.evaluate(({ BrowserWindow }) => BrowserWindow.getFocusedWindow() !== null);
 }
@@ -328,16 +221,12 @@ function settingsFile(run) {
   return JSON.parse(readFileSync(join(run.where.userData, "settings.json"), "utf8"));
 }
 
-/** How many times the stand-in was asked for the queue, by anyone. */
 function queueSearches(standIn) {
   return auditGhCalls(standIn.calls()).filter(
     (entry) => entry.kind === "graphql" && entry.document === "REVIEW_QUEUE",
   ).length;
 }
 
-/** One check reached the real way: a suspend and a resume, the wake `WAKE_DELAY_MS` later, and
- * its answer stepped (main's `lastCheck` moves). What it took, under `label`. With `expect` false
- * (the check is off or paused) it waits once, twenty seconds past the wake's due time. */
 async function wakeCheck(run, label, { expect = true } = {}) {
   const before = queueSearches(run.standIn);
   const lastBefore = (await watchStatus(run.page)).lastCheck;
@@ -367,7 +256,6 @@ async function wakeCheck(run, label, { expect = true } = {}) {
   return seen;
 }
 
-/** The wake's ask came once, ten seconds after the resume, and its answer was stepped. */
 function wakeRan(seen) {
   return (
     seen.stepped &&
@@ -378,10 +266,6 @@ function wakeRan(seen) {
   );
 }
 
-// --- the window --------------------------------------------------------------------------------
-
-/** The queue's rows: their text, whether each is marked New, and whether it is in the start page's
- * view. */
 function queueRows(page) {
   return page.evaluate(() =>
     [...document.querySelectorAll('[id^="queue-row:"]')].map((row) => {
@@ -401,7 +285,6 @@ function rowOf(rows, pr) {
   return rows.find((row) => row.text.includes(pr.title)) ?? null;
 }
 
-/** The rows once `pr`'s is drawn marked New, or null. */
 function markedRow(page, pr, timeoutMs = 20_000) {
   return until(async () => {
     const rows = await queueRows(page);
@@ -409,7 +292,6 @@ function markedRow(page, pr, timeoutMs = 20_000) {
   }, timeoutMs);
 }
 
-/** The tab strip: each tab's words and whether it is the one in front. */
 function tabs(page) {
   return page.evaluate(() =>
     [...document.querySelectorAll('[role="tablist"][aria-label="Open reviews"] [role="tab"]')].map(
@@ -421,7 +303,6 @@ function tabs(page) {
   );
 }
 
-/** Whether the start page is in front. */
 async function startPageInFront(page) {
   return (
     (await page
@@ -432,7 +313,6 @@ async function startPageInFront(page) {
   );
 }
 
-/** Opens the fixture's review from Other reviews, so a review is in front. */
 async function openWatchReview(run) {
   const others = run.page.locator('section[aria-labelledby="other-reviews-heading"]');
   await others
@@ -446,7 +326,6 @@ async function openWatchReview(run) {
   );
 }
 
-/** Settings opened on Pull requests: the watch row's trigger. */
 async function openWatchRow(run) {
   run.observe("settingsOpened", await clickMenu(run.app, ["Reviewer", "Settings…"]));
   await run.page.getByRole("tab", { name: "Pull requests" }).click();
@@ -455,7 +334,6 @@ async function openWatchRow(run) {
   return trigger;
 }
 
-/** The watch row's words as drawn: its label, its sentence, its choice and its state lines. */
 function watchRowText(page) {
   return page.evaluate((label) => {
     const trigger = [...document.querySelectorAll("button")].find(
@@ -476,7 +354,6 @@ function watchRowSays(page, words, timeoutMs = 15_000) {
   }, timeoutMs);
 }
 
-/** Chooses `label` from the row's menu. */
 async function chooseInterval(run, trigger, label) {
   await trigger.click();
   await run.page.getByRole("menuitemradio", { name: label, exact: true }).click();
@@ -489,13 +366,10 @@ async function closeSettings(page) {
   }
 }
 
-// --- the scenarios -----------------------------------------------------------------------------
-
 const BASELINE = [waitingNode(PRS.waiting), node(PRS.asked)];
 const WITH_FRESH = [...BASELINE, node(PRS.fresh)];
 const WITH_LATER = [...WITH_FRESH, node(PRS.later)];
 
-/** What every watch scenario launches with. */
 function watchScenario({ standIn, settings = () => ({}), run }) {
   return {
     standIn: () => standIn,
@@ -506,7 +380,6 @@ function watchScenario({ standIn, settings = () => ({}), run }) {
   };
 }
 
-/** The told notifications since `from`. */
 function since(list, from) {
   return list.slice(from);
 }
@@ -527,7 +400,6 @@ export const WATCH_SCENARIOS = {
       await queue.getByRole("button", { name: "Review", exact: true }).waitFor();
       await until(() => (queueSearches(run.standIn) >= 1 ? true : null));
 
-      // Off by default.
       const off = await watchStatus(page);
       const heading = await queue.innerText();
       run.observe("offStatus", off);
@@ -557,7 +429,6 @@ export const WATCH_SCENARIOS = {
         { searches: offWake.searches, told: offTold },
       );
 
-      // Notify me.
       await queue.getByRole("button", { name: "Notify me", exact: true }).click();
       const chosen = await until(() => settingsFile(run).queueWatch ?? null);
       const announced = await until(async () => {
@@ -621,7 +492,6 @@ export const WATCH_SCENARIOS = {
       await run.shot("settings-on-dock");
       await closeSettings(page);
 
-      // A pull request newly asked of the reader.
       run.standIn.setTable(table(WITH_FRESH));
       const toldWake = await wakeCheck(run, "a new request");
       run.check(
@@ -671,7 +541,6 @@ export const WATCH_SCENARIOS = {
         cleared ?? { status: await watchStatus(page), told: await recordedTelling(run.app) },
       );
 
-      // Nothing new.
       const quietFrom = await recordedTelling(run.app);
       const quietWake = await wakeCheck(run, "nothing new");
       await page.waitForTimeout(2000);
@@ -685,7 +554,6 @@ export const WATCH_SCENARIOS = {
         { wake: quietWake.searches, told: quiet },
       );
 
-      // Told while a review is in front.
       const opened = await openWatchReview(run);
       run.check("the fixture's review opens in front of the start page", opened === true, opened);
       run.standIn.setTable(table(WITH_LATER));
@@ -724,7 +592,6 @@ export const WATCH_SCENARIOS = {
       );
       await run.shot("marked-after-review");
 
-      // Reset, with a wake already armed.
       const offFrom = queueSearches(run.standIn);
       await emitPower(run.app, "suspend");
       await emitPower(run.app, "resume");
@@ -762,7 +629,6 @@ export const WATCH_SCENARIOS = {
         null,
       );
 
-      // A launch with the check already on: its first told check tries a notification.
       run.standIn.setTable(table(BASELINE));
       await run.relaunch({ argv: [EXPOSE_GC], settings: { queueWatch: "5m" } });
       const seamAgain = await installTellRecorders(run.app, "failed");
@@ -827,7 +693,6 @@ export const WATCH_SCENARIOS = {
       run.check("the check is on and its first check made", started !== null, started);
       run.observe("mainFocusedAtStart", await mainFocused(run.app));
 
-      // A wake armed, then a suspend before it is due.
       let from = queueSearches(run.standIn);
       await emitPower(run.app, "suspend");
       await emitPower(run.app, "resume");
@@ -840,7 +705,6 @@ export const WATCH_SCENARIOS = {
         { before: from, after: queueSearches(run.standIn) },
       );
 
-      // A wake armed, then the screen locked before it is due.
       await emitPower(run.app, "resume");
       await page.waitForTimeout(3000);
       await emitPower(run.app, "lock-screen");
@@ -851,7 +715,6 @@ export const WATCH_SCENARIOS = {
         { before: from, after: queueSearches(run.standIn) },
       );
 
-      // Asleep and locked; a resume while still locked arms nothing.
       await emitPower(run.app, "suspend");
       await emitPower(run.app, "resume");
       await page.waitForTimeout(WAKE_DELAY_MS + PAST_DUE_MS / 2);
@@ -880,7 +743,6 @@ export const WATCH_SCENARIOS = {
         one,
       );
 
-      // A resume and an unlock a second apart: one check.
       from = queueSearches(run.standIn);
       await emitPower(run.app, "suspend");
       await emitPower(run.app, "lock-screen");
@@ -913,7 +775,6 @@ export const WATCH_SCENARIOS = {
         power.filter((event) => event.by !== "driver"),
       );
 
-      // A quit with a wake pending.
       await emitPower(run.app, "suspend");
       await emitPower(run.app, "resume");
       const quitFrom = Date.now();
@@ -951,7 +812,6 @@ export const WATCH_SCENARIOS = {
       const queue = queueSection(page);
       await queue.getByRole("button", { name: "Review", exact: true }).waitFor();
 
-      // On from Settings' row.
       const trigger = await openWatchRow(run);
       const rowOff = await watchRowText(page);
       run.observe("settingsRowOff", rowOff);
@@ -972,7 +832,6 @@ export const WATCH_SCENARIOS = {
         rowBanner !== null && (await watchStatus(page)).delivery.kind === "banner",
         rowBanner ?? (await watchRowText(page)),
       );
-      // The interval's menu stays open after a choice (a radio item does not close it).
       await page.keyboard.press("Escape");
       await until(async () => ((await watchStatus(page)).lastCheck === null ? null : true));
       const heard = await watchRowSays(page, "Last checked just now.");
@@ -985,7 +844,6 @@ export const WATCH_SCENARIOS = {
       await run.shot("settings-banner");
       await closeSettings(page);
 
-      // A first request, told while a review is in front and the window hidden.
       run.check("the fixture's review opens in front", (await openWatchReview(run)) === true, null);
       const tabsBefore = await tabs(page);
       await run.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
@@ -1032,7 +890,6 @@ export const WATCH_SCENARIOS = {
         { bounces: fresh?.bounces ?? null, lastBadge: fresh?.badges.at(-1) ?? null },
       );
 
-      // Main keeps the object it showed: a garbage collection leaves it to be clicked.
       await run.app.evaluate(() => globalThis.gc());
       await page.waitForTimeout(500);
       await run.app.evaluate(() => globalThis.gc());
@@ -1079,7 +936,6 @@ export const WATCH_SCENARIOS = {
       );
       await run.shot("after-click");
 
-      // Requested again at a commit the reader reviewed; #2 drops off the page meanwhile.
       const againFrom = (await recordedTelling(run.app)).notifications.length;
       run.standIn.setTable(
         table([
@@ -1110,7 +966,6 @@ export const WATCH_SCENARIOS = {
         again,
       );
 
-      // New commits after the reader's review; #2 back on the page, asked for the same reason.
       const pushedFrom = (await recordedTelling(run.app)).notifications.length;
       run.standIn.setTable(
         table([
@@ -1153,7 +1008,6 @@ export const WATCH_SCENARIOS = {
         pushedAll,
       );
 
-      // Two at once.
       const twoFrom = (await recordedTelling(run.app)).notifications.length;
       const withTwo = [
         waitingNode(PRS.waiting),
@@ -1188,7 +1042,6 @@ export const WATCH_SCENARIOS = {
         two,
       );
 
-      // Main made to see the window focused, for this one check: nothing loud.
       const focusFrom = await recordedTelling(run.app);
       await run.app.evaluate(({ BrowserWindow }) => {
         const window = BrowserWindow.getAllWindows()[0];
@@ -1281,10 +1134,7 @@ export const WATCH_SCENARIOS = {
   }),
 };
 
-// --- Review automatically ------------------------------------------------------------------------
-
 const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
-/** A recorder that then stays running, so its run is out until Stop. */
 const AUTO_PROGRAM = "review-holds";
 const AUTO_LINE = `${AUTO_PROGRAM} {pr} {kind} {base} {title}`;
 const AUTO_LABEL = "Review automatically";
@@ -1295,7 +1145,6 @@ const AUTO_PRS = {
   third: { number: 44, title: "Log the request id" },
 };
 
-/** `pr` asked of the reader, in the pull request flow's repository, 40 lines changed. */
 function autoNode(flow, pr) {
   return {
     ...queueNode({ number: pr.number, title: pr.title, head: flow.prHead }),
@@ -1324,7 +1173,6 @@ function autoStatus(page) {
   return page.evaluate(() => window.reviewer.getAutoReviewStatus());
 }
 
-/** Review automatically's row text in Settings, once it holds `words`, or null. */
 function autoRowSays(run, words) {
   return until(async () => {
     const text = await run.page.evaluate(
@@ -1374,7 +1222,6 @@ const autoScenario = {
     }, 30_000);
     run.check("launched on, the first check runs and is the baseline", baseline !== null, baseline);
 
-    // On in settings.json, but never confirmed in main's dialog: a request runs nothing.
     run.standIn.setTable(autoTable(flow, [AUTO_PRS.early]));
     const unconfirmed = await wakeCheck(run, "unconfirmed request");
     await run.page.waitForTimeout(3000);
@@ -1404,7 +1251,6 @@ const autoScenario = {
     await run.page.getByRole("button", { name: "Confirm…", exact: true }).scrollIntoViewIfNeeded();
     await run.shot("settings-needs-confirm");
 
-    // Off needs no dialog; on asks main, and Cancel leaves it off.
     const toggle = run.page.getByLabel(AUTO_LABEL, { exact: true });
     await toggle.click();
     await until(() => (settingsFile(run).autoReview?.on === undefined ? true : null));
@@ -1440,7 +1286,6 @@ const autoScenario = {
         consented.consent.limits.perDay === 1,
       { file: confirmedFile, consent: consented.consent },
     );
-    // A higher cap is a looser limit: main asks again, and Cancel keeps the cap.
     await chooseInterval(
       run,
       run.page.getByRole("button", { name: "Reviews started automatically a day" }),
@@ -1459,7 +1304,6 @@ const autoScenario = {
     );
     await closeSettings(run.page);
 
-    // Two requests in one check: one review starts, the other waits for the reader.
     run.standIn.setTable(autoTable(flow, [AUTO_PRS.first, AUTO_PRS.second]));
     const burst = await wakeCheck(run, "two requests");
     const recorded = await until(() => autoRecordings(run.appHome)[0] ?? null, 90_000);
@@ -1519,7 +1363,6 @@ const autoScenario = {
     });
     await run.shot("start-page");
 
-    // A later check with nothing new starts nothing.
     const quiet = await wakeCheck(run, "nothing new");
     await run.page.waitForTimeout(3000);
     run.check(
@@ -1528,7 +1371,6 @@ const autoScenario = {
       autoRecordings(run.appHome).length,
     );
 
-    // Settings ▸ GitHub's row, on and then off, at 800×500.
     await clickMenu(run.app, ["Reviewer", "Settings…"]);
     await run.page.getByRole("tab", { name: "GitHub" }).click();
     await run.page.getByLabel(AUTO_LABEL, { exact: true }).scrollIntoViewIfNeeded();
@@ -1559,7 +1401,6 @@ const autoScenario = {
       { row: offRow, file: offFile },
     );
     await run.shot("settings-off");
-    // Off forgot the consent, so on asks again; confirmed, for the relaunch below.
     await answerDialogs(run.app, 0);
     await run.page.getByLabel(AUTO_LABEL, { exact: true }).click();
     const again = await until(async () =>
@@ -1568,7 +1409,6 @@ const autoScenario = {
     run.check("turned on again after off, main asks again", again === 4, again);
     await closeSettings(run.page);
 
-    // Stop the run, relaunch: the day's cap holds.
     const stopped = await run.page.evaluate(
       (pullRequest) =>
         window.reviewer.stopAgentCommand({ target: { kind: "pullRequest", pullRequest } }),

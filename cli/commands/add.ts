@@ -73,48 +73,8 @@ import {
 } from "../located";
 import { defaultReviewPath, existingOverview, overviewKeyProblems } from "../review-source";
 
-// `rvw add finding | evidence | postable | layer | overview` — write one file of the draft at
-// `.rvw/review/`, checked before it is written. The folder can be written by hand and still is;
-// these exist so an agent learns a place is wrong when it writes it, not twelve findings later at
-// `rvw check`, and so it never spells a name, a front matter or a `ranges: |` block itself — a whole
-// review can be written with them alone, review.md included.
-//
-// What each one proves before writing: the new file reads back through the folder's own reader
-// (`readReviewFiles`, the one `check` and the app read with), alone beside the draft's
-// `review.json`, so its bytes are exactly what `check` expects; and what it claims about the diff
-// passes the gate (`emitReviewArtifact`, against the commits the draft pins): a finding's `at:`
-// places, a layer's ranges place (whole files expand as at emit), a postable's references resolve.
-// Nothing else in the draft is judged here — a review.md still holding `rvw init`'s empty title is
-// `check`'s to refuse, not a reason to refuse a finding. A layer's description and the overview's
-// body are not gated here either: their `<Chapter>` and `<Finding>` tags name other layers and
-// findings, which this check does not read; `check` does. `add overview` writes over `rvw init`'s
-// placeholder freely and over an overview someone wrote only with `--replace`, keeping what the
-// call does not give (the body when nothing is piped, each front-matter key whose flag is left out),
-// so the title can be written first and the body once the findings are in.
-//
-// A refusal is exit 1 and writes nothing, each problem printed where it would sit, as `check`
-// prints it, with the gate's nearest valid place. A finding that places is echoed with the lines it
-// landed on, numbered as `rvw diff --numbered` numbers them, which is the check an author makes by
-// eye: are these the lines I meant.
-//
-// One text per call, on stdin (a finding's body, an evidence, a postable; a layer's description
-// only with `--describe`), so there are never two prose fields in one stream to delimit. The read
-// runs to the end of input once a first byte has come: a body is required, and a terminal, a pipe
-// open with nothing on it by `STDIN_PEEK_MS` (`readStdinUnlessIdle`), or no bytes at all is
-// refused with how to pipe it, never waited on. A layer reads stdin only when asked, because a
-// layer needs no text and a pipe that does speak would be read as a description nobody meant.
-//
-// Names are the core's: a new finding goes after the last (`appendedNames`, which `rvw carry --into`
-// names with too, so both give a draft the same next id), a layer after the last or `--after` an
-// id, halfway to the next (`slotAfter`, `numberedName`). When two ids are a number apart there is
-// no room and `add` says so rather than renumbering: an id another call already printed (`rvw add
-// evidence 030`) must keep naming the finding it named, and an agent writing in parallel may hold
-// any of them. An existing evidence or postable is refused unless `--replace`: a second write is as
-// often a mistyped id as a rewrite, and the text it would replace has no other copy.
-
 type Opened = { ok: true; draft: OpenedDraft } | { ok: false; error: CliError };
 
-/** The draft `rvw check` would read, opened to add to. */
 async function draftHere(context: LocalContext): Promise<Opened> {
   const found = defaultReviewPath(context.env, context.cwd, undefined);
   if (!found.ok) {
@@ -147,14 +107,10 @@ async function draftHere(context: LocalContext): Promise<Opened> {
   }
 }
 
-/** No id follows `after`: its prefix is too long to count past. */
 function noRoomAfter(after: string): CliError {
   return { code: "noRoom", message: `no id after ${after} — rename it to a shorter number` };
 }
 
-/** The text on stdin, under the folder's final-newline rule (a file saved with one reads without
- * it), or why there is none: a terminal, a pipe still open and silent, nothing at all, or a read
- * that failed. Each says how to pipe the text, because the usual cause is a forgotten `< file`. */
 function stdinText(
   context: LocalContext,
   what: string,
@@ -181,9 +137,6 @@ function noText(read: StdinText, what: string, usage: string): string {
   }
 }
 
-/** The new files read back alone beside the draft's `review.json` — and beside `alongside`, the
- * files they belong to (a finding's body, for its evidence) — through the folder's reader. Problems
- * are kept only for the new files: what is wrong elsewhere is `check`'s to say. */
 function readBack(
   draft: OpenedDraft,
   added: ReadonlyMap<string, string>,
@@ -205,19 +158,8 @@ function readBack(
     : { ok: false, problems: read.problems.filter((problem) => added.has(problem.file)) };
 }
 
-/** What a write is judged on: findings (their anchors and postables) and layers (their ranges). */
 type WritePart = { comments: readonly ReviewComment[]; layers: readonly FolderLayer[] };
 
-/** The one gate every `add` verb runs before it writes, so none can refuse what `rvw check`
- * accepts: `check`'s own gate (`emitReviewArtifact` against the pinned diff), over only the fields
- * whose verdict needs nothing but that diff and the head — a finding's anchor, its postable's
- * references, a layer's ranges — and with everything `check` hands the gate for them, the head
- * lookup included, so a reference to a file the change leaves alone resolves here as it does there.
- * A layer's description is dropped before the gate: its `<Finding>`, `<Chapter>` and `<Code>` tags
- * name findings, layers and files this call does not hold, and an author writes a draft in any
- * order, so the document tier is `check`'s alone. Each verb used to assemble its own partial gate,
- * and `--rest` handed it every description with no findings and no head, refusing the cards and
- * references `check` then passed. A head read git could not make is exit 2, as in `check`. */
 function writeGate(
   env: NodeJS.ProcessEnv,
   draft: OpenedDraft,
@@ -245,13 +187,11 @@ function writeGate(
     : { kind: "refused", problems: result.problems };
 }
 
-/** The write-time gate's answer: it could not run, or refused, or placed the part. */
 type WriteGate =
   | { kind: "cannotRun"; error: CliError }
   | { kind: "refused"; problems: ValidationProblem[] }
   | { kind: "placed"; artifact: ReviewArtifact };
 
-/** A refusal, exit 1: each problem where it would sit, nothing written. */
 function writeRefusal(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -268,7 +208,6 @@ function writeRefusal(
   }
 }
 
-/** The top-level layers' names: a file's stem, or the folder of a layer with children. */
 function topLayerNames(files: ReviewFiles): string[] {
   const names = new Set<string>();
   for (const path of files.keys()) {
@@ -283,8 +222,6 @@ function topLayerNames(files: ReviewFiles): string[] {
   return [...names];
 }
 
-/** The finding's lines as `rvw diff --numbered` numbers them, each `12 │ text`: what the anchor
- * landed on, on its side. */
 function landedLines(patch: string, anchor: AnchorSpan): { line: number; text: string }[] {
   const file = filesByAnchorPath(parsePatch(patch, ANALYSIS_CACHE_KEY)).get(anchor.file);
   if (file === undefined) {
@@ -321,8 +258,6 @@ type FindingFlags = JsonFlags & {
 
 const SEVERITIES = ReviewComment.shape.severity.unwrap().options;
 
-/** The finding `--replace` names, as its file reads: null when it does not read, and then the call
- * must give the body itself. */
 function existingFinding(draft: OpenedDraft, stem: string): ReviewComment | null {
   const path = `${FINDINGS_DIR}/${stem}.md`;
   const bytes = draft.files.get(path);
@@ -337,8 +272,6 @@ function textOf(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** A sibling's text read from the file a flag names, under the folder's final-newline rule, as the
- * file it becomes. Relative to the directory `rvw` runs in. */
 function siblingFile(
   context: LocalContext,
   part: "evidence" | "postable",
@@ -365,8 +298,6 @@ function siblingFile(
   }
 }
 
-/** Every `<Finding at='from'>` card in review.md and the layer files given the new place, written
- * back; the files it changed. */
 function rewriteCards(
   draft: OpenedDraft,
   from: AnchorSpan,
@@ -611,7 +542,6 @@ const findingCommand = buildCommand<FindingFlags, [string], LocalContext>({
   },
 });
 
-/** Each of `files` written over what the draft holds at its path, or as new. */
 function overwrite(
   root: string,
   files: ReadonlyMap<string, Uint8Array>,
@@ -636,7 +566,6 @@ function folderMap(read: Extract<ReturnType<typeof readReviewFiles>, { ok: true 
 
 type SiblingFlags = JsonFlags & { readonly replace?: boolean };
 
-/** `add evidence` and `add postable`: one sibling file beside a finding's body. */
 function siblingCommand(part: "evidence" | "postable") {
   const what = part === "evidence" ? "the finding's evidence" : "the finding's postable";
   return buildCommand<SiblingFlags, [string], LocalContext>({
@@ -705,8 +634,6 @@ function siblingCommand(part: "evidence" | "postable") {
       const file = wholeTextFile(text.text);
       const bodyPath = `${FINDINGS_DIR}/${found.entry}.md`;
       const read = readBack(draft, new Map([[path, file]]), [bodyPath]);
-      // A read refused only for the finding's own body leaves no problem here: `check` names why,
-      // and the evidence or postable is still the author's to write.
       if (!read.ok && read.problems.length > 0) {
         writeRefusal(this, layout, read.problems.map(locatedFileProblem));
         return;
@@ -722,8 +649,6 @@ function siblingCommand(part: "evidence" | "postable") {
           writeCannotRun(this, layout, gated.error);
           return;
         }
-        // Only what the postable says: whether the finding's own anchor places is `add finding`'s
-        // and `check`'s to say.
         const about = (gated.kind === "refused" ? gated.problems : []).filter(
           (problem) => "site" in problem && problem.site.at === "comment",
         );
@@ -760,7 +685,6 @@ type LayerFlags = JsonFlags & {
   readonly replace?: string;
 };
 
-/** A range item as the folder spells it, a whole file included. */
 function rangeItemOf(range: FolderLayerRange): string {
   if ("startLine" in range) {
     return rangeItemSpelling(range);
@@ -768,8 +692,6 @@ function rangeItemOf(range: FolderLayerRange): string {
   return range.note === undefined ? range.file : `${range.file} | ${range.note}`;
 }
 
-/** The layer `--replace` names, as its file reads beside its children: null when it does not
- * read, and then the call must give what the layer needs itself. */
 function existingLayer(draft: OpenedDraft, path: string): FolderLayer | null {
   const folder = path.endsWith("/index.md") ? path.slice(0, -"index.md".length) : null;
   const alongside =
@@ -784,16 +706,12 @@ function existingLayer(draft: OpenedDraft, path: string): FolderLayer | null {
   return read.ok ? (read.layers[0] ?? null) : null;
 }
 
-/** Every changed line no chapter of the draft holds yet, as range items: what `check --coverage`
- * lists as uncovered, with `rvw init`'s Unsorted scaffold not counted (`cli/scaffold.ts`).
- * `without` is a layer being replaced, whose own lines are taken again. */
 function restOfDiff(
   env: NodeJS.ProcessEnv,
   draft: OpenedDraft,
   pinned: { patch: string; head: string },
   without: string | null,
 ): { ok: true; ranges: string[] } | { ok: false; error: CliError } {
-  // A layer being replaced is left out with its children, so its own lines count as the rest.
   const replaced = without === null ? null : without.replace(/index\.md$/u, "");
   const layerFiles = [...draft.files.keys()].filter(
     (name) =>
@@ -1024,8 +942,6 @@ const layerCommand = buildCommand<LayerFlags, string[], LocalContext>({
   },
 });
 
-/** Where the layer is written: the file `--replace` names (and what it holds), or a new name after
- * the last chapter, or after `--after`. Null when it was refused, already said. */
 function layerPath(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -1053,7 +969,6 @@ function layerPath(
     }
     after = found.entry;
   }
-  // A new layer with no --after goes after the last chapter, before `rvw init`'s scaffold.
   const chapters =
     after === null && names.includes(UNSORTED_STEM)
       ? names.filter((name) => name !== UNSORTED_STEM)
@@ -1082,12 +997,6 @@ function layerPath(
   return { path: `${LAYERS_DIR}/${stem}.md`, existing: null };
 }
 
-/** The flag value that removes a key under `--replace`. For `--verdict` the reader's enum has no
- * "none", so a value that is not a verdict is the one spelling that cannot be mistaken for one.
- * `--because` and `--about` are free text, which has no such spelling, so they take the verdict's
- * own word: "none" is never the sentence either asks for. An empty value was the other candidate,
- * and it is what an unset shell variable expands to, so `--about "$ABOUT"` would remove the key
- * without a word; an empty value is written and refused, like any value the reader refuses. */
 const NONE = "none";
 
 const VERDICT_VALUES = [...ReviewVerdict.options, NONE] as const;
@@ -1100,14 +1009,10 @@ type OverviewFlags = JsonFlags & {
   readonly replace?: boolean;
 };
 
-/** A key as the call leaves it: removed by `none`, else the value given, else the one written. */
 function keptKey(given: string | undefined, kept: string | undefined): string | undefined {
   return given === NONE ? undefined : (given ?? kept);
 }
 
-/** `--title` as one line. The front matter would carry a line break (written `"a\nb"`), but the
- * title is the overview's headline and the app draws it on one line, so a break in it is a slip in
- * the shell quoting, refused (exit 2) before anything is read. */
 function overviewTitle(input: string): string {
   if (/[\r\n]/u.test(input)) {
     throw new Error("a title is one line — it holds a line break");
@@ -1115,7 +1020,6 @@ function overviewTitle(input: string): string {
   return input;
 }
 
-/** Where the body `add overview` wrote came from. */
 type OverviewBody = "written" | "kept" | "none";
 
 const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
@@ -1232,10 +1136,6 @@ const overviewCommand = buildCommand<OverviewFlags, [], LocalContext>({
     );
     const bytes = encodeText(text);
     const back = readBack(draft, new Map([[REVIEW_MD, text]]));
-    // An overview with no body yet is `check`'s to refuse, as `rvw init`'s placeholder is: the title
-    // is often written first, and the body once the findings are in. The keys' own rule (a because
-    // needs a verdict) is judged on the text about to be written, not on what reads back, because
-    // an overview with no body does not read back and the rule needs only the two keys.
     const problems = [
       ...(back.ok
         ? []

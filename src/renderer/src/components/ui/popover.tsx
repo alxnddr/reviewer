@@ -3,12 +3,6 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "@/lib/utils";
 import { POPOVER_SURFACE } from "@/components/ui/surface";
 
-// The kit's popover: a panel that opens from a trigger, is read, and is dismissed — the
-// dropdown menu's opaque slab (`POPOVER_SURFACE`) holding content rather than items. Its first
-// user is the reader a reference to code outside the diff opens
-// (`components/document/OutsideReference.tsx`). Width and padding are the caller's, as with every
-// surface built on the recipe.
-
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
 }

@@ -9,18 +9,6 @@ import {
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
 
-// `rvw components` — the tags an author may write in the overview body and layer descriptions,
-// printed from the same catalog the gate checks them against and the app draws them from
-// (`shared/document-components.ts`, via `tools/review-components.ts`). A verb of its own rather
-// than a section of the skill: the catalog grows with the app, and the skill is read once and
-// cached in an agent's context, where a list of tags would go stale against the binary that
-// enforces it. Like `rvw schema`, read-only and I/O-free apart from stdout.
-//
-// Named entries (`rvw components Diff Finding`) print just those, because the whole catalog is
-// about 17 KB and an author mid-draft usually needs the attributes of one tag. A name the catalog
-// does not have is exit 2 listing the ones it does: there is no review to have a problem with,
-// and a partial answer would read as the whole of what was asked.
-
 type ComponentsFlags = JsonFlags;
 
 const built = buildCommand<ComponentsFlags, string[], LocalContext>({
@@ -86,13 +74,8 @@ const built = buildCommand<ComponentsFlags, string[], LocalContext>({
   },
 });
 
-/** The variadic positional as Stricli spells it in a usage line. */
 const NAMES_REQUIRED_SPELLING = "<name>...";
 
-/** The command, with its usage line spelling the names as optional. Stricli writes every array
- * positional as `<name>...`, which reads as required even with no minimum, and the root help is
- * the line an agent reads to learn that `rvw components` alone prints the whole catalog.
- * `app.test.ts` holds the line, so a Stricli that spells it otherwise fails there. */
 export const componentsCommand: typeof built = {
   ...built,
   formatUsageLine: (args) =>

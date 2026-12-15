@@ -20,14 +20,8 @@ import {
   QUOTED_EXAMPLES,
 } from "./grammar-card";
 
-// `rvw skills --brief` and `rvw components <name>…`: the two short answers an agent mid-draft
-// asks for instead of the guide and the whole catalog. The card is held to the code it describes:
-// its examples are files the folder reader takes, every key and value of each front-matter schema
-// is on it, and every command it names routes with the flags it gives.
-
 const CARD = grammarCard().join("\n");
 
-/** A draft's review.json, so the card's examples are read as a draft's files. */
 const DRAFT_JSON = JSON.stringify({
   format: 2,
   repo: "/r",
@@ -36,8 +30,6 @@ const DRAFT_JSON = JSON.stringify({
   pinned: { base: "a".repeat(40), head: "b".repeat(40) },
 });
 
-/** `title: <written>` as review.md's front matter, read by the folder reader: the title it reads,
- * or null when it refuses the file. */
 function titleRead(written: string): string | null {
   const read = readReviewFiles(
     new Map([
@@ -111,7 +103,6 @@ describe("rvw skills --brief", () => {
     for (const value of needQuotes) {
       expect(titleRead(value), value).not.toBe(value);
     }
-    // The rule's edges: the same characters where it does not name them read as written.
     for (const value of ["a:b", "a#b", "x]", "x}", "-x", "?x", ":x", "x, y", "100%", "it's"]) {
       expect(titleRead(value), value).toBe(value);
     }

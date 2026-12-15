@@ -1,16 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { overviewProseWords, overviewWordsLine, overviewWordsOf } from "./review-words";
 
-// The overview word count is a rule an author trims against, so each inclusion and exclusion
-// the header states is pinned here by a body that differs only in that one construct.
-
 describe("overviewProseWords", () => {
   it("counts paragraphs, list items, blockquotes and callout text", () => {
     expect(overviewProseWords("One two three.")).toBe(3);
     expect(overviewProseWords("- one two\n- three\n\n1. four")).toBe(4);
     expect(overviewProseWords("> one two")).toBe(2);
     expect(overviewProseWords("<Callout tone='risk'>\nOne two three\n</Callout>")).toBe(3);
-    // One-line callout, lifted out of its paragraph by the placement pass: still counted once.
     expect(overviewProseWords("<Callout>One two</Callout>")).toBe(2);
   });
 

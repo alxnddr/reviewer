@@ -4,15 +4,8 @@ import { describe, expect, it } from "vitest";
 import { jsonLayout } from "./errors";
 import { runCli } from "./fixtures";
 
-// Every verb's `--json` goes through one writer, so the layout is one decision: compact by
-// default, indented under `--pretty`, which implies `--json`. Driven through every verb that has
-// a JSON form, because the property that can break is a verb that reads `flags.json` itself and
-// so ignores `--pretty`, or prints prose for it. A verb with no repo to read answers with its
-// cannot-run envelope, which is the same writer and so the same claim.
-
 const MISSING = join(tmpdir(), "rvw-errors-test-missing.reviewer.zip");
 
-/** One run per verb that has a JSON form, each cheap enough to need no fixture repo. */
 const VERB_RUNS: readonly (readonly string[])[] = [
   ["schema"],
   ["components"],

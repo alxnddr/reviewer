@@ -14,7 +14,6 @@ const LOADED: PullRequestFacts = {
 };
 const GH = { kind: "gh", login: "sam" } as const;
 
-/** `LOADED` with its activity loaded at `fetchedAt`. */
 function withActivity(fetchedAt: number): PullRequestFacts {
   return { ...LOADED, activity: { phase: "loaded", value: pullRequestActivity(), fetchedAt } };
 }

@@ -10,20 +10,6 @@ import { TWO_FILE_PATCH } from "../shared/diff/fixtures";
 import { parsePatch } from "../shared/diff/patch";
 import { buildDiffItems, type CommentUiState } from "../shared/diff/comment-annotations";
 
-// The one claim about a **frozen** artifact nothing else composes: an artifact that carries its own
-// diff, read through the app's whole open path (importArtifact → pinReview →
-// buildDiffItems), render with every anchor on its authored line. The CLI never emits one —
-// `rvw emit` writes refs-only unless asked — so the frozen pin is the path with no gate of its
-// own in front of it, and an artifact imported from elsewhere is exactly the case that would
-// otherwise go unproven end to end.
-//
-// The exit gate proper is `cli/exit-gate.test.ts`, which spawns `node dist/rvw.js` against a
-// foreign repo — the only thing that proves the *shipped bundle*
-// works, and the reason this file no longer re-composes the same claim in-process. The
-// remaining pieces are each proven where they live: the pre-handoff gate in
-// `review-emit.test.ts`, the derived render and its outdated pinning in
-// `shared/diff/comment-annotations.test.ts`, the flattening in `shared/review.test.ts`.
-
 const SOURCE = { repo: "/repo", base: "main", head: "feature" } as const;
 
 const FOO_COMMENT: ReviewArtifact["comments"][number] = {
@@ -55,8 +41,6 @@ const LAYERS: ReviewLayerDraft[] = [
   },
 ];
 
-/** Deterministic identity so an import stays reproducible: the app assigns these
- * on open (crypto.randomUUID + wall clock); the test pins them. */
 function stamp(): ReviewStamp {
   let n = 0;
   return { newId: () => `id-${(n += 1)}` };
@@ -64,9 +48,6 @@ function stamp(): ReviewStamp {
 
 const UI: CommentUiState = { editing: null, draft: null };
 
-/** The comment annotation the app's render path (buildDiffItems) produced for a
- * file+line: `lineNumber` is the placed line (0 = pinned to the file header), and
- * `outdated` is the resolver verdict CodeView renders. */
 function annotationFor(
   items: ReturnType<typeof buildDiffItems>,
   file: string,
@@ -81,8 +62,6 @@ function annotationFor(
 
 describe("an imported frozen artifact", () => {
   it("renders verbatim, every anchor placed by passthrough", () => {
-    // A hand-authored artifact that embeds the diff — the shape the CLI never writes unless
-    // asked, and a review from elsewhere may still carry.
     const artifact = ReviewArtifact.parse({
       ...SOURCE,
       patch: TWO_FILE_PATCH,
@@ -90,7 +69,6 @@ describe("an imported frozen artifact", () => {
       layers: LAYERS,
     });
     const imported = { review: importArtifact(artifact, { leftOut: null, digest: null }, stamp()) };
-    // Imported from elsewhere: the repo it names is not on this machine, so the pin is its patch.
     const pin = pinReview(imported.review, {
       kind: "repoMissing",
       failure: { code: "notARepo", path: imported.review.repo.path },

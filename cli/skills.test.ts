@@ -4,11 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { bundledSkillsRoot, findSkill, listSkills } from "./skills";
 
-// The seam is that a future review lens appears in `rvw skills` by shipping its directory, with
-// no code change here — so the enumeration is driven against a synthesized skills root, and the
-// *real* bundled root is asserted separately to prove the shipped `present-review` description
-// is read from its frontmatter rather than compiled in.
-
 function skillsRoot(skills: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "reviewer-skills-"));
   for (const [name, contents] of Object.entries(skills)) {
@@ -59,9 +54,6 @@ describe("listSkills", () => {
   });
 
   it("unwraps a quoted description rather than printing the quotes", () => {
-    // Quoting is what an author reaches for the moment a description opens with a colon-bearing
-    // clause; the quotes are YAML syntax, and printing them in the listing (and in --json) made
-    // the tool look broken.
     const quoted = '---\nname: x\ndescription: "Reviews a diff: carefully, and reports."\n---\n';
     const result = listSkills(skillsRoot({ x: quoted }));
     expect(result.ok).toBe(true);
@@ -70,9 +62,6 @@ describe("listSkills", () => {
   });
 
   it("folds a block-scalar description instead of printing the fold marker", () => {
-    // Descriptions are long prose, so they get wrapped. Read line-at-a-time, the description
-    // was the literal `>-` and every folded line under it was dropped — a listing that looks
-    // like it worked while telling an agent nothing about the skill.
     const folded = `---
 name: x
 description: >-
@@ -106,10 +95,6 @@ description: >-
   });
 
   it("fails loudly on frontmatter that is not valid YAML, naming the file and the reason", () => {
-    // An unquoted `: ` is the case the hand-rolled parser accepted by splitting on the first
-    // colon; YAML reads it as a nested mapping and rejects it, which is what every frontmatter
-    // reader an agent harness has does too. The rejection has to stay scoped: a broken bundle
-    // names the file it is broken in and why, rather than a bare "cannot list skills".
     const malformed = "---\nname: x\ndescription: Reviews a diff: carefully.\n---\n";
     const root = skillsRoot({ broken: malformed });
     const result = listSkills(root);
@@ -117,11 +102,7 @@ description: >-
     if (result.ok) return;
     expect(result.message).toContain(join(root, "broken", "SKILL.md"));
     expect(result.message).toContain("frontmatter is not valid YAML");
-    // The position has to be the position in the *file* — the description is on line 3 of the
-    // SKILL.md — or naming the file is worse than useless. The fenced block starts a line in.
     expect(result.message).toContain("line 3");
-    // The parser's excerpt ends in a newline and the reporter adds its own; a message that
-    // ends in a blank line reads as one that got cut off.
     expect(result.message).not.toMatch(/\s$/u);
   });
 
@@ -147,9 +128,6 @@ description: >-
 
 describe("a broken install", () => {
   it("fails the listing loudly when a SKILL.md exists but cannot be read", () => {
-    // Absence means "this directory is not a skill" and is skipped. Anything else — here, a
-    // SKILL.md the process may not read — means the skill IS installed and the listing would
-    // otherwise omit it, telling an agent a lens it can see on disk does not exist.
     const root = skillsRoot({ "present-review": PRESENT });
     const unreadable = join(root, "present-review", "SKILL.md");
     chmodSync(unreadable, 0o000);

@@ -2,9 +2,6 @@ import type { LocalPrepareFailure } from "../../../shared/local-branches-ipc";
 import { gitFailureMessage } from "./git-failure-message";
 import type { RefetchFailureWords } from "./pull-request-failure-message";
 
-// Why one of the reader's branches could not be made ready for review (`local:prepare`), in the
-// words a branch row shows under its button: the problem, what to do, and the folder it is about.
-
 export function localPrepareFailureWords(
   failure: LocalPrepareFailure | { code: "unexpected" },
 ): RefetchFailureWords {

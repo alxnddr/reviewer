@@ -13,8 +13,6 @@ describe("EDITORS", () => {
   it("gives every editor a label and a plain scheme", () => {
     for (const editor of EDITORS) {
       expect(editor.label.length, editor.id).toBeGreaterThan(0);
-      // A scheme with `:` or `/` in it would produce a URL whose protocol is not the scheme
-      // the opener allowlists.
       expect(editor.scheme, editor.id).toMatch(/^[a-z][a-z0-9-]*$/u);
       expect(editorMeta(editor.id)).toBe(editor);
     }

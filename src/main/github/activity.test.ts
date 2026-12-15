@@ -22,10 +22,6 @@ import {
 } from "./fixtures";
 import { GRAPHQL } from "./graphql-documents";
 
-// The activity read: every part mapped to the wire, each part standing alone when GitHub withholds
-// or misshapes it, errors read by type, and no request at all with nobody to ask as. The answers
-// are built from GitHub's published schema (`fixtures.ts` says so); no live answer was replayed.
-
 const NOW = Date.UTC(2026, 11, 7);
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const GH: GitHubAuth = { kind: "gh", login: "sam" };
@@ -38,7 +34,6 @@ function answering(body: string) {
   };
 }
 
-/** The data of a whole answer around one pull request. */
 function data(pullRequest: unknown): unknown {
   return { repository: { pullRequest } };
 }
@@ -47,8 +42,6 @@ function read(body: string): ReturnType<typeof getPullRequestActivity> {
   return getPullRequestActivity(answering(body).client, PR, GH, NOW);
 }
 
-/** The full fixture's activity, as the wire has it — the expectation every part-level test
- * starts from. */
 const FULL: GitHubPullRequestActivity = {
   head: SHA_ACTIVITY_HEAD,
   checks: {
@@ -275,7 +268,6 @@ describe("getPullRequestActivity", () => {
     const answer = await read(graphqlAnswer(data(checks)));
     expect(answer.ok && answer.value.checks).toEqual({
       state: "running",
-      // No counts from GitHub: the named ones are counted instead.
       counts: { passing: 1, failing: 1, running: 2, skipped: 1 },
       checks: [
         { name: "build", outcome: "running", url: "https://github.com/acme/widget/runs/1" },

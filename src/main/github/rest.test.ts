@@ -14,9 +14,6 @@ import {
 } from "./fixtures";
 import { createPullRequestReader, getComparison, getPullRequestInfo, wireInfo } from "./rest";
 
-// GitHub's documented JSON in, the app's wire shapes out — against answers cut from live ones
-// (`fixtures.ts`), with no network.
-
 const HELLO = githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 1);
 
 function github(respond: Parameters<typeof fakeTransport>[0]) {
@@ -80,7 +77,6 @@ describe("getPullRequestInfo", () => {
         head: SHA_HEAD,
         author: "unoju",
         headRef: "patch-1",
-        // `unoju:patch-1` into `octocat:master`: a fork.
         headOwner: "unoju",
         closedAt: null,
         mergedAt: null,
@@ -210,7 +206,6 @@ describe("createPullRequestReader", () => {
     now = 60_000;
     await read(HELLO, { auth: AS_GH });
     expect(calls).toHaveLength(2);
-    // Another pull request is another answer.
     await read(githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 2), { auth: AS_GH });
     expect(calls).toHaveLength(3);
   });

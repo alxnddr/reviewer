@@ -18,8 +18,6 @@ import {
 
 describe("planScrollRestore", () => {
   it("serves an outstanding comment jump over everything below it", () => {
-    // The mount that IS the click: opening a finding from the Summary mounts the diff
-    // pane, and the reader asked for that comment, not for wherever they last were.
     const plan = planScrollRestore(1200, "src/app.ts", { kind: "comment", commentId: "c7" });
     expect(plan).toEqual<ScrollRestore>({ kind: "comment", commentId: "c7" });
   });
@@ -30,17 +28,12 @@ describe("planScrollRestore", () => {
   });
 
   it("serves an outstanding file jump over the recorded position — the row the reader clicked", () => {
-    // The ranking this file exists to get right. A chapter's file row and a bare-path
-    // reference both leave the doc, which mounts the diff pane, so the recorded position is
-    // live on the very commit the reader asked to be taken somewhere else. It is the file
-    // focus the *session* carried in that the position outranks, not the one just picked.
     const file: PendingScroll = { kind: "file", path: "src/app.ts" };
     expect(planScrollRestore(1200, "src/app.ts", file)).toEqual<ScrollRestore>(file);
   });
 
   it("restores a recorded position, and it wins over a focused file (one owner)", () => {
     const plan = planScrollRestore(1200, "src/app.ts", null);
-    // Exactly one owner: position, never also the file jump.
     expect(plan).toEqual<ScrollRestore>({ kind: "position", position: 1200 });
   });
 
@@ -60,8 +53,6 @@ describe("planScrollRestore", () => {
 });
 
 describe("planDocReturn", () => {
-  // The hub landing — `O`, `⇧O`, the rail's rows, stepping back off chapter one. Going *back* to a
-  // page never asks it (that is `docPosition`, off the history entry).
   const TOPS: DocTops = { summary: 640, guide: 3000 };
 
   it("opens the Guide on the chapter the reader is in", () => {
@@ -99,8 +90,6 @@ describe("docPosition", () => {
   });
 
   it("is the top as a position, not as nothing to do: a page returned to at 0 is drawn at 0", () => {
-    // A "top" that served as a no-op let the Summary's focused row scroll itself into view on
-    // the mount, so Back to a page left at 0 landed wherever that row was (337 px down).
     expect(docPosition(0)).toEqual<DocReturn>({ kind: "position", top: 0 });
   });
 });
@@ -166,8 +155,6 @@ describe("docMountReturn", () => {
   });
 });
 
-// What the store's clear guard is made of: it clears only the request the surface reports
-// serving, so a jump the reader made in between survives.
 describe("samePendingScroll", () => {
   const line: PendingScroll = { kind: "line", path: "src/app.ts", line: 40, side: "additions" };
 
@@ -200,17 +187,11 @@ describe("samePendingScroll", () => {
     const file: PendingScroll = { kind: "file", path: "src/app.ts" };
     expect(samePendingScroll(file, { kind: "file", path: "src/app.ts" })).toBe(true);
     expect(samePendingScroll(file, { kind: "file", path: "src/other.ts" })).toBe(false);
-    // Same path, different jump: clearing the coarse one on the precise one's report would
-    // drop a reader's jump, which is the whole reason the clear compares by value.
     expect(samePendingScroll(file, line)).toBe(false);
     expect(samePendingScroll(line, file)).toBe(false);
   });
 });
 
-// The generic arm/coalesce/flush/cancel behaviour is covered once, on the shared primitive
-// this wraps (`shared/debounce.test.ts`). What is left here is site-specific: that a capture
-// commits at its own 150ms window (not main's 500ms write-back window) and that `notify`/
-// `flush` reach `commit` at all.
 describe("createScrollCapture", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -239,7 +220,6 @@ describe("createScrollCapture", () => {
     capture.flush();
     expect(commit).toHaveBeenCalledExactlyOnceWith(555);
 
-    // The timer was cleared, so no second commit fires on the trailing edge.
     vi.advanceTimersByTime(SCROLL_CAPTURE_DEBOUNCE_MS);
     expect(commit).toHaveBeenCalledTimes(1);
   });

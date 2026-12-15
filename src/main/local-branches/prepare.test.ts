@@ -10,10 +10,6 @@ import { branchHistoryLocation, branchLocation } from "./locations";
 import { locateBranchCheckout, prepareLocalBranch, type LocalBranchDeps } from "./prepare";
 import { scanLocalBranches } from "./scan";
 
-// A branch made ready for review, against a real repository: one checked out in a linked
-// worktree is reviewed there; one checked out nowhere gets main's own detached worktree at its
-// tip, moved to the new tip on the next press.
-
 vi.setConfig({ testTimeout: 30_000 });
 
 const ME = "me@test.local";

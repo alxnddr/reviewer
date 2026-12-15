@@ -23,18 +23,6 @@ import type { AutoReviewConsentHandlers } from "./consent";
 import { createTeller, type TellSurface } from "./tell";
 import { createQueueWatch, type QueueWatch } from "./watch";
 
-// The background check bound to Electron: the notification and the Dock (`tell.ts`'s surface),
-// `setTimeout` for its one pending wake, `powerMonitor` for sleep and the screen lock, and its two
-// rows of the IPC table. Everything that decides anything is in `watch.ts` and `tell.ts`, which run
-// without Electron; this file is only the binding, so it has no test of its own, and the driver is
-// what sees it run.
-//
-// **Electron is reached through its module object at call time** (`new Notification`, `app.dock`),
-// never a method bound to a local at load, so a driven run can replace `Notification.prototype.show`
-// and the Dock's two calls with recorders, as it replaces `shell.openExternal`.
-
-/** The one notification's id: macOS replaces a delivered notification with the same id, so the
- * reader never finds a column of them in Notification Center. */
 const NOTIFICATION_ID = "review-requests";
 
 function sendToWindows(event: IpcEventName): void {
@@ -43,10 +31,7 @@ function sendToWindows(event: IpcEventName): void {
   }
 }
 
-/** `tell.ts`'s surface over Electron. */
 function electronTellSurface(): TellSurface {
-  /** The notification shown last, kept until it is clicked, closed or replaced, because Electron
-   * takes a delivered notification out of Notification Center when its object is collected. */
   let kept: Notification | null = null;
   const release = (notification: Notification): void => {
     if (kept === notification) {
@@ -75,12 +60,6 @@ function electronTellSurface(): TellSurface {
       kept = notification;
       notification.show();
     },
-    // Through the kept object as well as by id, and the object read is what keeps it: Rollup
-    // drops a variable that is only ever written, and `kept` was written here and in `release`
-    // and read nowhere else, so the first build shipped with no `kept` at all (measured in
-    // `out/main/index.js`: an empty `release`, no assignment), the notification was collected,
-    // and its click went nowhere (`scripts/app-drive-watch.mjs`'s banner scenario forces a
-    // garbage collection and then clicks).
     removeShown: () => {
       kept?.close();
       kept = null;
@@ -94,9 +73,6 @@ function electronTellSurface(): TellSurface {
     bounce: () => {
       app.dock?.bounce("informational");
     },
-    // The window first, so a minimized or hidden one comes back rather than a second one being
-    // made; then the event, through the menu's path, which makes a window when none is open and
-    // waits for its page.
     bringForward: () => {
       const existing = BrowserWindow.getAllWindows()[0];
       if (existing !== undefined) {
@@ -109,18 +85,14 @@ function electronTellSurface(): TellSurface {
 
 export type QueueWatchBinding = {
   queue: QueueReads;
-  /** The reviews made here, or null when the directory could not be listed. */
   recents: () => Promise<readonly RecentReview[] | null>;
   exposedBy: () => readonly ExposingSwitch[];
-  /** What Review automatically reads and runs through, besides its record. */
   autoReview: Pick<AutoReviewDeps, "settings" | "ready" | "runs" | "line"> & {
     press: AutoPressDeps;
     consent: AutoReviewConsentHandlers;
   };
 };
 
-/** The one key Review automatically owns in the shared app store: the day's count, the last start
- * and the last skip, so a relaunch keeps the count. */
 const AUTO_REVIEW_KEY = "autoReviewRecord";
 
 function readAutoReview(): AutoReviewRecord {
@@ -140,8 +112,6 @@ function writeAutoReview(record: AutoReviewRecord): void {
   }
 }
 
-/** Main's own key for what the reader confirmed in its dialog (`consent.ts`): never a `Settings`
- * key, which the window writes. */
 const AUTO_REVIEW_CONSENT_KEY = "autoReviewConsent";
 
 export function readAutoReviewConsent(): AutoReviewConsent | null {
@@ -154,8 +124,6 @@ export function readAutoReviewConsent(): AutoReviewConsent | null {
   }
 }
 
-/** Throws when it cannot write, so a consent the reader gave is never reported kept when it is
- * not; forgetting one that cannot be written leaves nothing to run on. */
 export function writeAutoReviewConsent(consent: AutoReviewConsent | null): void {
   if (consent === null) {
     appStore().delete(AUTO_REVIEW_CONSENT_KEY);
@@ -164,8 +132,6 @@ export function writeAutoReviewConsent(consent: AutoReviewConsent | null): void 
   }
 }
 
-/** Makes the check, binds it to Electron and its rows, and answers it for `settings:set` to
- * configure. After `ready`, which `powerMonitor` and `Notification` need. */
 export function registerQueueWatch(binding: QueueWatchBinding): QueueWatch {
   const changed = (): void => sendToWindows(IpcEvent.queueWatchChanged);
   const teller = createTeller(electronTellSurface(), changed);

@@ -21,8 +21,6 @@ describe("shortAge", () => {
 
 describe("absoluteTime", () => {
   it("names the day the age cannot", () => {
-    // Locale-formatted, so the assertion is on the parts rather than the punctuation
-    // between them — the point is that the day, month, year and clock time are there.
     const formatted = absoluteTime("2026-07-04T09:30:00Z");
     expect(formatted).toMatch(/Jul/u);
     expect(formatted).toMatch(/4/u);

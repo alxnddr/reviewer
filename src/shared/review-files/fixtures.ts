@@ -13,19 +13,9 @@ import {
   type ReviewLayerInput,
 } from "../review";
 
-// Artifacts that reach every field of the schema and the edges each spelling of a review folder
-// has (a path holding `:` or ` | `, a note holding `: ` or ` #`, a text ending in a newline,
-// nesting to the cap): a seeded generator and one artifact holding every edge by hand. Shared by
-// the round trip (`round-trip.test.ts`) and the node shells' two-way read
-// (`shared/node/review-store/review-store.test.ts`), so both hold the same reviews.
-//
-// The generator is seeded and hand-rolled rather than `fast-check`: the edges are the point, and
-// they are listed below as the tokens texts are made of, so a failure names its seed and replays.
-
 const UINT32 = 2 ** 32;
 const unsigned = (value: number): number => ((value % UINT32) + UINT32) % UINT32;
 
-/** mulberry32: a 32-bit seeded generator, so a failing artifact replays from its seed. */
 function random(seed: number): () => number {
   let state = unsigned(seed);
   return () => {
@@ -49,9 +39,6 @@ const pick = <T>(next: Random, items: readonly T[]): T => {
 const chance = (next: Random, odds: number): boolean => next() < odds;
 const count = (next: Random, max: number): number => Math.floor(next() * (max + 1));
 
-/** What prose is made of: markdown, the lines a front matter fence is made of, the separators
- * the place grammar reads, and text outside ASCII. Never a carriage return or a lone surrogate,
- * which a folder refuses (held in `read.test.ts`). */
 const PROSE = [
   "word",
   " ",
@@ -78,7 +65,6 @@ const PROSE = [
   " ",
 ];
 
-/** What a front-matter scalar is made of: the prose, plus what YAML would misread written plain. */
 const SCALAR = [
   ...PROSE,
   "\r",
@@ -103,13 +89,8 @@ const SCALAR = [
   "\u0085",
 ];
 
-/** What a one-line front-matter value is made of (`about`, `because`): the scalar's tokens without a
- * line break, which those keys refuse. */
 const ONE_LINE = SCALAR.filter((token) => !/[\r\n]/u.test(token));
 
-/** Path segments: a space, a colon, the note separator, an `@`, a `#`, text outside ASCII. None puts
- * a digit after a colon, so no generated range path holds `:<lines> | ` (`readRangeItem`'s one
- * ambiguity). */
 const SEGMENT = [
   "src",
   "a b",
@@ -130,7 +111,6 @@ function text(next: Random, tokens: readonly string[], max: number): string {
   return parts.join("");
 }
 
-/** A text no longer than `limit` UTF-16 units (a tag, a note), cut at a token, never inside one. */
 function bounded(next: Random, tokens: readonly string[], limit: number): string {
   let out = pick(
     next,
@@ -194,7 +174,6 @@ function generatedLayer(next: Random, depth: number): ReviewLayerInput {
     depth < MAX_LAYER_DEPTH && chance(next, 0.5 / depth)
       ? Array.from({ length: 1 + count(next, 2) }, () => generatedLayer(next, depth + 1))
       : [];
-  // One path edge per layer at most, so most layers write the `ranges: |` block and some the list.
   const edges = chance(next, 0.15);
   return {
     label: text(next, SCALAR, 6),
@@ -253,7 +232,6 @@ export function generatedArtifact(seed: number): ReviewArtifact {
 
 export const GENERATED_SEEDS = Array.from({ length: 300 }, (_, index) => index + 1);
 
-/** One artifact holding every edge by hand, so each is reached whatever the seeds draw. */
 export const EDGES_ARTIFACT = ReviewArtifact.parse({
   repo: "/r",
   base: "main",

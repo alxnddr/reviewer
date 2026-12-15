@@ -12,17 +12,6 @@ import { REVIEW_MAX_BYTES, shownName, type ReviewSourceFailure } from "./limits"
 import { digestOf } from "./write";
 import { readZip } from "./zip";
 
-// A path on disk → a review, through one door for every kind. `readReviewSource` is the shell: it
-// tells the kind by name, checks the disk agrees, follows the review's own path if it is a link
-// (and keys it by the real path, which is what sessions and progress are deduped by), and reads
-// the folder or the zip under every cap in `limits.ts`. `loadReview` hands what was read to the
-// pure core and answers the artifact, by mode: `strict` for `rvw check` and `emit`, `tolerant` for
-// the app.
-//
-// Asynchronous, so main's listing of up to two hundred reviews never blocks a window; the CLI's
-// `check` and `emit` are async verbs already, and nothing here spawns a child.
-
-/** What `readReviewSource` read: a folder's or a zip's files, root-relative. */
 export type ReviewSource = {
   ok: true;
   kind: ReviewKind;
@@ -33,8 +22,6 @@ export type ReviewSource = {
 
 export type ReviewSourceRead = ReviewSource | ReviewSourceFailure;
 
-/** Reads the review at `path`. `modifiedMs` is when it last changed: a file's mtime, or for a
- * folder the newest mtime of anything in it (`readFolder`). */
 export async function readReviewSource(path: string): Promise<ReviewSourceRead> {
   const kind = reviewKindOf(path);
   if (kind === null) {
@@ -82,17 +69,12 @@ export async function readReviewSource(path: string): Promise<ReviewSourceRead> 
   return zip.ok ? { ok: true, kind, files: zip.files, realPath, modifiedMs: stats.mtimeMs } : zip;
 }
 
-/** Whether a sealed folder or zip is still what `rvw emit` wrote: its `review.json` digest against
- * the digest of its other files. `absent` for a review sealed without one (written by hand). */
 export type DigestStatus = "matches" | "differs" | "absent";
 
-/** A loaded review, with where each field's text starts in its files (`FileLocations`, for
- * locating the gate's problems) and its digest status. */
 export type LoadedReview = {
   ok: true;
   kind: ReviewKind;
   artifact: ReviewArtifact;
-  /** What a tolerant read dropped and named; null when nothing, and always for a strict read. */
   leftOut: ReviewLeftOut | null;
   locations: FileLocations;
   digest: DigestStatus;
@@ -102,8 +84,6 @@ export type LoadedReview = {
 
 export type ReviewLoadFailure =
   | ReviewSourceFailure
-  /** The core refused a folder's or a zip's files. Each problem's `file` is shown text
-   * (`shownName`). */
   | { ok: false; code: "invalidFiles"; problems: readonly ReviewFileProblem[] };
 
 export type ReviewLoad = LoadedReview | ReviewLoadFailure;

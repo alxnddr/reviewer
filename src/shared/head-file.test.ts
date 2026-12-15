@@ -8,9 +8,7 @@ describe("fileLines", () => {
     expect(fileLines("a\n")).toEqual(["a"]);
     expect(fileLines("a\nb")).toEqual(["a", "b"]);
     expect(fileLines("a\nb\n")).toEqual(["a", "b"]);
-    // A trailing blank line is a line.
     expect(fileLines("a\n\n")).toEqual(["a", ""]);
-    // A carriage return stays with its line and changes no count.
     expect(fileLines("a\r\nb\r\n")).toEqual(["a\r", "b\r"]);
   });
 });

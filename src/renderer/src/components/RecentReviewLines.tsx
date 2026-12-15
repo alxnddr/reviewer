@@ -11,22 +11,13 @@ import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { UNDER_ARCHIVE } from "@/components/Archive";
 import { cn } from "@/lib/utils";
 
-// One review, two lines beside its verdict's glyph: its title and age, then where it is from and
-// how many findings it has. How far the reader got is the title's weight. Shared by the start
-// tab's Reviews column and the ⇧⌘R picker, whose row containers differ in every way and whose
-// content must not.
-
 type RecentReviewLinesProps = {
   review: RecentReview;
-  /** Coarse clock, passed in rather than read, so a list of rows re-ages in one tick. */
   now: Date;
-  /** The row carries the archive action, which shows over the age. */
   archivable?: boolean;
-  /** An archived row: its age gives way to the room the row's Unarchive takes. */
   archived?: boolean;
 };
 
-/** The glyph column's width; a row with no verdict keeps it, so titles line up. */
 export const GLYPH_COLUMN = "grid-cols-[16px_minmax(0,1fr)_auto]";
 
 export function RecentReviewLines({
@@ -81,8 +72,6 @@ export function RecentReviewLines({
   );
 }
 
-/** Unread is bold, started is plain, read through is muted. Started means a file marked read: the
- * progress store records nothing for a review only opened. */
 function titleInk(progress: ReviewProgressSummary | null): string {
   if (progress === null || progress.read === 0) {
     return "font-semibold text-foreground";
@@ -90,8 +79,6 @@ function titleInk(progress: ReviewProgressSummary | null): string {
   return progress.read >= progress.total ? "text-muted-foreground" : "text-foreground";
 }
 
-/** Where the review is from: the pull request, or the repository and its range. The number never
- * gives way; the repository does. */
 function Where({ summary }: { summary: RecentReviewSummary }): ReactElement {
   if (summary.pr !== null) {
     return (

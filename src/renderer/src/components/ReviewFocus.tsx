@@ -9,9 +9,6 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import type { QueueStackGroup, StackPress } from "@/lib/review-queue";
 import { cn } from "@/lib/utils";
 
-// The optional words a reader adds to one press of Review: typed in a popover that opens from a
-// chevron joined to the row's button, or from Review stack, so the one-click press stays as it was.
-
 function FocusField({
   value,
   onChange,
@@ -45,7 +42,6 @@ function FocusField({
   );
 }
 
-/** The chevron joined to a row's Review or Re-review: the same press, with a focus. */
 export function FocusChevron({
   label,
   disabled,
@@ -55,7 +51,6 @@ export function FocusChevron({
   label: string;
   disabled: boolean;
   onPress: (focus: string) => void;
-  /** The joined button's size. */
   size?: "xs" | "sm";
 }): ReactElement {
   const [open, setOpen] = useState(false);
@@ -91,8 +86,6 @@ export function FocusChevron({
 
 export type StackChoice = "each" | "whole";
 
-/** A stack's header: what it is, and Review stack, which asks how (each layer, or the whole stack
- * as one review) and for an optional focus. */
 export function StackHeader({
   group,
   press,
@@ -103,10 +96,8 @@ export function StackHeader({
 }: {
   group: QueueStackGroup;
   press: StackPress | null;
-  /** The press runs the reader's command rather than copying a prompt. */
   runs: boolean;
   busy: boolean;
-  /** Another fetch or Review Pull Request… is running, which a press would wait for. */
   waits: boolean;
   onPress: (choice: StackChoice, focus: string) => void;
 }): ReactElement {
@@ -122,7 +113,6 @@ export function StackHeader({
       </span>
       <span className="flex-1" />
       {press !== null && (
-        // Lower than the label, so its corner sits as far from the box's top as from its side.
         <span className="mt-1.5">
           <StackButton press={press} runs={runs} busy={busy} waits={waits} onPress={onPress} />
         </span>
@@ -161,7 +151,6 @@ function StackButton({
   const trigger = (
     <PopoverTrigger
       disabled={busy}
-      // `aria-disabled` while it waits, as the rows' buttons do, so the tooltip can say why.
       aria-disabled={waits}
       className={cn(
         buttonVariants({ variant: "outline", size: "sm" }),

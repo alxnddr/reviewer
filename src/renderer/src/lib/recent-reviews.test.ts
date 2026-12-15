@@ -14,9 +14,6 @@ import {
   stepIndex,
 } from "./recent-reviews";
 
-// The picker's vocabulary, proven headless: what a row is called, what a query runs against,
-// and where a keystroke lands. The panel itself is the only thing left that needs a window.
-
 function review(overrides: Partial<RecentReview> = {}): RecentReview {
   return {
     path: "/home/dev/.rvw/reviews/app-main-feature-1700000000000.reviewer",
@@ -157,19 +154,14 @@ describe("filterRecents", () => {
 
   it("requires every word, in any order, rather than the whole phrase verbatim", () => {
     expect(filterRecents(rows, "guides docs").map((row) => row.path)).toEqual(["/b.reviewer"]);
-    // Both words must land: the second one is nowhere on either row.
     expect(filterRecents(rows, "docs anchor")).toEqual([]);
   });
 
   it("does not match a mere subsequence, which would keep every row for a short query", () => {
-    // The bug this replaced: "api" is a subsequence of "m(a)in ... (p)icker ... rev(i)ews", so
-    // a subsequence filter kept all six rows while looking like it had narrowed them.
     expect(filterRecents(rows, "api")).toEqual([]);
   });
 
   it("holds the newest-first order rather than re-ranking by match quality", () => {
-    // Both rows match "re"; a filter that also reordered would move rows under the cursor for
-    // reasons the reader cannot see.
     expect(filterRecents(rows, "re").map((row) => row.path)).toEqual([
       "/a.reviewer",
       "/b.reviewer",
@@ -182,13 +174,11 @@ describe("filterRecents", () => {
 });
 
 describe("groupRecents", () => {
-  // Local times, because the bands are calendar-relative and so is the reader.
   const now = new Date(2026, 6, 29, 9, 30);
   const at = (date: Date): RecentReview =>
     review({ path: `/${date.getTime()}.reviewer`, modified: date.toISOString() });
 
   it("bands by calendar day, so 'yesterday' is a day and not 24 hours", () => {
-    // Eleven last night and eight this morning are nine hours apart and in different bands.
     const groups = groupRecents([at(new Date(2026, 6, 29, 8)), at(new Date(2026, 6, 28, 23))], now);
     expect(groups.map((group) => group.label)).toEqual(["Today", "Yesterday"]);
   });

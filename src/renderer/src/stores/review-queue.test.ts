@@ -10,10 +10,6 @@ import {
   type RowOutcome,
 } from "./review-queue";
 
-// The review queue's store under the facts store's rules: asked when due and on Refresh, one ask
-// at a time, a loaded answer kept through a refresh that fails, one login's queue and row outcomes
-// never drawn for another, and no state in which it stands loading with nothing asked.
-
 const AT = 1_700_000_000_000;
 const QUEUE: GitHubQueue = {
   items: [
@@ -37,7 +33,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A promise and the function that settles it, for an answer a test holds back. */
 function held<Value>(): { promise: Promise<Value>; settle: (value: Value) => void } {
   let settle: (value: Value) => void = () => {};
   const promise = new Promise<Value>((resolve) => {
@@ -166,8 +161,6 @@ describe("the review queue store", () => {
   });
 
   it("asks again for a login whose ask an ask for someone else replaced, never standing on loading", async () => {
-    // sam's ask out, then lee's (gh signed in as lee), then sam again (signed back): every entry
-    // in between is either an ask out or an answer, and the last one asked is drawn.
     const asks: Array<ReturnType<typeof held<GitHubQueueResponse>>> = [];
     const bridge = stubBridge({
       getGitHubReviewQueue: vi.fn(() => {
@@ -187,7 +180,6 @@ describe("the review queue store", () => {
     }
     await Promise.all([asSam, asLee, asSamAgain]);
     expect(queueFor(store.getState().entry, "sam")?.phase).toBe("loaded");
-    // lee's answer was dropped with its entry, so lee asks afresh rather than reading "loading".
     void store.getState().load("lee");
     expect(bridge.getGitHubReviewQueue).toHaveBeenCalledTimes(4);
   });
@@ -214,12 +206,9 @@ describe("the review queue store", () => {
     store.getState().setOutcome("sam", "b", { kind: "failed", failure: { code: "noCheckout" } });
     store.getState().setOutcome("sam", "b", null);
     expect(outcomesFor(store.getState().entry, "sam")).toEqual({ a: copied });
-    // Kept through a refresh of the same login's queue.
     await store.getState().refresh("sam");
     expect(outcomesFor(store.getState().entry, "sam")).toEqual({ a: copied });
 
-    // gh signed in as lee: nothing of sam's is drawn for lee, before lee's answer or after it,
-    // and a press of sam's that settles late writes nothing for lee.
     expect(outcomesFor(store.getState().entry, "lee")).toEqual({});
     const asLee = store.getState().load("lee");
     store.getState().setOutcome("sam", "a", copied);

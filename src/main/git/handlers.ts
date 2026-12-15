@@ -10,8 +10,6 @@ async function openRepoViaDialog(runner: GitRunner): Promise<OpenRepoResponse> {
     title: "Open Repository",
     properties: ["openDirectory" as const],
   };
-  // Parented, the dialog is a window-modal sheet on macOS — a second ⌘O cannot
-  // stack a parallel dialog over an open one.
   const owner = BrowserWindow.getFocusedWindow();
   const picked = await (owner === null
     ? dialog.showOpenDialog(options)

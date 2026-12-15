@@ -22,25 +22,14 @@ import {
   TextControl,
 } from "@/components/settings/SettingControl";
 
-// One settings row: the label and its sentence on the left, the control on the right, and a
-// Reset between them that only exists while the value is the reader's rather than the
-// default. Takes what it shows as props — it is drawn once per entry, and the rule for rail
-// rows (ReviewRail.tsx) holds here for the same reason.
-
 type SettingRowProps = {
   entry: SettingEntry;
-  /** What is applied right now. */
   resolved: ResolvedSettings;
-  /** What is stored: the row is "modified" exactly when its key is present here. */
   stored: Settings;
-  /** The monospace families installed here, for the font row (`lib/local-fonts`). */
   fonts: readonly string[];
   onChange: (patch: SettingsPatch) => void;
 };
 
-/** The control for an entry's kind, with the entry's own key folded into every change. The
- * switch has no default on purpose: a new kind in the catalog has to be drawn here before the
- * build passes. */
 function control(
   entry: Exclude<SettingKeyEntry, WatchEntry | AutoReviewEntry>,
   resolved: ResolvedSettings,
@@ -106,20 +95,16 @@ export function SettingRow({
   fonts,
   onChange,
 }: SettingRowProps): ReactElement {
-  // Not a setting: what main found of the reader's gh (`GitHubAccount`).
   if (entry.kind === "account") {
     return <GitHubAccount description={entry.description} />;
   }
-  // Not a setting either: main keeps the line Review runs (`ReviewPressRow`).
   if (entry.kind === "agentCommand") {
     return <ReviewPressRow label={entry.label} description={entry.description} />;
   }
-  // Nor this: main keeps the projects folders (`ProjectFoldersRow`).
   if (entry.kind === "projectFolders") {
     return <ProjectFoldersRow entry={entry} />;
   }
   const modified = stored[entry.key] !== undefined;
-  // A setting whose row also says how main's check stands (`QueueWatchRow`).
   if (entry.kind === "watch") {
     return (
       <QueueWatchRow
@@ -129,7 +114,6 @@ export function SettingRow({
       />
     );
   }
-  // Its knobs sit under it, and it says what main did with them (`AutoReviewRow`).
   if (entry.kind === "autoReview") {
     return (
       <AutoReviewRow
@@ -141,8 +125,6 @@ export function SettingRow({
       />
     );
   }
-  // A paragraph of text does not fit the column the other controls sit in: it goes under the
-  // sentence, full width, and the row stacks.
   const stacked = entry.kind === "text";
   return (
     <div

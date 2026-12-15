@@ -76,90 +76,11 @@ import {
 import { headFailureMessage, headFiles } from "../head-files";
 import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words";
 
-// `rvw emit` — the one authoring verb, and the whole of "present this review". The calling
-// agent has already done the review; everything this command asks of it beyond the findings
-// themselves is friction, so everything that can be worked out is worked out:
-//
-//   - the draft is the folder `rvw init` started at `.rvw/review/` in the checkout, read with no
-//     flag at all; the range comes from its `review.json`, held to the commits it pinned, so the
-//     review is gated against the diff the author wrote it against or not at all (a moved ref is
-//     exit 2, naming `rvw init --repin`);
-//   - the review is written as a `.reviewer` folder in rvw's managed reviews dir, sealed with the
-//     digest of its files, and **opened** on a clean write, so presenting a review is one call.
-//     `--zip` writes the same review as one `.reviewer.zip` file to send; `--no-open` is for a
-//     caller that wants the review and not the window.
-//
-// The draft is a positional path or `--draft` naming a folder, else the folder at `.rvw/review/`;
-// every written review names the draft it was read from (`draft: <path>` on stderr, `draft` under
-// `--json`).
-//
-// What has not moved is the gate: the range's patch is captured through the shared runner, the
-// draft is folded in, and the pure `emitReviewArtifact` proves every anchor places against that
-// diff before a byte reaches disk. A refused draft is not a bad file, it is no file. A draft's
-// problems are printed where they sit — `findings/020-x.md:3:7 badPlace …` — through the core's
-// location map (`cli/located.ts`). Before a folder or a zip is written, its files are read back by
-// the same core the app reads them with, so nothing the gate passes is a review the app refuses.
-//
-// The review lands in rvw's managed reviews dir unless `--out` says otherwise, refs-only (no
-// embedded patch). The only thing `rvw` writes inside the repository under review is the draft
-// itself (`cli/draft.ts` says why); a written review never goes there. `--embed-patch` is the one
-// exception to refs-only, for the one case refs cannot serve: a review emitted somewhere the reader
-// is not. It costs the reader nothing — the app prefers the checkout whenever it has one and reads
-// the embedded diff only where it does not (`shared/review.ts`, `pinReview`) — so the help text
-// must not warn that an embedded review is frozen.
-//
-// `--pr` says the review is of a pull request, by URL, `owner/repo#123` or bare number (whose
-// owner and repo come from `origin` — `cli/pull-request.ts`); the draft records it at `rvw init
-// --pr`, and `--pr` here replaces that. It is echoed back like the range, and asks for one
-// informational line: how many comments carry no `postable`. That count is never a problem and
-// never moves the exit code. Without `--pr` the line turns round: comments that *do* carry
-// `postable` on a review naming no pull request are counted (`unlinkedPostableLine` says why it
-// is worded as it is).
-//
-// A draft's keys are the core's to refuse, file by file. A clean write of a review with layers says
-// how much of the diff those layers cover (`cli/coverage-report.ts`). Informational: it never moves the exit.
-//
-// A clean write also passes on the gate's warnings (`reviewWarnings`) — on stderr as `warning:`
-// lines, or as `warnings` under `--json`. They never move the exit code, and are said only once
-// the draft is otherwise clean, because a refusal is a list of things to fix and advice would
-// dilute it.
-//
-// Code outside the diff is checked against the head the range resolved to (`cli/head-files.ts`),
-// the commit the artifact records as `reviewedHead`; a read git could not make is exit 2.
-//
-// `--dry-run` is the whole of the above minus its two effects: gated and reported exactly as a
-// write would be, no review written, the app not opened, and the exit code the real emit would
-// give, so a loop can stop on 0. Replacing an earlier review on re-emit was rejected: two reviews
-// of one range in two styles are legitimate, and nothing says which earlier one a new one
-// supersedes. A dry run names no output path (`out: null`), because the default is timestamped at
-// write and a path no run creates is a path an agent goes looking for.
-//
-// Every gated run prints how many words of running prose the overview has
-// (`tools/review-words.ts`); `overviewWords` under `--json`.
-//
-// A layer range in the draft may name a whole file — a bare path in `ranges:` — which the pure gate expands into that file's hunks (`tools/whole-file-ranges.ts`).
-//
-// `--diagrams <dir>` writes every reladraw diagram in the draft as SVG (`tools/diagram-previews.ts`)
-// — refused or not, dry or not, never moving the exit code. A relative directory is under the cwd,
-// usually the checkout; the help names one outside it, because SVGs left there are untracked files
-// in the reader's tree, and a Review Pull Request… worktree holding them counts as holding work.
-//
-// Exit 2 = the shell could not run (bad flags, unresolvable or moved ref, git failure, no draft,
-// an existing destination, an unwritable out, a mermaid that will not load); exit 1 = it ran and
-// the gate refused (nothing written, each problem located); exit 0 = the review is written. A launch
-// that fails *after* a clean write is still exit 0: the review is real, the window is not.
-
-/** What `--json` reports. The success arm carries the resolved range as well as the path,
- * because the range is a decision this command made on the caller's behalf. `opened` says
- * whether the app was actually asked to show it. */
 type EmitOutcome =
   | {
       readonly ok: true;
-      /** The draft folder it was read from. */
       readonly draft: string;
-      /** Where the review was written; null under `--dry-run`. */
       readonly out: string | null;
-      /** Which form it was (or under `--dry-run` would be) written in. */
       readonly kind: ReviewKind;
       readonly dryRun: boolean;
       readonly repo: string;
@@ -171,7 +92,6 @@ type EmitOutcome =
       readonly withoutPostable: number | null;
       readonly postableWithoutPr: number | null;
       readonly coverage: EmitCoverageSummary | null;
-      /** Advice that changed nothing about writing it. */
       readonly warnings: readonly ValidationWarning[];
       readonly overviewWords: number;
       readonly diagrams: DiagramPreviewsOutcome | null;
@@ -179,9 +99,7 @@ type EmitOutcome =
   | {
       readonly ok: false;
       readonly dryRun: boolean;
-      /** The gate's problems as it reports them (empty when the folder itself was refused). */
       readonly problems: readonly ValidationProblem[];
-      /** Every problem where it sits in the folder, as the text form prints it. */
       readonly located: readonly LocatedProblem[];
       readonly overviewWords: number | null;
       readonly diagrams: DiagramPreviewsOutcome | null;
@@ -200,36 +118,28 @@ type EmitFlags = JsonFlags & {
   readonly diagrams?: string;
 };
 
-/** What the draft authored, for the gate. */
 type DraftContent = {
   readonly overview?: ReviewOverview;
   readonly comments: readonly ReviewComment[];
   readonly layers: readonly FolderLayer[];
 };
 
-/** A draft ready for the gate. */
 type Prepared = {
-  /** The draft folder. */
   readonly draft: string;
   readonly content: DraftContent;
   readonly repoPath: string;
   readonly base: string;
   readonly head: string;
-  /** The commits the patch is captured between and `head` is recorded as (`reviewedHead`): the
-   * draft's pins. */
   readonly baseSha: string;
   readonly headSha: string;
   readonly pr: PullRequest | null;
-  /** Where the folder's fields sit, for locating the gate's problems. */
   readonly map: FolderMap;
-  /** The draft's files as read, which the stamp left after a write records. */
   readonly draftFiles: ReviewFiles;
 };
 
 type Preparation =
   | { readonly kind: "ready"; readonly prepared: Prepared }
   | { readonly kind: "cannotRun"; readonly error: CliError }
-  /** The folder itself was refused, before any gate: each problem already located. */
   | {
       readonly kind: "refused";
       readonly label: string;
@@ -336,8 +246,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       pr: {
         kind: "parsed",
         placeholder: "pull-request",
-        // Read in the body rather than by a throwing `parse`, so a bad value is a cannot-run
-        // with a `badPullRequest` code (and a `--json` envelope) like every other refusal.
         parse: String,
         brief:
           "The pull request reviewed: its URL, owner/repo#123, or its number (repo from origin)",
@@ -377,8 +285,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
   async func(this: LocalContext, flags: EmitFlags, draftPath: string | undefined): Promise<void> {
     const layout = jsonLayout(flags);
     const dryRun = flags.dryRun === true;
-    // The output is settled before anything is read: a destination the app cannot open is a usage
-    // error, not work to do.
     const output = outputOf(flags);
     if (!output.ok) {
       writeCannotRun(this, layout, output.error);
@@ -439,12 +345,8 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
         comments: content.comments,
         layers: content.layers,
         overview: content.overview,
-        // The read of files at the head the pure gate may not make (`cli/head-files.ts`).
         deps: { ...deps, ...headReads.deps },
       });
-    // The diagram checkers the pure gate may not import itself (`cli/diagrams.ts`), mermaid's
-    // verdicts resolved by asking the gate which sources it wants; mermaid only loads when the
-    // prose can hold a fence of it.
     const diagramChecks = await diagramDeps(
       gate,
       mentionsMermaid([content.overview, content.layers]),
@@ -458,8 +360,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
     }
     const result = gate(diagramChecks.deps);
 
-    // A file the gate could not read leaves its verdict incomplete, so nothing is written and
-    // nothing is reported as if it were the whole answer.
     if (headReads.failures().length > 0) {
       writeCannotRun(this, layout, {
         code: "gitFailed",
@@ -470,7 +370,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
     const overviewWords = overviewWordsOf({ overview: content.overview });
 
-    // Drawn off the draft rather than the artifact, so a refused draft gets them too.
     const diagrams =
       flags.diagrams === undefined
         ? null
@@ -478,8 +377,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
             overview: content.overview,
             layers: content.layers,
           });
-    // `saidElsewhere`: the sentences this run's report prints anyway — the refusal's problems,
-    // a clean run's warnings — which a preview counts rather than repeats (`previewLines`).
     const writePreviews = (saidElsewhere: readonly string[]): void => {
       if (diagrams === null) {
         return;
@@ -510,9 +407,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       return;
     }
 
-    // The review is read back by the core the app reads it with before it is written: the gate
-    // judged the artifact, and a text the folder form cannot hold would otherwise be a review that
-    // passed here and does not open.
     const files = filesOfArtifact(result.artifact);
     const readBack = reviewFromFiles(files, "strict");
     if (!readBack.ok) {
@@ -527,7 +421,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       return;
     }
 
-    // The dry run stops short of both effects, and reports the rest exactly as a write would.
     const target = outPathFor(this, flags.out, prepared, Date.now(), output.kind);
     const inside = outInsideReview(target);
     if (inside !== null) {
@@ -541,7 +434,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
         writeCannotRun(this, layout, written.error);
         return;
       }
-      // So the next `rvw init` can replace a draft that is safe in this review.
       const stamped = stampEmitted(prepared.draft, prepared.draftFiles, out);
       if (!stamped.ok) {
         this.process.stderr.write(
@@ -550,8 +442,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       }
     }
 
-    // Past this point the review exists (or, dry, never will), so nothing below may change the
-    // exit code. A launch that fails is reported and then let go: `rvw open` can retry it.
     let opened = false;
     if (out !== null && flags.open) {
       const launched = launchReviewer(this.platform, out, null, true);
@@ -563,16 +453,12 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
       }
     }
 
-    // An empty range cannot carry a diff, so `--embed-patch` over one silently produces the
-    // refs-only file it was asked not to. Report what was written, never what was requested.
     const embedded = flags.embedPatch === true && capture.patch.length > 0;
     const gap = pr === null ? null : postableGap(result.artifact);
     const unlinked = pr === null ? postableGap(result.artifact) : null;
     const coverage = layerCoverage(result.artifact.layers, capture.patch);
 
     if (layout === null) {
-      // The range first: it is the one thing this command may have decided on the caller's
-      // behalf, so a defaulted `--base` is never a surprise discovered later in the app.
       this.process.stdout.write(`${repoPath}: ${base}...${head}\n`);
       if (pr !== null) {
         this.process.stdout.write(`pull request: ${pullRequestUrl(pr)}\n`);
@@ -636,8 +522,6 @@ export const emitCommand = buildCommand<EmitFlags, [string | undefined], LocalCo
 
 type Output = { ok: true; kind: ReviewKind } | { ok: false; error: CliError };
 
-/** The form to write: `--out`'s suffix, else `--zip` or `--format`, else a folder. Two of them
- * that disagree are a conflict, not a precedence to remember. */
 function outputOf(flags: EmitFlags): Output {
   if (flags.zip === true && flags.format !== undefined && flags.format !== "zip") {
     return conflict(`--zip and --format ${flags.format} ask for two forms — drop one`);
@@ -667,7 +551,6 @@ function conflict(message: string): Output {
   return { ok: false, error: { code: "flagConflict", message } };
 }
 
-/** The draft folder a path or `--draft` names, else the one at `.rvw/review/`. */
 async function prepare(
   context: LocalContext,
   flags: EmitFlags,
@@ -770,7 +653,6 @@ async function prepareFolder(context: LocalContext, path: string): Promise<Prepa
 
 type Written = { ok: true } | { ok: false; error: CliError };
 
-/** A folder or a zip, sealed with the digest of its files, never over anything already there. */
 async function writeSealed(
   out: string,
   kind: "folder" | "zip",
@@ -801,7 +683,6 @@ async function writeSealed(
   return writtenOrError(out, written);
 }
 
-/** A shell's write answer as the CLI's. Shared by `pack` and `unpack`. */
 export function writtenOrError(out: string, written: ReviewWrite): Written {
   if (written.ok) {
     return { ok: true };
@@ -839,8 +720,6 @@ export function writtenOrError(out: string, written: ReviewWrite): Written {
           message: `cannot write ${out}: ${written.errno ?? "the write failed"}`,
         },
       };
-    // The writer refuses what its own reader would refuse; nothing rvw emits from a gated review
-    // comes near these caps, so reaching one is a review too large to hold, said as such.
     case "tooLarge":
     case "tooManyEntries":
     case "tooDeep":
@@ -855,13 +734,8 @@ export function writtenOrError(out: string, written: ReviewWrite): Written {
   }
 }
 
-/** What a refused run reports: the gate's refusal arm of `EmitOutcome`, plus the label the text
- * names the draft by. */
 type Refusal = Omit<Extract<EmitOutcome, { ok: false }>, "ok"> & { readonly label: string };
 
-/** A draft the gate refused: every problem, nothing written, exit 1. In
- * text the word count and the previews come first (`writePreviews`, which counts a preview's
- * finding the problems below say anyway rather than repeating it), then the refusal on stderr. */
 function writeRefusal(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -874,9 +748,6 @@ function writeRefusal(
       context.process.stdout.write(`${overviewWordsLine(overviewWords)}\n`);
     }
     writePreviews?.(problems.map((problem) => describeProblem(problem)));
-    // Name the *draft*. The output path is not a candidate here — nothing was written, and
-    // an earlier version of this message printed a timestamped path that never existed,
-    // sending the agent to look for a file no run had ever created.
     const lines = located.map((problem) => locatedLine(problem));
     context.process.stderr.write(
       `${label} refused: ${lines.length} problem(s) — nothing written\n`,
@@ -898,9 +769,6 @@ function writeRefusal(
   context.process.exitCode = EXIT_PROBLEMS;
 }
 
-/** The layers' coverage of the captured diff, or null for a review with no layers — which has
- * no walkthrough to be incomplete — and for a patch coverage cannot read, which the gate has
- * already refused as `missingPatch` by the time a clean write reaches here. */
 function layerCoverage(layers: ReviewArtifact["layers"], patch: string): CoverageReport | null {
   if (layers.length === 0) {
     return null;
@@ -909,13 +777,6 @@ function layerCoverage(layers: ReviewArtifact["layers"], patch: string): Coverag
   return scored.ok ? scored.report : null;
 }
 
-/** Where the review lands: the given `--out`, or a unique name in rvw's managed reviews dir
- * when none was given, ending with the suffix of the form being written. Resolved absolute — against the caller's cwd, the same directory their
- * shell would have resolved a relative `--out` against — because that is what the launcher
- * requires: an `open` launch does not control the working directory a relative path would
- * resolve against. The default's two halves are the context's too (`$RVW_HOME`, else
- * `~/.rvw/reviews` under `home`) and `stamp` is the command's `Date.now()`, so where an
- * `--out`-less emit writes is proven without a repo to emit from. */
 export function outPathFor(
   context: LocalContext,
   out: string | undefined,
@@ -930,7 +791,6 @@ export function outPathFor(
   return resolve(context.cwd, join(reviewsDir(context.env, context.home), name));
 }
 
-/** The stderr line a written review names its draft on (the header says why it is said). */
 export function draftLine(draft: string): string {
   return `draft: ${draft}`;
 }

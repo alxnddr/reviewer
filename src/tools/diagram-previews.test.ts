@@ -83,8 +83,6 @@ describe("diagramPreviews", () => {
     expect(lines[3]).toBe("  overview.2: not drawn");
     expect(lines[4]).toContain("overview body 12:1 the reladraw diagram does not draw:");
 
-    // What the run's report prints anyway — a clean run's warnings, a refusal's problems — is
-    // counted under the preview, not said twice.
     const said = new Set([lines[2]?.slice(6) ?? "", lines[4]?.slice(6) ?? ""]);
     expect(
       previewLines(
@@ -117,10 +115,6 @@ describe("diagramPreviews", () => {
     ]);
   });
 });
-
-// The previews' palettes are the stylesheet's default themes as the window resolves them, written
-// out because `rvw` ships without the stylesheet; this converts the stylesheet's `oklch()` back
-// (the CSS Color 4 matrices) and holds the copy to it.
 
 function oklchToHex(l: number, c: number, h: number): string {
   const hue = (h * Math.PI) / 180;

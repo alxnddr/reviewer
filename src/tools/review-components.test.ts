@@ -4,10 +4,6 @@ import { documentTags, parseDocument, rawTagOf } from "../shared/document";
 import { DIAGRAM_FENCES, DIAGRAM_LANGUAGES } from "../shared/diagrams";
 import { componentCatalog, componentCatalogText } from "./review-components";
 
-// The docs `rvw components` prints are derived from the catalog; what is tested is that the
-// derivation keeps every fact the catalog states, so the docs cannot say less than the gate
-// enforces.
-
 describe("componentCatalog", () => {
   it("lists every catalog tag, in catalog order, with its row's own facts", () => {
     const catalog = componentCatalog();
@@ -182,7 +178,6 @@ describe("the quoting rule", () => {
     const rule = componentCatalog().rules.find((line) => line.includes("&apos;")) ?? "";
     expect(rule).toContain("title='the parser&apos;s fallback'");
     expect(rule).toContain("There is no backslash escape");
-    // The example in the rule, through the parser both the gate and the app read with.
     const parsed = parseDocument("<Diff at='src/a.ts:1' title='the parser&apos;s fallback' />");
     if (!parsed.ok) throw new Error("the documented example must parse");
     const [tag] = documentTags(parsed.tree);

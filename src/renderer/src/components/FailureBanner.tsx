@@ -10,25 +10,18 @@ import { useEditorStore } from "@/stores/editor";
 import { useReviewStore } from "@/stores/review";
 
 type FailureBannerProps = {
-  /** The failure in full, as text: what the tooltip recovers once the bar clips it. */
   message: string;
-  /** What the bar reads as — the message itself, or a marked-up rendering of it. */
   body: ReactNode;
   onDismiss: () => void;
-  /** What the reader can do about the failure, beside the dismiss — when there is anything. */
   action?: ReactNode;
 };
 
-/** The bar the app-level failures share: one line under the title bar, the message
- * clipped to a single line, a dismiss at the end. Which failure it is lives in the
- * three wrappers below — all this knows is a string, a body and a way to close. */
 function FailureBanner({ message, body, onDismiss, action }: FailureBannerProps): ReactElement {
   return (
     <div
       role="alert"
       className="flex shrink-0 items-center gap-3 border-b border-border bg-sidebar py-1.5 pr-3 pl-4"
     >
-      {/* A clipped message needs an affordance. */}
       <TooltipHint content={message} whenTruncated side="bottom" align="start">
         <p className="min-w-0 truncate text-sm">{body}</p>
       </TooltipHint>
@@ -44,9 +37,6 @@ function FailureBanner({ message, body, onDismiss, action }: FailureBannerProps)
   );
 }
 
-/** A failed open while a session is active: app-level state with no session
- * pane to report in, surfaced as a dismissible bar under the title bar.
- * Session-less failures render on the start screen instead. */
 export function OpenFailureBanner(): ReactElement | null {
   const failure = useReviewStore((state) =>
     state.activeSessionId === null ? null : state.openFailure,
@@ -65,11 +55,6 @@ export function OpenFailureBanner(): ReactElement | null {
   );
 }
 
-/** A failed review open: app-level, like a failed repo open — the open never
- * produced a session to report in, so it surfaces as a dismissible bar under the
- * title bar (the OpenFailureBanner treatment). Shown regardless of whether a
- * session is active, since a drop/CLI open can fail from the start screen or over
- * an open review alike. */
 export function ReviewOpenFailureBanner(): ReactElement | null {
   const failure = useReviewStore((state) => state.reviewOpenFailure);
   const locate = useReviewStore((state) => state.reviewOpenLocate);
@@ -85,8 +70,6 @@ export function ReviewOpenFailureBanner(): ReactElement | null {
       message={message}
       body={message}
       onDismiss={clearReviewOpenFailure}
-      // The review was fine and only its repository was not where it said, so the reader can
-      // answer that from here rather than going back for the file.
       action={
         locate === null ? null : (
           <Button variant="chrome" size="sm" onClick={() => void locateReviewRepository(locate)}>
@@ -98,9 +81,6 @@ export function ReviewOpenFailureBanner(): ReactElement | null {
   );
 }
 
-/** A refused Open in Editor: app-level like the rest, because the three controls that ask
- * (a file header, a comment toolbar, the E key) have no surface of their own to answer on,
- * and a press that was quietly ignored would read as the editor not being there. */
 export function EditorOpenFailureBanner(): ReactElement | null {
   const failure = useEditorStore((state) => state.failure);
   const clearFailure = useEditorStore((state) => state.clearFailure);

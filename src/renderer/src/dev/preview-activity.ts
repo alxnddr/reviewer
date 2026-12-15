@@ -8,41 +8,21 @@ import {
 } from "../../../shared/github-ipc";
 import type { GitHubStatus } from "../../../shared/github-posting";
 
-// The overview scenes for what is happening on a pull request (`PullRequestActivity.tsx`), as data
-// `preview.ts` seeds: who the reader is signed in as, what GitHub answered, the commit the review
-// read, the pull request's description, whether its fold is open, and — for the scene with
-// everything at once — drafts pending on GitHub and a head that moved past the reviewed commit.
-// Dev-only, like the harness.
-//
-// Closes are in the answers because GitHub sends them; the overview draws none of them.
-
-/** GitHub's head of the preview pull request (`preview.ts`'s `previewInfo`), and the commit the
- * review read — the same one, unless a scene says the pull request moved. */
 export const ACTIVITY_HEAD: CommitSha = "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345";
 
-/** An earlier commit of the preview pull request: the one a review read before the head moved. */
 export const ACTIVITY_REVIEWED_EARLIER: CommitSha = "9e2d41c07a5b3f68d1e0c2b4a6f8e1d3c5b7a902";
 
-/** One scene: the reader's status, the activity GitHub answered, the review's reviewed commit,
- * the description, and whether the reader left it open. */
 export type ActivityScene = {
   status: GitHubStatus;
-  /** GitHub's answer; `loading` while it is on its way; null when it was not asked. */
   activity: GitHubPullRequestActivity | "loading" | null;
   reviewedHead: CommitSha;
   body: string;
   descriptionOpen: boolean;
-  /** Drafts the reader left pending on GitHub; none when absent. */
   pending?: number;
-  /** GitHub's compare of `reviewedHead` with the head, when the pull request moved past it. The
-   * session then reads the pull request's worktree, still at `reviewedHead`. */
   moved?: GitHubComparison;
-  /** The agent's title, when the scene needs it to be GitHub's (`ACTIVITY_TITLE`), so the name
-   * line leaves GitHub's out; the fixture review's own title otherwise. */
   title?: string;
 };
 
-/** GitHub's title of the preview pull request (`preview.ts`'s `previewInfo`). */
 export const ACTIVITY_TITLE = "Retry flaky uploads with exponential backoff";
 
 const AS_GH: GitHubStatus = { kind: "connected", login: "sam" };
@@ -81,8 +61,6 @@ const RUNNING: GitHubChecks = {
   ],
 };
 
-/** A thread `lee` started on the reviewed commit, unresolved, over `greet.ts` lines the fixture
- * review also comments on (its first comment covers 4–6 on the new side). */
 function thread(overrides: Partial<GitHubReviewThread> = {}): GitHubReviewThread {
   return {
     path: "greet.ts",
@@ -98,8 +76,6 @@ function thread(overrides: Partial<GitHubReviewThread> = {}): GitHubReviewThread
   };
 }
 
-/** Everything present: checks passing, an approval, a comment from an app, nobody else asked, two
- * conversations both resolved, one issue closed here and one elsewhere. */
 function everything(overrides: Partial<GitHubPullRequestActivity> = {}): GitHubPullRequestActivity {
   return {
     head: ACTIVITY_HEAD,
@@ -146,8 +122,6 @@ const SHORT_BODY = [
   "See the retry guide in acme/handbook#12. The old loop retried at once and hammered the upstream.",
 ].join("\n");
 
-/** A description past the wire's bound, cut where main cuts it: a template, prose, a list, code,
- * a screenshot and a checklist, over and over. */
 function longBody(): string {
   const section = [
     "<!-- Describe your change. Screenshots help. -->",
@@ -177,9 +151,6 @@ function longBody(): string {
     .slice(0, PULL_REQUEST_BODY_MAX);
 }
 
-/** A description written in GitHub's editor: a pasted screenshot's `<img>`, a template's
- * comment, logs folded into nested `<details>`, a `<br>`, a `<script>` that must show nothing, and
- * a tag inside a code span that must stay as written (`lib/description-html.ts`). */
 const HTML_BODY = [
   "<!-- Describe the change. -->",
   "Retries now back off, and the dialog says when the next attempt is.<br>Fixes #470.",
@@ -205,9 +176,6 @@ const HTML_BODY = [
   "The banner is drawn with `<img src=…>` in the old template, which this removes.",
 ].join("\n");
 
-/** What the moved scenes (`preview.ts`'s `overview-pr-moved-*`) show under the moved callout: the
- * checks passing on the newest commit and the reader still asked, so the callout is read
- * beside the checks item, whose tooltip names the newest commit. */
 export function movedSceneActivity(): GitHubPullRequestActivity {
   return everything({
     reviews: [],
@@ -218,10 +186,8 @@ export function movedSceneActivity(): GitHubPullRequestActivity {
   });
 }
 
-/** The scenes, by preview state name. */
 export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
   "overview-pr-activity-passing": {
-    // The agent's title is GitHub's, so the name line draws the name alone.
     status: AS_GH,
     activity: everything(),
     reviewedHead: ACTIVITY_HEAD,
@@ -230,7 +196,6 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     title: ACTIVITY_TITLE,
   },
   "overview-pr-activity-stack": {
-    // The middle layer of a stack of three, the bottom one merged.
     status: AS_GH,
     activity: everything({
       stack: {
@@ -250,7 +215,6 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     title: ACTIVITY_TITLE,
   },
   "overview-pr-activity-stack-long": {
-    // Layer 12 of a stack of 21 (this review's #482 among them), the bottom four merged.
     status: AS_GH,
     activity: everything({
       stack: {
@@ -332,8 +296,6 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
   "overview-pr-activity-threads": {
     status: AS_GH,
     activity: everything({
-      // A hundred of 140 named; twelve open, two of them over lines this review comments on —
-      // one written at the reviewed commit, one numbered against it because GitHub's head is it.
       threads: Array.from({ length: 100 }, (_, index) =>
         thread({
           path: index < 2 ? "greet.ts" : `src/module-${index}.ts`,
@@ -373,7 +335,6 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     descriptionOpen: false,
   },
   "overview-pr-activity-loading": {
-    // Asked, the answer on its way: the rows it will fill are held open and empty.
     status: AS_GH,
     activity: "loading",
     reviewedHead: ACTIVITY_HEAD,
@@ -381,9 +342,6 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     descriptionOpen: false,
   },
   "overview-pr-activity-everything": {
-    // Every line at once: the head moved three commits past the review, two drafts wait on
-    // GitHub, checks fail on the newest commit, kim asked for changes, an open conversation was
-    // written at the reviewed commit over lines this review comments on, and a description.
     status: AS_GH,
     activity: everything({
       checks: FAILING,
@@ -416,7 +374,6 @@ export const ACTIVITY_SCENES: Readonly<Record<string, ActivityScene>> = {
     moved: { status: "ahead", aheadBy: 3, behindBy: 0 },
   },
   "overview-pr-activity-anonymous": {
-    // What the store would hold had it been asked: the overview still draws none of it.
     status: ANONYMOUS,
     activity: everything(),
     reviewedHead: ACTIVITY_HEAD,

@@ -11,11 +11,6 @@ import { parsePatch } from "./diff/patch";
 import { MULTI_STATUS_PATCH } from "./diff/fixtures";
 import type { PullRequest } from "./pull-request";
 
-// What a comment says once it has left the app for the change's author. Every case is a
-// whole string compared exactly, because the property being bought is that the rewrite
-// touches the references and nothing else — a `toContain` would pass a rewrite that also
-// re-spelled the paragraph around them.
-
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
 const INLINE: PostableOptions = { includeEvidence: false, references: { kind: "inline" } };
@@ -221,7 +216,6 @@ describe("postableComment", () => {
     ).toBe(
       "Retries forever.\n\n<details>\n<summary>Evidence</summary>\n\n```\nunclosed\n```\n\n</details>\n",
     );
-    // The closer matches the opener's character and length, and a trailing newline is not doubled.
     expect(
       postableComment(
         comment({ postable: "Retries forever.", evidence: "~~~~sh\n$ run\n```\n" }),
@@ -242,7 +236,6 @@ describe("postableComment", () => {
     ).toBe(
       "Try:\n\n```ts\nawait sleep(n);\n```\n\n<details>\n<summary>Evidence</summary>\n\n$ bun test\n\n</details>\n",
     );
-    // With no fold to protect, the author's text leaves exactly as written.
     expect(postableComment(comment({ postable }), INLINE)).toBe(postable);
   });
 
@@ -299,7 +292,6 @@ describe("hasPostable", () => {
 });
 
 describe("absentAtHead", () => {
-  // added.txt, doomed.txt (deleted), greet.ts, img.png, oldname.txt → newname.txt, notes.txt…
   const files = parsePatch(MULTI_STATUS_PATCH, "absent-at-head");
 
   it("names the deleted files and the old names of renamed ones, and nothing else", () => {
@@ -325,7 +317,6 @@ describe("absentAtHead", () => {
       "retaken",
     );
     expect(absentAtHead(retaken).has("a.ts")).toBe(true);
-    // ...so a reference to it leaves as a location, never as a link that could name the wrong file.
     const text = postableComment(comment({ postable: "See [a](a.ts:1)." }), {
       includeEvidence: false,
       references: {

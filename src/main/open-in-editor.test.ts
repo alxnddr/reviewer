@@ -11,17 +11,10 @@ vi.mock("electron", () => ({ shell: { openExternal: (url: string) => openExterna
 const { checkEditorFile, checkEditorRoot, isEditorUrl, openInEditor } =
   await import("./open-in-editor");
 
-// The two decisions the seam makes that a type cannot: that a path is proven inside the
-// checkout on disk rather than on its spelling, and that only an editor scheme ever reaches
-// `shell.openExternal`. Both are driven against a real temp directory — a symlink is the case
-// string checks get wrong, and only the filesystem can produce one.
-
 let scratch: string;
 let repo: string;
 
 beforeEach(() => {
-  // realpath'd up front: on macOS `tmpdir()` is under `/var`, which is itself a link to
-  // `/private/var`, and the assertions compare against what the seam resolves.
   scratch = realpathSync(mkdtempSync(join(tmpdir(), "rvw-editor-")));
   repo = join(scratch, "repo");
   mkdirSync(join(repo, "src"), { recursive: true });
@@ -188,10 +181,6 @@ describe("openInEditor", () => {
     expect(openExternal).toHaveBeenCalledWith(`cursor://file${join(repo, "src", "a.ts")}`);
   });
 
-  // The repo arm rides the same three session gates in the same order and then asks only
-  // whether the checkout is still there — so what is worth pinning is that it is gated at all
-  // (a frozen review's `source.repo.path` is an authored string and must never reach the OS),
-  // and that the URL it builds carries the root and no line.
   it("hands the checkout's own URL over, with no line", async () => {
     const response = await openInEditor(
       { findSession: () => session(), editor: () => "zed" },

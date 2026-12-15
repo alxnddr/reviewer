@@ -33,15 +33,11 @@ const codeSpansOf = (markdown: string): string[] => {
   return found;
 };
 
-/** Every block the parsed export is made of, in order — what an injected setext underline,
- * thematic break or stray paragraph shows up in. */
 const blocksOf = (markdown: string): string[] =>
   parseMarkdown(markdown).children.map((node) =>
     node.type === "heading" ? `h${node.depth}` : node.type,
   );
 
-/** A fenced block inside a *file*, so the snippet lifted from it carries a run of three
- * backticks and the block wrapping it has to outgrow them. */
 const FENCED_FILE_PATCH = `diff --git a/doc.md b/doc.md
 new file mode 100644
 index 0000000..1111111
@@ -53,7 +49,6 @@ index 0000000..1111111
 +\`\`\`
 `;
 
-/** One id, since these tests never compare two comments by identity. */
 const ID = "00000000-0000-4000-8000-000000000001";
 
 function promptComment(overrides: Partial<PromptComment> = {}): PromptComment {
@@ -109,9 +104,6 @@ describe("promptCommentsFrom", () => {
   });
 
   it("lifts the code from the file the rename resolved to, not from the authored path", () => {
-    // The trap: the drift resolution reads a pre-rename anchor through `filesByAnchorPath`
-    // and the snippet has to read through the *same* lookup, or a renamed file's comment
-    // gets its anchor from one file and its code from another.
     const beforeRename: Comment = {
       file: "src/old-edit.txt",
       side: "deletions",
@@ -165,14 +157,9 @@ describe("promptCommentsFrom", () => {
 
 describe("commentToPrompt", () => {
   it("leads with the instruction the body deliberately does not carry", () => {
-    // A comment body says why, never what; without a verb the payload is a diagnosis and
-    // an agent is as likely to explain it as fix it.
     expect(commentToPrompt(promptComment())).toMatch(/^Fix this code review comment\.\n\n/u);
   });
 
-  // The whole payload, pinned. The preamble is the half of this export that no other test
-  // can see the shape of — it is one static block, so the only thing that can go wrong with
-  // it is the wording, and the only way to review wording is to read it.
   it("pins the standing instructions the payload opens with", () => {
     expect(commentToPrompt(promptComment({ startLine: 10, endLine: 10, body: "why" })))
       .toMatchInlineSnapshot(`
@@ -223,8 +210,6 @@ describe("commentToPrompt", () => {
   });
 
   it("carries the body verbatim, fences and all", () => {
-    // The body is markdown in a markdown document — nothing wraps it, so a fenced fix in a
-    // comment needs no escaping and must not get any.
     const body = "Do this instead:\n\n```ts\nconst x = 1;\n```";
     expect(commentToPrompt(promptComment({ body }))).toContain(body);
   });
@@ -280,8 +265,6 @@ describe("commentsToPrompt", () => {
     promptLayer("l3", "Empty", [{ file: "src/z.ts", side: "additions", startLine: 1, endLine: 1 }]),
   ];
 
-  // The grouped payload's own opening, pinned beside the single form's: the four rules are
-  // the same text in both, and only the closing line changes number.
   it("opens with the same standing instructions, in the plural", () => {
     expect(
       commentsToPrompt(
@@ -358,8 +341,6 @@ describe("commentsToPrompt", () => {
   });
 
   it("numbers nothing — a comment is named by its anchor, which is what an agent can act on", () => {
-    // The payload runs in layer order and the sidebar list runs in diff order, so any
-    // number here would name a different comment than the same number there.
     const prompt = commentsToPrompt(promptReview({ layers, comments: [first, second] }));
     expect(prompt).not.toMatch(/^### \d/mu);
   });
@@ -373,8 +354,6 @@ describe("commentsToPrompt", () => {
       body: "why\n\nand also why",
       snippet: { lines: [{ kind: "deletion", line: 10, text: "const x = `1`;" }], hidden: 2 },
     });
-    // Everything the single form adds is above the first heading; what is left is the
-    // block, and it has to appear in the grouped payload character for character.
     const single = commentToPrompt(target);
     const block = single.slice(single.indexOf("### ")).trimEnd();
     expect(commentsToPrompt(promptReview({ comments: [target] }))).toContain(block);
@@ -386,9 +365,6 @@ describe("commentsToPrompt", () => {
     expect(prompt.endsWith("\n\n")).toBe(false);
   });
 
-  // The payload's headings and anchors carry the same unvalidated values the Markdown
-  // export's do, and its reader is an agent that will act on whatever structure it finds —
-  // a title that ends a section early hands it the wrong work under the wrong anchor.
   it("keeps an injected title, label and path from restructuring the payload", () => {
     const injected = promptComment({
       file: "src/`odd`\nname.ts",
@@ -408,8 +384,6 @@ describe("commentsToPrompt", () => {
       }),
     );
 
-    // No setext underline, no thematic break, no stray paragraph: the payload is the five
-    // blocks it writes, and the anchor is one span holding the whole locator.
     expect(blocksOf(prompt)).toEqual(["h1", "paragraph", "list", "h2", "h3", "paragraph"]);
     expect(headingsOf(prompt)).toEqual([
       "h1 Code review comments — Replace polling ---",
@@ -479,16 +453,12 @@ describe("the comment vocabulary in a prompt", () => {
   });
 
   it("leaves a payload with no vocabulary byte-identical to what it was", () => {
-    // The compatibility claim, asserted rather than assumed: a review that sets none of
-    // the three exports exactly the bytes it did before they existed.
     expect(commentToPrompt(promptComment({ startLine: 10, endLine: 10, body: "why" }))).toMatch(
       /### `src\/a\.ts:10`\n\nwhy\n$/u,
     );
   });
 
   it("cannot let a free-text tag restructure the heading it sits in", () => {
-    // `tag` is the one value here an author writes freely, so it goes through the same
-    // code-span escaping every other value in this file does.
     const prompt = commentToPrompt(promptComment({ tag: "a`b\nc" }));
     expect(prompt.split("\n").find((line) => line.startsWith("### "))).toBe(
       "### `src/a.ts:1` (``a`b c``)",
@@ -543,9 +513,6 @@ describe("the reader's mark on a comment", () => {
   });
 
   it("carries the mark on a single comment copied on purpose from its own card", () => {
-    // The card's own copy is a deliberate act on one finding, so a marked one still copies —
-    // and says it was marked, because an agent handed a settled claim needs to know it is
-    // settled.
     expect(commentToPrompt(done)).toContain("### `src/b.ts:3` (the reader discarded this)");
   });
 });

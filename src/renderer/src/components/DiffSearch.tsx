@@ -12,9 +12,7 @@ type DiffSearchProps = {
   query: string;
   caseSensitive: boolean;
   matchCount: number;
-  /** 1-based position of the active match, or 0 when there are none. */
   activePosition: number;
-  /** Changes on every ⌘F so the field re-focuses and selects even while open. */
   focusNonce: number;
   onQueryChange: (query: string) => void;
   onToggleCase: () => void;
@@ -23,11 +21,6 @@ type DiffSearchProps = {
   onClose: () => void;
 };
 
-/** The find-in-diff bar: a floating overlay above the virtualized surface (the one
- * place a query can reach off-screen lines — the browser's native find cannot).
- * Presentational and self-contained: it holds the input focus and its own key
- * gestures (Enter/⇧Enter to step, Esc to close), and reports every other action up
- * to `useDiffSearch`, which owns the matching and the scroll/highlight. */
 export function DiffSearch({
   query,
   caseSensitive,
@@ -42,8 +35,6 @@ export function DiffSearch({
 }: DiffSearchProps): ReactElement {
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Focus and select on open and on every re-trigger (focusNonce), so a second ⌘F
-  // while the bar is already up re-selects the query for an immediate overtype.
   useEffect(() => {
     const input = inputRef.current;
     if (input !== null) {
@@ -58,9 +49,6 @@ export function DiffSearch({
   return (
     <div
       role="search"
-      // The kit's floating surface, the same one the menus and the combobox are made of.
-      // Kept a rounded rect, not the stepper's pill — this one holds a field, and the two
-      // overlays should stay tellable apart at a glance.
       className={cn(
         POPOVER_SURFACE,
         "absolute top-2 right-3 z-20 flex items-center gap-1 p-1 text-sm",
@@ -94,13 +82,9 @@ export function DiffSearch({
           className="h-7 w-52 pl-7"
         />
       </div>
-      {/* Tabular figures keep the count from reflowing as it ticks through matches. */}
       <span className="min-w-14 px-1 text-center text-xs text-text-muted tabular-nums">
         {hasQuery ? (noMatches ? "No results" : `${activePosition}/${matchCount}`) : ""}
       </span>
-      {/* The bar already answers to ⏎, ⇧⏎ and Esc from inside the field; until now it said
-          so nowhere. Each button names its own key, so the reader who reached for the mouse
-          once learns the gesture that means they need not again. */}
       <TooltipHint content="Match case" side="bottom" align="center">
         <Toggle
           size="sm"

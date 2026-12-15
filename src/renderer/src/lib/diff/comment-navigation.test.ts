@@ -9,9 +9,6 @@ import {
 import { RENAMES_PATCH } from "../../../../shared/diff/fixtures";
 import { parsePatch } from "../../../../shared/diff/patch";
 
-// Two files, each with one modification hunk. foo covers additions 10..14; bar
-// covers additions 20..22 — so a comment can be placed, drifted off the end
-// (outdated), or aimed at a file absent from this pair (unplaceable).
 const PATCH = [
   "diff --git a/src/foo.ts b/src/foo.ts",
   "index 1111111..2222222 100644",
@@ -37,8 +34,6 @@ const PATCH = [
 
 const FILES = parsePatch(PATCH, "test");
 
-// Diff order: `src/edit.txt` (renamed from `src/old-edit.txt`, one hunk over old/new
-// lines 1..5) then `src/pure.txt` (renamed from `src/old-pure.txt`, no hunks).
 const RENAMED = parsePatch(RENAMES_PATCH, "test");
 
 let seq = 0;
@@ -97,10 +92,6 @@ describe("orderedComments", () => {
   });
 
   it("walks a comment authored before a rename in its renamed file's place, not among the strays", () => {
-    // Both comments name paths the diff no longer lists; both belong to files it does.
-    // The pure rename has no hunks to cover anything, so it is header-pinned — still
-    // navigable — and it must sort after the earlier file rather than lead the walk,
-    // which is what taking its diff order from the authored path would have done.
     const onPure = comment({ file: "src/old-pure.txt", startLine: 2, endLine: 2 });
     const onEdit = comment({
       file: "src/old-edit.txt",
@@ -116,8 +107,6 @@ describe("orderedComments", () => {
     expect(ordered.map((entry) => entry.status)).toEqual(["placed", "outdated"]);
     expect(ordered[0]?.line).toBe(2);
     expect(navigableEntries(ordered)).toHaveLength(2);
-    // The host path is the file's current one — the diff item id a scroll targets and
-    // the name the panel heads the group with, neither of which the authored path is.
     expect(ordered.map((entry) => entry.path)).toEqual(["src/edit.txt", "src/pure.txt"]);
   });
 
@@ -132,7 +121,6 @@ describe("orderedComments", () => {
     const ordered = orderedComments(RENAMED, [stranded, onEdit], false);
     expect(ordered.map((entry) => entry.status)).toEqual(["placed", "unplaceable"]);
     expect(ordered[1]?.comment.file).toBe("src/old-gone.txt");
-    // Hosting nowhere, it keeps its authored path — the only name it has.
     expect(ordered[1]?.path).toBe("src/old-gone.txt");
   });
 
@@ -183,9 +171,6 @@ describe("commentCountsByFile", () => {
   });
 
   it("badges the renamed file with the comments authored before the rename", () => {
-    // The tree rows are keyed on the diff's current paths, so a count under the old one
-    // would be a badge on a row that does not exist — and no badge on the file the
-    // comment is actually on.
     const counts = commentCountsByFile(RENAMED, [
       comment({ file: "src/old-edit.txt" }),
       comment({ file: "src/edit.txt" }),

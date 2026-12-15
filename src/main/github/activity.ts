@@ -25,34 +25,7 @@ import { authScope, type GitHubAuth, type GitHubClient } from "./client";
 import { failureForErrors, runGraphql, type GraphqlError } from "./graphql";
 import { GRAPHQL } from "./graphql-documents";
 
-// What is happening on a pull request — its checks, who reviewed it and how, who is still asked,
-// its review threads, the issues it closes — read in one GraphQL query
-// (`graphql-documents.ts`'s `PULL_REQUEST_ACTIVITY`) and mapped to the wire's
-// `GitHubPullRequestActivity` (`shared/github-ipc.ts`). A read: the query changes nothing, and
-// `never-submit.test.ts` holds it to being a query.
-//
-// **Parts, not one answer.** GitHub withholds parts on their own: a fine-grained token without
-// access to checks gets `statusCheckRollup: null` beside a `FORBIDDEN` error at that path, and
-// every other field filled. So the data is read part by part — each with its own lenient raw
-// schema, then held to the wire's schema — and a part GitHub withheld, or shaped in a way that
-// does not parse, is null on the wire while the rest stands. Only a missing pull request fails
-// the whole read. Errors are read by `type` and `path`, never by `message` (`graphql.ts`).
-//
-// **No checks is not no answer.** A commit nobody runs CI on has `statusCheckRollup: null` and no
-// error: that is `state: "none"`. The same null beside an error under the commit's path is GitHub
-// declining to say, which is a null part.
-//
-// **Built from the published schema.** No live answer was available when this was written; the
-// field names, the enums and what is nullable are those of GitHub's published schema
-// (`schema.docs.graphql` from docs.github.com, read 2026-12-07), and the fixtures in `fixtures.ts`
-// are built from the same schema. An enum value GitHub adds later
-// drops the one item that carries it, not the part.
-
-/** How long an answer is reused, and why: `rest.ts`'s `PULL_REQUEST_MEMO_MS` — one errand, not
- * long enough to hide a change the reader came back to look for. */
 export const ACTIVITY_MEMO_MS = 60_000;
-
-// --- the raw parts ----------------------------------------------------------------------------
 
 const RawActor = z
   .object({ kind: z.string().max(64), login: z.string(), avatarUrl: z.unknown().optional() })
@@ -77,7 +50,6 @@ const CheckConclusionState = z.enum([
   "SUCCESS",
   "TIMED_OUT",
 ]);
-/** `CheckRunState`: a check run's status and conclusion in one enum, as the counts use it. */
 const CheckRunState = z.enum([
   ...CheckConclusionState.options,
   "COMPLETED",
@@ -115,7 +87,6 @@ const RawCommits = z.object({
               contexts: z.object({
                 checkRunCountsByState: z.array(RawStateCount).nullable(),
                 statusContextCountsByState: z.array(RawStateCount).nullable(),
-                // One by one (`checkOf`): a context GitHub shaped unexpectedly costs that one.
                 nodes: z.array(z.unknown()).nullable(),
               }),
             })
@@ -201,7 +172,6 @@ const RawClosing = z.object({
   ),
 });
 
-/** The pull request, each part left unread until its own schema reads it. */
 const RawActivity = z.object({
   repository: z
     .object({
@@ -214,7 +184,6 @@ const RawActivity = z.object({
           reviewRequests: z.unknown(),
           reviewThreads: z.unknown(),
           closingIssuesReferences: z.unknown(),
-          // Optional: an answer without them is a pull request outside a stack.
           stack: z.unknown().optional(),
           stackEntry: z.unknown().optional(),
         })
@@ -223,17 +192,12 @@ const RawActivity = z.object({
     .nullable(),
 });
 
-// --- each part, as the wire has it ----------------------------------------------------------
-
-/** A display string the wire takes, or null: empty, or past its bound. */
 function displayName(text: string | null | undefined): string | null {
   return text === null || text === undefined || text === "" || text.length > DISPLAY_NAME_MAX
     ? null
     : text;
 }
 
-/** Whether an error is about `prefix` or something under it — how GitHub says it withheld a
- * part: the part is null, and an error's `path` names it. */
 function errorUnder(errors: readonly GraphqlError[], prefix: readonly string[]): boolean {
   return errors.some(
     (error) =>
@@ -244,7 +208,6 @@ function errorUnder(errors: readonly GraphqlError[], prefix: readonly string[]):
 
 const PULL_REQUEST_PATH = ["repository", "pullRequest"] as const;
 
-/** A check run's standing. A run not yet completed is running whatever its conclusion says. */
 function checkRunOutcome(
   status: z.infer<typeof CheckStatusState>,
   conclusion: z.infer<typeof CheckConclusionState> | null,
@@ -252,8 +215,6 @@ function checkRunOutcome(
   return status === "COMPLETED" ? conclusionOutcome(conclusion ?? "NEUTRAL") : "running";
 }
 
-/** A completed check run's conclusion, the way GitHub's own rollup counts it: cancelled, timed
- * out and "action required" fail the pull request's checks there, so they fail here. */
 function conclusionOutcome(conclusion: z.infer<typeof CheckConclusionState>): CheckOutcome {
   switch (conclusion) {
     case "SUCCESS":
@@ -271,7 +232,6 @@ function conclusionOutcome(conclusion: z.infer<typeof CheckConclusionState>): Ch
   }
 }
 
-/** A check run's count bucket (`CheckRunState` folds status and conclusion together). */
 function checkRunStateOutcome(state: z.infer<typeof CheckRunState>): CheckOutcome {
   switch (state) {
     case "IN_PROGRESS":
@@ -280,7 +240,6 @@ function checkRunStateOutcome(state: z.infer<typeof CheckRunState>): CheckOutcom
     case "WAITING":
       return "running";
     case "COMPLETED":
-      // Completed with no conclusion: neither passed nor failed.
       return "skipped";
     case "ACTION_REQUIRED":
     case "CANCELLED":
@@ -308,7 +267,6 @@ function statusOutcome(state: z.infer<typeof StatusState>): CheckOutcome {
   }
 }
 
-/** The rollup's state as the wire names it. */
 function rollupState(state: z.infer<typeof StatusState>): GitHubChecks["state"] {
   switch (state) {
     case "SUCCESS":
@@ -344,8 +302,6 @@ function checkOf(raw: unknown): GitHubCheck | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** GitHub's counts over every check, by outcome; the named checks counted instead when GitHub
- * gave no counts at all. */
 function countsOf(
   runCounts: readonly z.infer<typeof RawStateCount>[] | null,
   statusCounts: readonly z.infer<typeof RawStateCount>[] | null,
@@ -403,14 +359,11 @@ function checksOf(raw: unknown, errors: readonly GraphqlError[]): GitHubChecks |
   return parsed.success ? parsed.data : null;
 }
 
-/** An account's picture, kept only on GitHub's avatar host. */
 function avatarOf(raw: unknown): { avatar?: string } {
   const avatar = AvatarUrl.safeParse(raw);
   return avatar.success ? { avatar: avatar.data } : {};
 }
 
-/** A review as the wire has it, or null for one that is not a standing review (pending — the
- * reader's own draft — or dismissed) or does not parse. */
 function reviewOf(raw: z.infer<typeof RawReviews>["nodes"][number]): GitHubReview | null {
   if (raw === null) {
     return null;
@@ -445,9 +398,6 @@ function reviewState(state: z.infer<typeof PullRequestReviewState>): GitHubRevie
   }
 }
 
-/** Each reviewer once: their approval or request for changes when they have one standing, else
- * their latest review. In `latestReviews`' order, then any opinion it did not list. A deleted
- * account cannot be told from another, so each of its reviews stands alone. */
 function reviewsOf(opinionatedRaw: unknown, latestRaw: unknown): GitHubReview[] | null {
   const opinionated = RawReviews.safeParse(opinionatedRaw);
   const latest = RawReviews.safeParse(latestRaw);
@@ -495,7 +445,6 @@ function requestedOf(raw: unknown): GitHubRequestedReviewer[] | null {
   });
 }
 
-/** What a `RequestedReviewer` is, by GraphQL type; a type this file does not know is dropped. */
 function requestedKind(typename: string): GitHubRequestedReviewer["kind"] | null {
   switch (typename) {
     case "User":
@@ -511,8 +460,6 @@ function requestedKind(typename: string): GitHubRequestedReviewer["kind"] | null
   }
 }
 
-/** A span from GitHub's first and last line, or null without a last line. A single-line thread
- * has no first line of its own. */
 function spanOf(start: number | null, end: number | null): GitHubReviewThread["lines"] {
   if (end === null || end < 1) {
     return null;
@@ -558,8 +505,6 @@ function threadsOf(raw: unknown): Pick<GitHubPullRequestActivity, "threads" | "t
   };
 }
 
-/** The issues the pull request closes. One in another repository says which; one whose
- * repository cannot be read is dropped, since its number alone would name an issue here. */
 function closesOf(raw: unknown, pr: PullRequest): GitHubClosingIssue[] | null {
   const closing = RawClosing.safeParse(raw);
   if (!closing.success) {
@@ -584,8 +529,6 @@ function closesOf(raw: unknown, pr: PullRequest): GitHubClosingIssue[] | null {
   });
 }
 
-/** An issue's repository when it is not `here` (`owner/repo`, case-folded): null when it is,
- * undefined when `nameWithOwner` is not a repository's name at all. */
 function otherRepository(nameWithOwner: string, here: string): GitHubRepo | null | undefined {
   if (nameWithOwner.toLowerCase() === here) {
     return null;
@@ -619,8 +562,6 @@ const STACK_LAYER_STATES: Readonly<Record<string, GitHubStackLayer["state"]>> = 
   CLOSED: "closed",
 };
 
-/** The stack the pull request is a layer of, or null outside one. A layer GitHub withheld or
- * shaped oddly is left out of the list; a stack that does not read at all is no stack. */
 function stackOf(raw: unknown, rawEntry: unknown): GitHubPullRequestStack | null {
   const stack = RawStack.safeParse(raw);
   const entry = RawStackEntry.safeParse(rawEntry);
@@ -651,8 +592,6 @@ function stackOf(raw: unknown, rawEntry: unknown): GitHubPullRequestStack | null
   });
   return parsed.success ? parsed.data : null;
 }
-
-// --- the read ---------------------------------------------------------------------------------
 
 export async function getPullRequestActivity(
   client: GitHubClient,
@@ -694,9 +633,6 @@ export async function getPullRequestActivity(
   };
 }
 
-/** The `github:pull-request-activity` answer: read as whoever `authFor` names for the pull
- * request's owner, and with nobody to ask as, `noToken` without a request — GitHub's GraphQL
- * answers nobody anonymously, so asking would only spend the reader's network on a refusal. */
 export async function answerActivity(
   request: GitHubPullRequestRequest,
   authFor: () => Promise<GitHubAuth | null>,
@@ -709,8 +645,6 @@ export async function answerActivity(
   return read(request.pullRequest, request.fresh === true ? { auth, fresh: true } : { auth });
 }
 
-/** How the activity is read: who asks — a credential, never anonymous, which GitHub's GraphQL
- * refuses — and whether the answer must be GitHub's own now (`fresh`), past the memo. */
 export type ActivityReadOptions = { auth: GitHubAuth; fresh?: boolean };
 
 export type ActivityReader = (
@@ -718,11 +652,6 @@ export type ActivityReader = (
   options: ActivityReadOptions,
 ) => Promise<GitHubResult<GitHubPullRequestActivity>>;
 
-/** `getPullRequestActivity`, each pull request's answer reused for `ACTIVITY_MEMO_MS` and a
- * concurrent second ask waiting on the first — two tabs of one pull request opening together ask
- * once. Keyed by who asked (`authScope`) and the pull request case-folded, as `rest.ts`'s
- * `createPullRequestReader` is and for its reason: one credential's answer is never served to
- * another. Only answers are kept; a failure is asked again. */
 export function createActivityReader(
   client: GitHubClient,
   options: { now?: () => number; memoMs?: number } = {},

@@ -21,13 +21,9 @@ function commitEntry(fill: string): LogEntry {
 
 const A = commitEntry("a");
 const B = commitEntry("b");
-/** Newest first, working tree on top — the shape `shared/git.ts` pins the log to. */
 const DIRTY_LOG: LogEntry[] = [{ kind: "uncommitted" }, A, B];
 const CLEAN_LOG: LogEntry[] = [A, B];
 
-/** Nothing asked for and nothing loaded: every case below names only the fields it is
- * about, which is the point of `DiffPlanSlice` being the seven fields the decision reads
- * rather than a whole session. */
 const EMPTY: DiffPlanSlice = {
   reviewOrigin: null,
   reviewSubrange: null,
@@ -53,10 +49,7 @@ const ORIGIN = {
 };
 
 describe("planDiff", () => {
-  // The six states a diff pane can be in, one row each — the whole decision as a table
-  // rather than as the multi-step bridge choreography it used to take to reach one.
   const cases: { name: string; slice: DiffPlanSlice; plan: DiffPlan }[] = [
-    // ── A review session: scoped to its authored diff, never jumping to another one ──
     {
       name: "a frozen review renders its embedded patch, off git entirely",
       slice: slice({
@@ -70,7 +63,6 @@ describe("planDiff", () => {
       slice: slice({
         reviewOrigin: ORIGIN,
         reviewDiff: { kind: "refs", base: "main", head: sha("a") },
-        // The picker's own refs are set and must not reach the plan.
         head: "feature",
         base: "trunk",
         log: { phase: "loaded", entries: CLEAN_LOG },
@@ -92,14 +84,10 @@ describe("planDiff", () => {
     },
     {
       name: "a review with no pin plans nothing rather than falling through to the picker",
-      // Defensive: createFromReview sets origin and pin together, so this is unreachable —
-      // but rendering a repo picker's brush for a review session would be a wrong diff, not
-      // a missing one.
       slice: slice({ reviewOrigin: ORIGIN, log: { phase: "loaded", entries: CLEAN_LOG } }),
       plan: { kind: "nothing" },
     },
 
-    // ── A repo session: one list of commits and a brush over it ──
     {
       name: "nothing before the log has been asked for",
       slice: slice({ brush: { anchor: 0, focus: 0 } }),
@@ -127,7 +115,6 @@ describe("planDiff", () => {
     },
     {
       name: "a comparison with no commits between the two still names the comparison",
-      // "No changes between these two" is an answer, and the pane says it in those words.
       slice: slice({ head: "feature", base: "main", log: { phase: "loaded", entries: [] } }),
       plan: { kind: "selection", selection: { kind: "branches", base: "main", head: "feature" } },
     },
@@ -158,9 +145,6 @@ describe("planDiff", () => {
     },
     {
       name: "a base with no head is not a comparison — there is no second ref to name",
-      // `head` is null on a detached HEAD, and before the branch listing lands; a `branches`
-      // selection would have nothing to put on its right-hand side, so however much of the
-      // walk is brushed the answer is the banded commits.
       slice: slice({
         base: "main",
         log: { phase: "loaded", entries: CLEAN_LOG },
@@ -246,7 +230,6 @@ describe("sameSelection", () => {
   });
 
   it("separates arms that carry the same refs", () => {
-    // `branches` and `reviewRefs` are two different git questions about one pair of refs.
     expect(sameSelection(BRANCHES, { kind: "reviewRefs", base: "main", head: "feature" })).toBe(
       false,
     );

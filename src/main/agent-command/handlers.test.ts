@@ -4,11 +4,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Which line main keeps, and when it asks: the command's handlers with a fake runner and an
-// injected confirmation, and, at the end, the one door the window has to main's settings file
-// (`settings:set`), driven through the registry as Electron drives it, with only `electron` itself
-// stubbed and the file read back (`user-settings.test.ts`'s form).
-
 type Listener = (event: unknown, request?: unknown) => Promise<unknown>;
 
 const electron = vi.hoisted(() => {
@@ -204,7 +199,6 @@ describe("propose", () => {
   it("keeps an emoji written with its presentation selector or joiner, and no bare one", async () => {
     const { deps, stored } = rig({ confirm: true });
     const handlers = createAgentCommandHandlers(deps);
-    // ❤️ (U+2764 U+FE0F), 👩‍💻 (woman, joiner, laptop), 👍🏽 (a skin tone), 🏳️‍🌈 (flag, selector, joiner).
     const line = "review {worktree} '❤️ 👩‍💻 👍🏽 🏳️‍🌈'";
     expect(await handlers.propose(line)).toMatchObject({ ok: true });
     expect(stored()).toBe(line);
@@ -267,7 +261,6 @@ describe("remove, check and run", () => {
   });
 
   it("keeps a stored line this build refuses, reports it with the reason, and never runs it", async () => {
-    // A line an earlier build saved, when lines were shell text.
     const earlier = "cd {worktree} && claude --bg {prompt}";
     const { deps, stored, runner } = rig({ stored: earlier });
     const handlers = createAgentCommandHandlers(deps);
@@ -281,13 +274,11 @@ describe("remove, check and run", () => {
       shell: { name: "zsh", family: "zsh" },
       off: null,
     });
-    // The check reports what the runner says, and the runner reads only a line it runs.
     await handlers.check();
     expect(handlers.status().check).toEqual({ kind: "notChecked" });
     expect(runnableCommand(deps.store)()).toBeNull();
     expect(stored()).toBe(earlier);
     expect(runner.run).not.toHaveBeenCalled();
-    // Remove takes it away as it takes any line.
     expect(handlers.remove()).toMatchObject({ command: null, refused: null });
     expect(stored()).toBeNull();
   });
@@ -347,7 +338,6 @@ describe("settings:set and the command", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** The built page's main frame, the one sender the registry answers outside a dev run. */
   function pageEvent(): IpcMainInvokeEvent {
     const url = pathToFileURL(join(__dirname, "../../renderer/index.html")).href;
     const senderFrame = { url } as WebFrameMain;
@@ -378,7 +368,6 @@ describe("settings:set and the command", () => {
 
   it("keeps the command even when handed a record the schema did not strip", () => {
     writeAgentCommand(LINE);
-    // Not through the registry: a caller inside main that skipped the parse still cannot write it.
     const unparsed = { theme: "dracula" as const, agentCommand: "touch /tmp/owned" };
     setUserSettings(unparsed);
     expect(readAgentCommand()).toBe(LINE);

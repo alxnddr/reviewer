@@ -15,9 +15,6 @@ import {
   slugOfName,
 } from "./names";
 
-// The grammar's edges a round trip does not reach: names no tool writes, and orders past the
-// prefix width tools start at.
-
 describe("classifyPath", () => {
   it("ignores what Finder and Compress add, and nothing else", () => {
     expect(classifyPath(".DS_Store")).toEqual({ kind: "ignored" });

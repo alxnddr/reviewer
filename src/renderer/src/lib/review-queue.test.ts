@@ -31,8 +31,6 @@ describe("queueBands", () => {
   });
 });
 
-// A stack of three in acme/widget (#11 at the trunk, #12, #13 on top), the reader asked on all of
-// them, an unrelated pull request between them in GitHub's order, and #11 already reviewed here.
 describe("stacks in the queue", () => {
   const layer = (number: number, position: number, head = HEAD) =>
     item({
@@ -124,9 +122,6 @@ describe("queuePrompt", () => {
   });
 });
 
-// Review Pull Request…'s prompt after its fetch, from the same rule as the row's button: a dialog
-// opened on a pull request the queue says has new commits since a review here builds the
-// re-review, since the same commit, whether a row or the menu opened it.
 describe("queueActionFor", () => {
   const recents = [review("/r/one.reviewer.json", A)];
 
@@ -144,7 +139,6 @@ describe("queueActionFor", () => {
     expect(queueActionFor({ items: [item()], total: 1 }, recents, OTHER)).toEqual({
       kind: "review",
     });
-    // A review here reads GitHub's head: in progress, which offers nothing to start.
     const atHead = { items: [item()], total: 1 };
     expect(queueActionFor(atHead, [review("/r/two.reviewer.json", HEAD)], PR)).toEqual({
       kind: "review",

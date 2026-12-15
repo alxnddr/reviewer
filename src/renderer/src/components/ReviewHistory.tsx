@@ -11,29 +11,17 @@ import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 
-// The start tab's right column: the newest reviews of any kind, the way to every other one (the
-// ⇧⌘R picker), and the two errands that are not about a pull request. A review appears here and
-// nowhere else on the page; a pull request's row says what its newest review means through its
-// stage.
-
-/** How many reviews the column lists when nothing is searched: fewer above the reader's branches,
- * so their section starts on the first screen. */
 const NEWEST_SHOWN = 7;
 const NEWEST_SHOWN_ABOVE_BRANCHES = 5;
 
-/** The rows past this many hide in a short window, so the two actions stay above the fold. */
 const SHORT_WINDOW_SHOWN = 4;
 
 type ReviewsColumnProps = {
-  /** The reviews to list: every review not archived, newest first, or a search's matches. */
   reviews: readonly RecentReview[];
-  /** The reviews the reader archived, listed under the Archived entry. */
   archived: readonly RecentReview[];
   searching: boolean;
   now: Date;
-  /** The reader's branches, drawn under the reviews and above the two doors, or null. */
   branches: ReactNode;
-  /** Whether the branches section lists any, so the reviews make room for it. */
   branchesShown: boolean;
 };
 
@@ -131,7 +119,6 @@ export function ReviewsColumn({
   );
 }
 
-/** Archives a review and offers to undo it. Shared with the reviews picker. */
 export function useArchiveReview(): (review: RecentReview) => void {
   const setArchived = useRecentReviewsStore((state) => state.setArchived);
   const offerUndo = useArchiveUndoStore((state) => state.offerUndo);
@@ -141,7 +128,6 @@ export function useArchiveReview(): (review: RecentReview) => void {
   };
 }
 
-/** A column's name, in the mock's register: 15px, semibold. */
 export function ColumnHeading({ id, children }: { id: string; children: string }): ReactElement {
   return (
     <h2 id={id} className="text-title leading-6 font-semibold tracking-[-0.005em] text-foreground">
@@ -159,7 +145,6 @@ function Empty({
   searching: boolean;
   unreadable: boolean;
   dir: string | null;
-  /** Every review there is is archived. */
   allArchived: boolean;
 }): ReactElement {
   if (searching) {
@@ -187,13 +172,11 @@ function Empty({
   );
 }
 
-/** A door: a row of the reviews' own grid, its icon in the glyph column. */
 const QUIET_ACTION = cn(
   "-mx-2 grid w-[calc(100%+1rem)] items-center gap-x-2 rounded-md px-2 py-1.5 text-left text-sm leading-5 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
   GLYPH_COLUMN,
 );
 
-/** The two errands that are not about a pull request, under a hairline. */
 function QuietActions(): ReactElement {
   const openRepository = useReviewStore((state) => state.openRepository);
   return (

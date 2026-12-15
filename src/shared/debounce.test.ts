@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDebouncer, createKeyedDebouncer } from "./debounce";
 
-// One behavioural suite for the shared primitive, replacing the three near-identical
-// fake-timer suites `scroll.ts`, `stores/review.ts` and `main/sessions.ts` used to carry —
-// see 031-consolidate-debounce.md. Each site keeps only a thin test of its own wiring (the
-// site-specific delay, and that it calls through).
-
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -30,8 +25,6 @@ describe("createDebouncer", () => {
 
     debouncer.notify(1);
     vi.advanceTimersByTime(60);
-    // If this reset the timer (a plain debounce), the window below would not be enough to
-    // fire — it is only 90ms after this second notify.
     debouncer.notify(2);
     debouncer.notify(3);
     vi.advanceTimersByTime(90);
@@ -59,7 +52,6 @@ describe("createDebouncer", () => {
     debouncer.flush();
     expect(onFire).toHaveBeenCalledExactlyOnceWith(42);
 
-    // The timer was cleared by flush; it must not fire a second time on its own.
     vi.advanceTimersByTime(100);
     expect(onFire).toHaveBeenCalledTimes(1);
   });
@@ -90,8 +82,6 @@ describe("createDebouncer", () => {
 
     debouncer.notify(1);
     debouncer.cancel();
-    // A cancelled debouncer is idle, not dead: the next window arms as if the first
-    // never happened, and the dropped value is gone rather than waiting to ride along.
     debouncer.notify(2);
     vi.advanceTimersByTime(100);
 
@@ -134,7 +124,6 @@ describe("createDebouncer", () => {
 
     debouncer.notify();
 
-    // The fake-timer implementation exposes the same `hasRef()` Node's real Timeout does.
     const timer = spy.mock.results[0]?.value as { hasRef: () => boolean };
     expect(timer.hasRef()).toBe(false);
   });
@@ -171,7 +160,6 @@ describe("createKeyedDebouncer", () => {
     debouncer.notify("b", 2);
     vi.advanceTimersByTime(50);
 
-    // "a" was armed 100ms ago and fires; "b" was armed 50ms ago and has not.
     expect(onFire).toHaveBeenCalledExactlyOnceWith("a", 1);
 
     vi.advanceTimersByTime(50);
@@ -233,7 +221,6 @@ describe("createKeyedDebouncer", () => {
     vi.advanceTimersByTime(100);
     expect(onFire).not.toHaveBeenCalled();
 
-    // And the map it emptied still takes new keys: cancelling is going idle, not shutting down.
     debouncer.notify("a", 3);
     vi.advanceTimersByTime(100);
     expect(onFire).toHaveBeenCalledExactlyOnceWith("a", 3);

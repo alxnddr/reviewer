@@ -24,7 +24,6 @@ const PR: PullRequest = { host: "github.com", owner: "acme", repo: "widgets", nu
 const DIGEST = "d".repeat(64);
 const REVIEWED = "a".repeat(40);
 const MOVED = "b".repeat(40);
-// added.txt, doomed.txt (deleted), greet.ts, img.png, oldname.txt → newname.txt, notes.txt…
 const FILES = parsePatch(MULTI_STATUS_PATCH, "github-links");
 
 describe("githubFilesUrl", () => {
@@ -76,7 +75,6 @@ describe("githubReferenceUrl", () => {
 
 describe("sha256Hex", () => {
   it("is the lowercase hex SHA-256 of the UTF-8 bytes", async () => {
-    // The FIPS 180-2 test vector, and a path with a non-ASCII byte so the encoding is pinned.
     expect(await sha256Hex("abc")).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     );
@@ -89,14 +87,11 @@ describe("githubDiffPath", () => {
   it("is the file's own path, and a pre-rename name is resolved to the file's new one", () => {
     expect(githubDiffPath("greet.ts", FILES)).toBe("greet.ts");
     expect(githubDiffPath("oldname.txt", FILES)).toBe("newname.txt");
-    // A deletion's identity is its old path — the only one it has.
     expect(githubDiffPath("doomed.txt", FILES)).toBe("doomed.txt");
   });
 
   it("keeps the comment's own name for a file the reviewed diff does not carry, or without one", () => {
     expect(githubDiffPath("elsewhere.ts", FILES)).toBe("elsewhere.ts");
-    // The documented residual risk: with no reviewed diff to resolve through, a pre-rename
-    // name stays the old name — the right pull request, without the jump.
     expect(githubDiffPath("oldname.txt", null)).toBe("oldname.txt");
   });
 });
@@ -157,7 +152,6 @@ describe("prHeadDrift", () => {
       kind: "moved",
       known: "prRef",
     });
-    // The branch may carry the reader's own commits; the PR's head is what GitHub shows.
     expect(
       prHeadDrift({ reviewedHead: REVIEWED, githubHead: null, prHead: REVIEWED, branchDrift }),
     ).toEqual({
@@ -188,15 +182,12 @@ describe("prHeadDrift", () => {
         branchDrift: null,
       }),
     ).toEqual({ kind: "moved", known: "github" });
-    // The reader's own commits on the branch cannot outvote GitHub.
     expect(
       prHeadDrift({ reviewedHead: REVIEWED, githubHead: REVIEWED, prHead: null, branchDrift }),
     ).toEqual({ kind: "same" });
   });
 
   it("calls it moved when any known head differs — one head never hides another's move", () => {
-    // GitHub's head remembered from before a fetch says "same"; the ref that fetch just wrote
-    // says it moved. The warning fires, naming the ref.
     expect(
       prHeadDrift({
         reviewedHead: REVIEWED,
@@ -223,8 +214,6 @@ describe("prHeadDrift", () => {
     });
   });
 });
-
-/** Who the diff check was asked as, where the words do not depend on it. */
 
 describe("openOnGitHubHint", () => {
   it("names the action, and warns only when the pull request is known to have moved", () => {
@@ -321,7 +310,6 @@ describe("settleGitHubCheck", () => {
   it("keeps the last answer when a re-check fails, and marks it stale", () => {
     const stale = settleGitHubCheck(checked, { ok: false, failure: limited });
     expect(stale).toEqual({ ...checked, staleBecause: limited });
-    // The marks stand; the head no longer outranks the fetched ref; the tooltip says why.
     expect(outsideGitHubDiff(stale, "c1")).toBe(true);
     expect(githubHeadOf(stale)).toBeNull();
     expect(openOnGitHubHint({ kind: "same" }, githubCheckNote(stale))).toMatch(

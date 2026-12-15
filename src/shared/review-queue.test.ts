@@ -62,21 +62,17 @@ describe("standingOf, in order", () => {
   it("lets each rule win over the ones after it", () => {
     const submittedAtHead = { state: "approved", at: null, commit: HEAD } as const;
     const submittedEarlier = { state: "approved", at: null, commit: A } as const;
-    // 1 over 2: a review here at the head, and the reader already submitted at it.
     expect(rowOf(item({ mine: submittedAtHead }), [review("/r/1", HEAD)])?.standing.kind).toBe(
       "waiting",
     );
-    // 2 over 3: an earlier review read A, a newer one here reads the head.
     expect(
       rowOf(item({ mine: submittedEarlier }), [review("/r/2", HEAD), review("/r/1", A)])?.standing
         .kind,
     ).toBe("inProgress");
-    // 3 over 4: asked, and a review here read an older commit.
     expect(rowOf(item({ requested: true }), [review("/r/1", A)])?.standing).toEqual({
       kind: "reReview",
       since: A,
     });
-    // 4 over 5: asked, and the only review here says no commit.
     expect(rowOf(item({ requested: true }), [review("/r/1", null)])?.standing).toEqual({
       kind: "review",
       again: false,

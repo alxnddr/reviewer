@@ -39,7 +39,6 @@ function validArtifact(overrides: Record<string, unknown> = {}): Record<string, 
   };
 }
 
-/** Deterministic identity so a stamped import is exactly assertable. */
 function fixedStamp(): ReviewStamp {
   let next = 0;
   return {
@@ -47,7 +46,6 @@ function fixedStamp(): ReviewStamp {
   };
 }
 
-/** `artifact` parsed and imported as an open does, after the read that made it. */
 function imported(artifact: Record<string, unknown>) {
   const parsed = ReviewArtifact.safeParse(artifact);
   return parsed.success
@@ -63,11 +61,6 @@ function imported(artifact: Record<string, unknown>) {
 }
 
 describe("the anchor extend chain", () => {
-  // `Comment` inherits the ascending refine through two `.extend()` hops and is the schema
-  // persisted session state is re-parsed with (`session.ts`), where nothing else would
-  // notice it going missing. `.extend()` preserving a refinement is a zod behavior, not a
-  // language one, so it is pinned here: a release that stopped preserving it would
-  // otherwise silently reopen "descending range accepted" on the app side alone.
   const descending = { file: "src/a.ts", side: "additions", startLine: 12, endLine: 10 };
 
   it("rejects a descending range at every hop, at the endLine that has to change", () => {
@@ -97,8 +90,6 @@ describe("ReviewArtifact", () => {
   });
 
   it("refuses an unknown key rather than silently dropping it", () => {
-    // The artifact is throwaway and unversioned, so a leftover or mistyped key is a typo to
-    // surface, never a field to swallow.
     expect(ReviewArtifact.safeParse(validArtifact({ version: 1 })).success).toBe(false);
   });
 
@@ -243,8 +234,6 @@ describe("importArtifact", () => {
     if (!result.ok) {
       return;
     }
-    // Document order is the walk: a subtree is contiguous and follows its parent, and the
-    // ids are the app's, in the order they were handed out.
     expect(result.review.layers.map((layer) => [layer.label, layer.id, layer.parent])).toEqual([
       ["Group", "id-1", undefined],
       ["First child", "id-2", "id-1"],
@@ -351,8 +340,6 @@ describe("importArtifact", () => {
     if (result.ok) {
       return;
     }
-    // The locator is the dot path zod itself would print — array indices bracketed — so the
-    // reader can find the one place in the file that has to change.
     expect(result.reason).toContain("comments[0].side");
   });
 });
@@ -365,18 +352,12 @@ describe("parseArtifactBytes", () => {
     if (parsed.ok) {
       return;
     }
-    // The distinction the CLI's report keeps: "these bytes were never a document" is not a
-    // schema problem with a path, so it is told apart by the issue rather than by a
-    // second failure arm.
     expect(parsed.issues).toHaveLength(1);
     expect(parsed.issues[0]).toMatchObject({
       code: "invalid_format",
       format: ARTIFACT_JSON_FORMAT,
       path: [],
     });
-    // And it carries no copy of what it refused: the issue is a value three callers pass
-    // around, the document behind it is untrusted and up to 32 MiB, and zod's own issues
-    // carry no `input` either — the message is the whole diagnosis.
     expect(parsed.issues[0]).not.toHaveProperty("input");
   });
 
@@ -411,8 +392,6 @@ describe("parseArtifactBytes", () => {
 });
 
 describe("pinReview", () => {
-  // The whole availability rule as a table: what this machine has (the check main ran) against
-  // whether the artifact carries a patch.
   const AUTHORED = { path: "/home/box/app", name: "app" };
   const LOCAL = { path: "/work/app", name: "app" };
   const PATCH = "diff --git a/src/a.ts b/src/a.ts\n";
@@ -477,9 +456,6 @@ describe("pinReview", () => {
 });
 
 describe("repoDisplayName", () => {
-  // The recents list names a repo beside the tab that opening it produces, so both call
-  // this rather than each deriving the name — including the fallback, which used to be a
-  // hand-written `|| artifact.repo` at the list's call site.
   it("is the last non-empty segment of the work-tree toplevel", () => {
     expect(repoDisplayName("/repos/app")).toBe("app");
     expect(repoDisplayName("/repos/app/")).toBe("app");
@@ -508,8 +484,6 @@ describe("the comment vocabulary", () => {
     });
     expect(parsed.tag).toBe("perf");
     expect(parsed.severity).toBe("blocking");
-    // Not "" and not "minor": an unset field is unset, which is what lets a renderer draw
-    // nothing rather than a pill the author never asked for.
     expect(parsed.evidence).toBeUndefined();
     expect("evidence" in parsed).toBe(false);
   });
@@ -521,8 +495,6 @@ describe("the comment vocabulary", () => {
   });
 
   it("refuses a severity outside the closed three rather than dropping it", () => {
-    // The whole point of the closed axis: a review that writes `P0` is told so at emit,
-    // instead of shipping an artifact whose severity silently vanished.
     const parsed = ReviewComment.safeParse({ ...anchor, body: "why", severity: "P0" });
     expect(parsed.success).toBe(false);
     expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.path)).toEqual([
@@ -543,8 +515,6 @@ describe("the comment vocabulary", () => {
   });
 
   it("keeps the three off ReviewAnchor, which the validator and coverage report on", () => {
-    // `AnchorSpan` is four fields and must stay four: a layer range is an anchor too, and
-    // nothing in the gate or the coverage report should learn what a tag is.
     expect(Object.keys(ReviewAnchor.parse(anchor))).toEqual([
       "file",
       "side",
@@ -576,18 +546,11 @@ describe("a layer range's note", () => {
   });
 
   it("is dropped from a comment rather than admitted — a comment already has a body", () => {
-    // The field is `.extend()`ed onto the layer range alone, so a note written on a comment
-    // is an unknown key on a plain object: dropped, exactly like any other typo there. The
-    // point is that no second place to write prose about a finding comes into existence.
     const parsed = ReviewComment.parse({ ...anchor, body: "why", note: "not a place for this" });
     expect("note" in parsed).toBe(false);
   });
 
   it("leaves ReviewAnchor itself at four fields — the type every locator is reported as", () => {
-    // `AnchorSpan` is what the validator's problems and coverage's uncovered spans are, and
-    // neither has any business carrying a sentence. Pinned separately from the comment
-    // vocabulary's copy of this assertion because a note is the field most likely to be
-    // "simplified" up onto the anchor by someone who has just read the layer schema.
     expect(Object.keys(ReviewAnchor.parse(anchor))).toEqual([
       "file",
       "side",
@@ -617,8 +580,6 @@ describe("the overview verdict", () => {
     for (const verdict of ["ready", "caution", "blocked"]) {
       expect(ReviewOverview.parse({ ...overview, verdict }).verdict).toBe(verdict);
     }
-    // Not a score, and not somebody else's vocabulary: an artifact that writes one is told
-    // so at emit rather than opening with the claim silently gone.
     expect(ReviewOverview.safeParse({ ...overview, verdict: "approved" }).success).toBe(false);
     expect(ReviewOverview.safeParse({ ...overview, verdict: 4 }).success).toBe(false);
   });
@@ -635,17 +596,10 @@ describe("the overview verdict", () => {
     if (!result.ok) {
       return;
     }
-    // The doc rides through import untouched, like `patch` and the refs beside it: the one
-    // authored judgement in the artifact is never recomputed, re-derived or defaulted.
     expect(result.review.overview?.verdict).toBe("caution");
   });
 
   it("drops an unknown key rather than refusing the doc — how an older build reads one", () => {
-    // `ReviewOverview` is a plain `z.object`, unlike `ReviewArtifact` and `ReviewLayerInput`,
-    // and that is the whole compatibility story for this field: a build that predates the
-    // verdict opens a review carrying one and simply does not show it, where the same
-    // artifact carrying `skim` or `reviewedHead` would be refused outright. Asserted with a
-    // key no schema will ever know, so the claim stays true once `verdict` is old news.
     const parsed = ReviewOverview.parse({ ...overview, fromTheFuture: "a later field" });
     expect("fromTheFuture" in parsed).toBe(false);
   });
@@ -682,8 +636,6 @@ describe("the pull request a review is of", () => {
       return;
     }
     expect(result.review.pr).toEqual(PR);
-    // The origin is what the session keeps of the artifact, and the card's GitHub link and
-    // the export both read the pull request from there.
     expect(reviewOriginFor(result.review, null).pr).toEqual(PR);
   });
 
@@ -717,8 +669,6 @@ describe("the pull request a review is of", () => {
   });
 
   it("parses a persisted origin from before the field, as one that names no pull request", () => {
-    // `.default(null)`, the `reviewedHead` precedent: a session written by an older build has
-    // no `pr` key, and must still parse strictly rather than lose its whole origin.
     const origin = ReviewOrigin.parse({
       repo: { path: "/repos/app", name: "app" },
       base: "main",

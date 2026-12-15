@@ -45,11 +45,6 @@ describe("parsePatch", () => {
   });
 
   it("keeps binary detection when a stray file break desyncs the parsed file count", () => {
-    // Synthesized: the parser breaks files at every line starting `diff --git`, with or
-    // without the trailing space a real header carries, so the message line below parses as
-    // one more (nameless) file than a `diff --git ` header scan finds. Detection reads each
-    // marker against the header above it *by name*, so a header nobody can read costs its
-    // own file the flag and no one else's — the whole patch used to lose it.
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const strayBreak = ["diff --gitignore rules moved too", "---", MULTI_STATUS_PATCH].join("\n");
     const files = parsePatch(strayBreak, "test");
@@ -59,9 +54,6 @@ describe("parsePatch", () => {
   });
 
   it("flags a renamed binary under the name the parser gives it, quoted path and all", () => {
-    // A quoted path is spelled one way in the `diff --git` header and another on the
-    // `rename to` line the parser prefers, so reading only the header would key the flag
-    // under a name no parsed file answers to.
     const files = parsePatch(QUOTED_BINARY_RENAME_PATCH, "test");
     expect(files.filter((file) => file.isBinary).map((file) => file.path)).toEqual([
       "big-new.bin",
@@ -103,10 +95,6 @@ describe("parsePatch", () => {
   });
 
   it("derives collision-free highlight cache keys from the prefix", () => {
-    // The shared worker pool caches highlights by fileDiff.cacheKey, and Pierre
-    // falls back to the file NAME when the key is absent — two sessions holding
-    // an equally-named file would render each other's cached rows. The keys
-    // must exist and differ whenever the prefix differs.
     const first = parsePatch(MULTI_STATUS_PATCH, "session-a:1");
     const second = parsePatch(MULTI_STATUS_PATCH, "session-b:1");
     for (const [index, file] of first.entries()) {
@@ -131,13 +119,10 @@ describe("filesByAnchorPath", () => {
   it("maps an unrenamed file under its one name only", () => {
     const byPath = filesByAnchorPath(parsePatch(MULTI_STATUS_PATCH, "test"));
     expect(byPath.get("greet.ts")?.path).toBe("greet.ts");
-    expect([...byPath.keys()]).toHaveLength(7); // six files, one of them renamed
+    expect([...byPath.keys()]).toHaveLength(7);
   });
 
   it("gives a contested name to the file that carries it now, not the one that left it", () => {
-    // Synthesized: git pairs a rename by content, so it will not itself emit a diff
-    // where a renamed-away path is also a new file. The lookup still has to answer,
-    // because the name means the *current* file to everyone reading it.
     const collision = [
       "diff --git a/src/shared.txt b/src/moved.txt",
       "similarity index 100%",

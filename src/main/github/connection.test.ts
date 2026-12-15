@@ -3,9 +3,6 @@ import type { ExposingSwitch } from "../../shared/github-posting";
 import { connectionChanged, createGitHubConnection, TELL_COALESCE_MS } from "./connection";
 import type { Gh, GhState } from "./gh/gh";
 
-// Who a call is made as, against a gh whose state the test sets. The spawn path behind `Gh` has
-// its own suite (`gh/gh.test.ts`).
-
 const READY: GhState = {
   kind: "ready",
   login: "octocat",
@@ -23,7 +20,6 @@ function fakeGh(initial: GhState) {
       return () => stale.delete(listener);
     },
   } satisfies Pick<Gh, "state" | "forget" | "onStale">;
-  /** What `gh/transport.ts` does after a 401: the state goes stale, and gh says so. */
   const goStale = (next: GhState): void => {
     current = next;
     for (const listener of stale) {

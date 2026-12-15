@@ -26,34 +26,13 @@ import type { CliError } from "./errors";
 import { git } from "./git";
 import { locatedProblems, type LocatedProblem } from "./located";
 
-// What `rvw` is pointed at, read and told apart. The verbs that read a review (`check`, `emit`,
-// `unpack`, `pack`) all start here, and it is one of two forms:
-//
-//   - a **draft** folder, which `rvw init` writes at `.rvw/review/` in the checkout: refs pinned
-//     to commits, layers that may name whole files, no `reviewedHead`;
-//   - a **sealed** review, a `.reviewer` folder or its `.reviewer.zip`, which `rvw emit` writes.
-//
-// A folder is told a draft or sealed by its `review.json` (`pinned` or not), never by its name: a
-// draft may sit anywhere `--draft` or a path says, and a sealed folder may have lost its suffix
-// on the way. The disk is read by the shared shells (`shared/node/review-store/`), under every
-// cap they hold a review to, and the files by the shared core in strict mode by default, because
-// the reader here is usually the author, who can fix what the format has no place for. The verbs
-// that only read a written review (`cli/review-findings.ts`) ask for `tolerant`, as the app opens.
-
-/** Where `rvw init` writes the draft, under the checkout's toplevel. Excluded from git through
- * `info/exclude` (`cli/draft.ts`), so it never shows as untracked work. */
 export const DRAFT_DIR = join(".rvw", "review");
 
-/** A draft folder, read: its pins and everything the author wrote, with where each field's text
- * starts for the gate's problems. */
 export type DraftFolder = {
   readonly form: "draft";
   readonly root: string;
   readonly reviewJson: DraftReviewJson;
   readonly overview: ReviewOverview | null;
-  /** review.md still holds `rvw init`'s placeholder: no overview written yet, which `check` and
-   * `emit` report as the one problem `noOverview` instead of the schema's error about an empty
-   * title. `overview` is then null. */
   readonly overviewPending: boolean;
   readonly layers: FolderLayer[];
   readonly comments: ReviewComment[];
@@ -61,13 +40,11 @@ export type DraftFolder = {
   readonly files: ReviewFiles;
 };
 
-/** A sealed folder or zip, read into the artifact it spells. */
 export type SealedReview = {
   readonly form: "sealed";
   readonly kind: "folder" | "zip";
   readonly path: string;
   readonly artifact: ReviewArtifact;
-  /** What a tolerant read dropped and named; null when nothing, and always for a strict read. */
   readonly leftOut: ReviewLeftOut | null;
   readonly locations: FileLocations;
   readonly digest: DigestStatus;
@@ -78,22 +55,14 @@ export type CliReview = DraftFolder | SealedReview;
 
 export type CliReviewRead =
   | { readonly kind: "read"; readonly review: CliReview }
-  /** The files are there and the format refuses them: review problems, exit 1. `overviewPending`
-   * as on `DraftFolder`: one more problem, `NO_OVERVIEW_PROBLEM`, for the verb to add.
-   * `overviewProblems` are the gate's rule on review.md's own keys, which a refused read never
-   * hands the gate (`overviewKeyProblems`), for the verbs that gate (`check`, `emit`) to add. */
   | {
       readonly kind: "refused";
       readonly problems: readonly ReviewFileProblem[];
       readonly overviewPending: boolean;
       readonly overviewProblems: readonly LocatedProblem[];
     }
-  /** Nothing to judge: exit 2. */
   | { readonly kind: "cannotRun"; readonly error: CliError };
 
-/** Reads the review at `path`, resolved against `cwd`. A path whose name says no kind is read as
- * a folder when it is one, which is how a draft at `.rvw/review/` is named. `mode` is how a folder's
- * or a zip's files are read. */
 export async function readCliReview(
   cwd: string,
   path: string,
@@ -147,8 +116,6 @@ function fromFiles(
   files: ReviewFiles,
   mode: ReadMode,
 ): CliReviewRead {
-  // A draft is read without `rvw init`'s placeholder review.md, which is "not written yet" rather
-  // than an overview with an empty title; a sealed review is read whole, placeholder or not.
   const pending = existingOverview(files).kind === "placeholder";
   const withoutPlaceholder = new Map([...files].filter(([name]) => !pending || name !== REVIEW_MD));
   const draftRead = readReviewFiles(withoutPlaceholder, mode);
@@ -205,14 +172,6 @@ function fromFiles(
   };
 }
 
-/** Where the review a path-less verb means sits: `cwd` itself when it is a `.reviewer` folder or
- * a draft at `.rvw/review/`, else the draft at `.rvw/review/` in the checkout `repo` (or `cwd`)
- * belongs to. A draft that is not there is `noDraft`, naming where it was looked for and how to
- * make one.
- *
- * Not "any folder holding a `review.json`": that name is common enough that a repository whose
- * root tracks one was read as a review from its root, its work tree walked as review files, and
- * the real draft at `.rvw/review/` ignored. */
 export function defaultReviewPath(
   env: NodeJS.ProcessEnv,
   cwd: string,
@@ -247,8 +206,6 @@ export function defaultReviewPath(
   return { ok: true, path };
 }
 
-/** Why `out` may not be written: it is inside a review folder (`enclosingReview`). Null when it
- * may. One sentence for `emit`, `unpack` and `pack`, which each write a review at an `--out`. */
 export function outInsideReview(out: string): CliError | null {
   const enclosing = enclosingReview(out);
   return enclosing === null
@@ -259,12 +216,6 @@ export function outInsideReview(out: string): CliError | null {
       };
 }
 
-/** The review folder `path` would be written inside — a draft at `.rvw/review/` or a `.reviewer`
- * folder above it — or null. A review folder holds only the names its grammar reads, so a review
- * written into one (`emit --out .rvw/review/x.reviewer`) turns the folder it lands in into one
- * `check` refuses file by file. Judged where the write would land, not where the path's spelling
- * points: a symbolic link on the way (`--out link/x.reviewer`, the link to `.rvw/review`) is
- * resolved first, through the nearest part of the path that exists, since the rest does not yet. */
 function enclosingReview(given: string): string | null {
   const path = landingPath(given);
   for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
@@ -278,9 +229,6 @@ function enclosingReview(given: string): string | null {
   return null;
 }
 
-/** `path` with the longest part of it that exists resolved to its real path, and the rest, which a
- * write would create, appended as spelt. A part that cannot be resolved (no permission) leaves the
- * path as given: the write itself then fails or lands where the spelling says. */
 function landingPath(path: string): string {
   const created: string[] = [];
   let existing = path;
@@ -295,13 +243,10 @@ function landingPath(path: string): string {
   }
 }
 
-/** Whether `dir` is a draft where `rvw init` writes one, which may also be a checkout that is no
- * longer a git repository (a copied tree). */
 function isDraftFolder(dir: string): boolean {
   return dir.endsWith(`${sep}${DRAFT_DIR}`) && existsSync(join(dir, REVIEW_JSON));
 }
 
-/** A shell's refusal as the sentence and code a caller reads. */
 export function sourceError(path: string, failure: ReviewSourceFailure): CliError {
   const unreadable = (detail: string): CliError => ({
     code: "artifactUnreadable",
@@ -341,8 +286,6 @@ export function sourceError(path: string, failure: ReviewSourceFailure): CliErro
     case "badEntryName":
       return unreadable(`the entry ${failure.name} has a name no review holds (${failure.reason})`);
     case "duplicateEntry":
-      // A zip can hold one name twice; a folder's listing cannot, so there it is two spellings
-      // that fold to one name (case, or Unicode form), which a case-insensitive disk would merge.
       return reviewKindOf(path) === "zip"
         ? unreadable(`the entry ${failure.name} is in the zip twice`)
         : unreadable(
@@ -361,12 +304,8 @@ export function sourceError(path: string, failure: ReviewSourceFailure): CliErro
   }
 }
 
-/** What a draft's review.md holds: nothing, `rvw init`'s placeholder, an overview someone wrote, or
- * text that does not read. `add overview` writes over the placeholder freely, and `check` and `emit`
- * read the placeholder as "no overview yet", one problem rather than the schema's length error. */
 export type ExistingOverview =
   | { readonly kind: "none" }
-  /** `rvw init`'s: an empty title and nothing else, there to be written over. */
   | { readonly kind: "placeholder" }
   | {
       readonly kind: "authored";
@@ -376,11 +315,8 @@ export type ExistingOverview =
       readonly about: string | undefined;
       readonly body: string;
     }
-  /** It does not read as front matter at all: `check` says why. */
   | { readonly kind: "unreadable" };
 
-/** review.md's front matter and body, read without the strict read's judgement of either: absent,
- * not front matter at all, or its entries as written. */
 type OverviewText =
   | { readonly kind: "none" }
   | { readonly kind: "unreadable" }
@@ -416,15 +352,11 @@ function overviewText(files: ReviewFiles): OverviewText {
     : { kind: "unreadable" };
 }
 
-/** A front-matter key's value as written, when it is one line of text. */
 function textOf(entries: FrontMatter, key: string): string | undefined {
   const entry = entries.get(key);
   return entry?.value.kind === "text" ? entry.value.value : undefined;
 }
 
-/** review.md as its front matter and body say, read only as far as telling `rvw init`'s placeholder
- * from an overview someone wrote: the strict read refuses the placeholder's empty title, so it
- * cannot be the one asked. */
 export function existingOverview(files: ReviewFiles): ExistingOverview {
   const read = overviewText(files);
   if (read.kind !== "read") {
@@ -447,20 +379,11 @@ export function existingOverview(files: ReviewFiles): ExistingOverview {
     : { kind: "authored", title, verdict, because, about, body };
 }
 
-/** The gate's rule on the overview's own keys (`validateOverview`: a because needs a verdict),
- * judged on review.md's front matter as written and located at the `because` line. The gate judges
- * it on an overview that reads; a review.md the strict read refuses never reaches the gate, and one
- * with no body yet is the common case, written by `add overview --title` before the findings are
- * in. So `add overview` asks this of the text it is about to write, and `check` and `emit` of a
- * folder whose read refused, and the rule is said whether or not the body exists. Empty when
- * review.md is absent or is not front matter: the read's own problem says that. */
 export function overviewKeyProblems(files: ReviewFiles): LocatedProblem[] {
   const read = overviewText(files);
   if (read.kind !== "read") {
     return [];
   }
-  // A key written in any form counts as there: a verdict written as a list is refused by its own
-  // problem, and is no missing verdict.
   const written = (key: string): string | undefined =>
     read.entries.has(key) ? (textOf(read.entries, key) ?? "") : undefined;
   const problems = validateOverview({ verdict: written("verdict"), because: written("because") });
@@ -477,9 +400,6 @@ export function overviewKeyProblems(files: ReviewFiles): LocatedProblem[] {
   });
 }
 
-/** The one problem a draft whose review.md is still `rvw init`'s placeholder has about its overview:
- * the skill writes the overview last, so this is where a draft being written stands, and `check`
- * says it in one line and goes on to report the rest. */
 export const NO_OVERVIEW_PROBLEM = {
   file: REVIEW_MD,
   line: 1,

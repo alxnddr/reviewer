@@ -5,21 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-// Master → distributable icons. `build/icon.svg` is the single source; this renders it through
-// Chromium (pixel-perfect gradients/blur, no fragile SVG delegate) at every size the platforms
-// need, then assembles build/icon.icns (macOS), build/icon.ico (Windows), and build/icon.png
-// (1024, the cross-platform master electron-builder falls back to). Re-run after editing the SVG:
-// `bun run gen:icon`.
-
 const buildDir = join(dirname(fileURLToPath(import.meta.url)), "..", "build");
 const svg = readFileSync(join(buildDir, "icon.svg"), "utf8");
 
-// Superset of every size the three platforms consume: the macOS .iconset pairs, plus the small
-// sizes Windows .ico carries. Rendered once each, reused across outputs.
 const SIZES = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
 
-/** Render the master SVG to an exact size×size transparent PNG. deviceScaleFactor stays 1 and the
- * viewport is the target size, so a pixel is a pixel — each size is a native render, not an upscale. */
 async function renderSizes() {
   const browser = await chromium.launch();
   const pngs = new Map();
@@ -39,7 +29,6 @@ async function renderSizes() {
   return pngs;
 }
 
-/** macOS .icns from the standard iconset name/size pairs, via the system `iconutil`. */
 function buildIcns(pngs, scratch) {
   const iconset = join(scratch, "icon.iconset");
   mkdirSync(iconset);
@@ -61,7 +50,6 @@ function buildIcns(pngs, scratch) {
   execFileSync("iconutil", ["-c", "icns", iconset, "-o", join(buildDir, "icon.icns")]);
 }
 
-/** Windows multi-resolution .ico via ImageMagick (`magick`), from the sizes a taskbar/explorer use. */
 function buildIco(pngs, scratch) {
   const icoSizes = [16, 24, 32, 48, 64, 128, 256];
   const files = icoSizes.map((size) => {

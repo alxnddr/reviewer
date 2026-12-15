@@ -4,33 +4,22 @@ import { describe, expect, it, vi } from "vitest";
 import { IpcChannel } from "../../shared/ipc";
 import type { GitRunner } from "./runner";
 
-// Even if a tampered ref slipped past the store's load-time salvage, the
-// git:diff channel re-parses every request against the shared git.ts schemas
-// before the handler runs, so nothing ref-shaped and hostile can ever reach a
-// spawn.
-
 type IpcHandler = (event: unknown, request: unknown) => Promise<unknown>;
 const handlers = new Map<string, IpcHandler>();
 
 vi.mock("electron", () => ({
-  // The registry reads it to decide whether a dev server's page may invoke.
   app: { isPackaged: false },
   ipcMain: {
     handle: (channel: string, handler: IpcHandler): void => {
       handlers.set(channel, handler);
     },
   },
-  // Present so handlers.ts imports resolve; the repo:open path is never invoked here.
   BrowserWindow: { getFocusedWindow: (): null => null },
   dialog: { showOpenDialog: vi.fn() },
 }));
 
 const { registerGitIpcHandlers } = await import("./handlers");
 
-// The registry checks who is invoking before it parses what they sent, so every call here
-// carries a frame that looks like the page window.ts loads: the top frame of the built
-// bundle. Without it these suites would pass for the wrong reason — a rejected sender is
-// also a rejected promise.
 const SENDER_FRAME = { url: pathToFileURL(join(__dirname, "../../renderer/index.html")).href };
 const trustedEvent = { senderFrame: SENDER_FRAME, sender: { mainFrame: SENDER_FRAME } };
 
@@ -57,8 +46,6 @@ function fileContentsHandler(runner: GitRunner): IpcHandler {
   return handlerFor(runner, IpcChannel.gitFileContents);
 }
 
-// Each is a well-formed IPC envelope whose ref is exactly what a tampered store
-// could carry — a smuggled flag, a bare option, a rev expression, a relative cwd.
 const spawnBait: ReadonlyArray<{ label: string; request: unknown }> = [
   {
     label: "a branch base smuggling an upload-pack flag",
@@ -106,9 +93,6 @@ describe("git:diff IPC boundary", () => {
   });
 });
 
-// The full-file read shares the git:diff posture: the same validated boundary
-// before the spawn, and the same result envelope on the way back — plus a path
-// that must be a real repo-relative string, and an absence that stays typed.
 const fileContentsBait: ReadonlyArray<{ label: string; request: unknown }> = [
   {
     label: "a ref that is a rev expression",
@@ -181,8 +165,6 @@ describe("git:file-contents IPC boundary", () => {
     });
   });
 
-  // Both phrasings git uses for "no blob here" must reach the renderer as the typed
-  // absent variant — never a thrown error, never empty content masquerading as a file.
   const absentStderr: ReadonlyArray<string> = [
     "fatal: path 'src/a.ts' does not exist in 'main'",
     "fatal: path 'src/a.ts' exists on disk, but not in 'main'",

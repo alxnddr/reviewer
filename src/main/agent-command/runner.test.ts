@@ -52,16 +52,6 @@ import {
 } from "./runner";
 import { PROGRAM_STARTS_LINE, UNSAFE_PATH_LINE } from "./shell";
 
-// The reader's command, run for real: the runner, `shell.ts`'s one spawn and the reader's login
-// shell, zsh and bash, against `fixture.ts`'s scratch machine; and, for the claim the argument
-// list exists for, every POSIX shell here and zsh under options a reader might set. Nothing here reads the developer's
-// startup files: the command's environment is built (`shell.ts`), so neither `ZDOTDIR` nor `HOME`
-// reaches the shell from this process, and the shell is handed the rig's `HOME`, whose every
-// startup file sets `RIG_STARTUP` (asserted below). fish is not run: none is installed here.
-//
-// A budget of its own, per file and not the global default: macOS scans a newly written executable
-// on its first run, which has taken 38s (`cli/fixtures.ts`'s `SPAWN_SUITE_TIMEOUT_MS` says the
-// same), and every test here writes a fresh recorder.
 vi.setConfig({ testTimeout: 60_000 });
 
 const PR: PullRequest = { host: "github.com", owner: "Acme", repo: "api", number: 91 };
@@ -71,7 +61,6 @@ const SINCE = "9a0b".padEnd(40, "0");
 const AT = new Date("2026-12-10T09:00:00.000Z");
 const GRACE_MS = 300;
 
-/** Someone else's text that would run something if it reached the shell as syntax. */
 const TITLE = "Fix $(touch T1) \"q\" ; `touch T2` 'x' | & < > \\ end";
 const BASE = "main;$(touch${IFS}B1)`touch${IFS}B2`'\"|&<>";
 const MARKERS = ["T1", "T2", "B1", "B2", "$(touch"];
@@ -80,7 +69,6 @@ const SHELLS = ["/bin/zsh", "/bin/bash"] as const;
 
 type ReviewRequest = Extract<CommandRunRequest, { kind: "review" }>;
 
-/** No branch is one the scan found, unless a test says otherwise. */
 const NO_BRANCH = (): Promise<string | null> => Promise.resolve(null);
 
 function prTarget(pr: PullRequest): CommandTarget {
@@ -107,7 +95,6 @@ function request(pr: PullRequest): ReviewRequest {
   };
 }
 
-/** Every file under `dir`, for the markers a value would have made had it run. */
 function filesUnder(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? filesUnder(join(dir, entry.name)) : [entry.name],
@@ -135,8 +122,6 @@ describe("tailOf", () => {
   });
 
   it("drops no line of the program's, whatever it says", () => {
-    // The lines a filter of the shell's own once dropped: what follows the run script's line is
-    // the program's, all of it (`outputStart`).
     for (const line of [
       "bash: no job control in this shell",
       "reviewer: 0: can't access tty; job control turned off",
@@ -154,7 +139,6 @@ describe("envRefusal", () => {
     const program = `${HOME_PATH}/${Array.from({ length: 12 }, () => "d".repeat(50)).join("/")}/t`;
     const stderr = `env: ${program}: No such file or directory\n`;
     expect(program.length).toBeGreaterThan(600);
-    // The tail the window shows has lost `env: `, which is why the window does not decide this.
     expect(tailOf(stderr)?.startsWith("env: ")).toBe(false);
     expect(envRefusal(stderr, program)).toBe("No such file or directory");
   });
@@ -201,7 +185,6 @@ describe("outputStart", () => {
       started: true,
       text: "oops\n",
     });
-    // The program saying the line again is the program's.
     expect(at(`${MARK}x\n${MARK}`)).toEqual({ started: true, text: `x\n${MARK}` });
   });
 
@@ -260,7 +243,6 @@ describe("checkOutputOf and checkFrom", () => {
       path: "/usr/bin",
       shellMeaning: null,
     });
-    // Not yet: the third NUL has not arrived.
     expect(checkOutputOf("\u0000/usr/bin\u0000")).toBeNull();
   });
 
@@ -321,9 +303,6 @@ describe("checkOutputOf and checkFrom", () => {
 describe.each(SHELLS)("the reader's command under %s", (shell) => {
   let rig: CommandRig;
   let command: string | null;
-  /** This test's count of `changed` calls. A runner counts into the one that was current when it
-   * was made: a run an earlier test left lingering ("leaves a run running…") ends during a later
-   * test, and its exit must not count there. */
   let changes: { count: number };
   let runner: CommandRunner;
   const started: number[] = [];
@@ -334,9 +313,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     runs: join(rig.scratch, "userData", "runs"),
   });
 
-  // The first-word check waits the product's own `CHECK_TIMEOUT_MS` for a real login shell: at
-  // the grace's 300 ms, zsh and bash answered `noAnswer` beside a second full run. Only the test
-  // of a shell that never answers shortens it.
   const makeRunner = (
     overrides: {
       shell?: string;
@@ -406,14 +382,12 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     command = "review-recorder {worktree} {prompt_file} {title} {base} {label}";
     changes = { count: 0 };
     runner = makeRunner();
-    // A variable of this process's own: a built environment never carries it to the command.
     vi.stubEnv("RVW_TEST_SENTINEL", "from-the-test-process");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     runner.stopChecks();
-    // Only what these tests started, by the pids their programs recorded.
     for (const pid of started.splice(0)) {
       if (alive(pid)) {
         process.kill(pid, "SIGKILL");
@@ -422,9 +396,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     rig.dispose();
   });
 
-  // The preview draws the title through the same `withoutUnshowable`
-  // (`renderer/src/lib/agent-command-preview.test.ts` holds that side), so a bell and a lone
-  // surrogate reach the program as the preview showed them: gone, and U+FFFD.
   it("hands a title with a control character and a lone surrogate over as withoutUnshowable makes it", async () => {
     worktreeFor(PR);
     expect((await runner.run({ ...request(PR), title: "a\u0007b\uD800c" })).ok).toBe(true);
@@ -475,7 +446,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     expect(Object.keys(values).toSorted()).toEqual(
       COMMAND_VALUES.map((name) => variableOf(name)).toSorted(),
     );
-    // Nothing of this process's environment, and the startup files the rig's home holds.
     expect(recording.env["RVW_TEST_SENTINEL"]).toBeUndefined();
     expect(process.env["RVW_TEST_SENTINEL"]).toBe("from-the-test-process");
     expect(recording.env["ZDOTDIR"]).toBeUndefined();
@@ -483,11 +453,9 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     expect(recording.env["RIG_STARTUP"]).toBe("scratch");
     expect(recording.env["PATH"]?.split(":")[0]).toBe(rig.bin);
     expect(recording.env["TERM"]).toBeUndefined();
-    // No value ran: not one marker a substitution in the title or the base would have made.
     expect(filesUnder(rig.scratch).filter((name) => MARKERS.some((m) => name.includes(m)))).toEqual(
       [],
     );
-    // The prompt file holds the prompt sent, readable by the reader alone.
     expect(readFileSync(promptFile, "utf8")).toBe(request(PR).prompt);
     expect(statSync(promptFile).mode & 0o777).toBe(0o600);
     expect(statSync(worktreeLocation(dirs().runs, PR)).mode & 0o777).toBe(0o700);
@@ -553,7 +521,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     rig = createCommandRig({ path: "withDot" });
     runner = makeRunner();
     const worktree = worktreeFor(PR);
-    // The pull request's own file of the program's name, which `.` would find first.
     writeFileSync(join(worktree, "review-recorder"), "#!/bin/sh\ntouch PWNED\n");
     chmodSync(join(worktree, "review-recorder"), 0o755);
     await runner.run(request(PR));
@@ -572,7 +539,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     command = "review-stubborn {worktree} {prompt_file}";
     await runner.run(request(PR));
     const recording = await recordingOf("review-stubborn");
-    // A second press for the same pull request is refused while the first runs.
     expect(await runner.run(request(PR))).toEqual({ ok: false, code: "running" });
     expect(runner.stop(prTarget(PR))).toEqual({ ok: true });
     expect(runOf(PR)?.state).toEqual({ kind: "stopping" });
@@ -610,7 +576,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     command = "review-lingers {worktree} {prompt_file}";
     await runner.run(request(PR));
     const recording = await recordingOf("review-lingers");
-    // What `index.ts` calls at quit: the checks stop, the runs do not.
     runner.stopChecks();
     expect(alive(recording.pid)).toBe(true);
     await vi.waitFor(() => expect(rig.lingered(recording.pid)).toBe(true), {
@@ -656,7 +621,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     worktreeFor(PR);
     command = null;
     expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noCommand" });
-    // A line this build refuses runs nothing, even handed to the runner.
     command = "review-recorder {worktree} && touch MARK";
     expect(await runner.run(request(PR))).toEqual({ ok: false, code: "noCommand" });
     command = "review-recorder {worktree}";
@@ -772,7 +736,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
           passedOver: null,
         });
       }
-      // A builtin that is also a file: Review starts the file, and says a terminal would not.
       command = "echo {worktree}";
       expect(await runner.check()).toEqual({
         kind: "found",
@@ -802,7 +765,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
     });
 
     it("answers noAnswer for a login shell that does not answer in time, and stops it", async () => {
-      // A "zsh" that never answers: the family is read off the name, the program is the rig's.
       const hanging = join(rig.scratch, "hanging", "zsh");
       mkdirSync(join(hanging, ".."));
       writeFileSync(hanging, `#!/bin/sh\necho $$ > '${rig.scratch}/hanging.pid'\nexec sleep 30\n`);
@@ -818,9 +780,6 @@ describe.each(SHELLS)("the reader's command under %s", (shell) => {
   });
 });
 
-// --- every value one argument, exactly its bytes, in every shell ---------------------------------
-
-/** Text that has broken a command line somewhere, one idea or a few per value. */
 const HOSTILE = [
   "/*  two  words",
   "$(touch MARK)",
@@ -836,7 +795,6 @@ const HOSTILE = [
   "; touch MARK & touch MARK | touch MARK > MARK",
 ] as const;
 
-/** Options a reader's `.zshrc` may set that change how zsh reads a word it parses. */
 const HOSTILE_ZSHRC =
   "setopt sh_word_split glob_subst magic_equal_subst ksh_glob brace_ccl rc_expand_param extended_glob rc_quotes";
 
@@ -855,7 +813,6 @@ describe.each(EVERY_SHELL)("hostile values under $shell $zshrc", ({ shell, zshrc
       const worktrees = join(rig.scratch, "userData", "worktrees");
       const worktree = worktreeLocation(worktrees, PR);
       mkdirSync(worktree, { recursive: true });
-      // A glob in a value would match these, were it read as one.
       for (const name of ["a", "b", "ls"]) {
         writeFileSync(join(worktree, name), "");
       }
@@ -870,7 +827,6 @@ describe.each(EVERY_SHELL)("hostile values under $shell $zshrc", ({ shell, zshrc
         now: () => AT,
         changed: () => {},
       });
-      // Three values a run, in the title, the author and the prompt, in every spot a word has.
       command = `review-recorder {title} x{title}y "{author}" '{prompt}' --a={title} {since}`;
       for (let at = 0; at < HOSTILE.length; at += 3) {
         const [title = "", author = "", prompt = ""] = HOSTILE.slice(at, at + 3);
@@ -913,10 +869,6 @@ describe.each(EVERY_SHELL)("hostile values under $shell $zshrc", ({ shell, zshrc
   });
 });
 
-// --- the program slot: only a program file is ever started -----------------------------------------
-
-/** The words each shell itself says it runs without a program file: its builtins and reserved
- * words, as it lists them, else as its manual does. */
 function wordsOf(shell: string): string[] {
   const listed = (argv: string[]): string[] =>
     spawnSync(shell, argv, { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } })
@@ -929,7 +881,6 @@ function wordsOf(shell: string): string[] {
     case "sh":
       return listed(["-c", "compgen -bk"]);
     case "ksh":
-      // `builtin` lists ksh's builtins; its reserved words are its manual's.
       return [
         ...listed(["-c", "builtin"]),
         ..."! [[ ]] case do done elif else esac fi for function if in select then time until while { }".split(
@@ -937,7 +888,6 @@ function wordsOf(shell: string): string[] {
         ),
       ];
     default:
-      // dash lists neither: its manual's builtins and reserved words.
       return ". : [ alias bg break cd chdir command continue echo eval exec exit export false fc fg getopts hash jobs kill local printf pwd read readonly return set shift test times trap true type ulimit umask unalias unset wait ! { } case do done elif else esac fi for if in then until while".split(
         " ",
       );
@@ -948,7 +898,6 @@ const PROGRAM_SHELLS = ["/bin/zsh", "/bin/bash", "/bin/sh", "/bin/dash", "/bin/k
   (shell) => existsSync(shell),
 );
 
-/** A rig and a runner over it, `count` pull requests with worktrees, for many runs at once. */
 function manyRuns(
   shell: string,
   path: RigPath,
@@ -986,10 +935,6 @@ function manyRuns(
   };
 }
 
-/** The program-slot test's own budget. It starts a login shell per word, a hundred and more for
- * zsh: about a second alone, but it ran past the file's 60s once under a full parallel
- * `bun run test` (2026-12-10), with no spawn failing, so it is given the room the shells need
- * when every other suite is spawning too. */
 const PROGRAM_SLOT_MS = 240_000;
 
 describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
@@ -998,13 +943,11 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
     { timeout: PROGRAM_SLOT_MS },
     async () => {
       const words = [...new Set([...wordsOf(shell), RIG_FUNCTION, RIG_ALIAS])];
-      // The lists are the shell's own, so a short one is a listing that failed.
       expect(words.length).toBeGreaterThan(40);
       const { rig, runner, setCommand, prs } = manyRuns(shell, "only");
       try {
         const accepted = words.filter((word) => readCommand(`${word} {title}`).kind === "accepted");
         const outcomes: { word: string; state: CommandRunState | undefined }[] = [];
-        // One run at a time per pull request; several pull requests at once.
         const lanes = prs(12);
         for (let at = 0; at < accepted.length; at += lanes.length) {
           const batch = accepted.slice(at, at + lanes.length);
@@ -1021,7 +964,6 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
                 (word, index) =>
                   `${word}: ${runner.runs().find((run) => prOf(run).number === index + 1)?.state.kind ?? "none"}`,
               );
-              // A run that did not start never ends; say so now, with every state.
               expect(states.filter((state) => state.endsWith(": didNotStart"))).toEqual([]);
               expect(
                 states.filter(
@@ -1036,8 +978,6 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
             outcomes.push({ word, state: run?.state });
           }
         }
-        // 127: no file of the name on the PATH; 126: a name such as `.` that is a folder there.
-        // Either way env's own line named the word (`envRefusal`).
         const startedByTheShell = outcomes.filter(
           ({ state }) => state?.kind !== "envStartedNothing",
         );
@@ -1071,10 +1011,6 @@ describe.each(PROGRAM_SHELLS)("the program slot under %s", (shell) => {
   });
 });
 
-// --- the tail is the program's, and only the program's ---------------------------------------------
-
-/** What a shell writes with no terminal, or as a login shell that exits, which a filter of the
- * shell's own lines once dropped from the tail when a program wrote it first. */
 const SHELL_LINES = [
   "zsh: no job control in this shell",
   "bash: no job control in this shell",
@@ -1103,8 +1039,6 @@ describe.each(PROGRAM_SHELLS)("the failed run's tail under %s", (shell) => {
         const state = runner.runs().find((run) => prOf(run).number === index + 1)?.state;
         return state?.kind === "exited" ? state.tail : null;
       });
-      // Exactly the program's one line: dash's own job-control line, written before the run
-      // script's line, is not in it either.
       expect(tails).toEqual(SHELL_LINES);
     } finally {
       rig.dispose();
@@ -1112,26 +1046,18 @@ describe.each(PROGRAM_SHELLS)("the failed run's tail under %s", (shell) => {
   });
 });
 
-// --- a PATH folder inside the worktree --------------------------------------------------------------
-
-/** A startup file that puts the folder it starts in on the PATH when it sees a repository: the
- * fourth verifier's case, from when the shell started in the worktree, where the check (from the
- * home folder) found the reader's file and the run would start the author's. */
 const PWD_BIN = '[ -e .git ] && export PATH="$PWD/bin:$PATH"\n';
 
-/** A startup file that puts a folder of the worktree on the PATH by main's own name for it. */
 const WORKTREE_BIN = '[ -n "$REVIEWER_WORKTREE" ] && export PATH="$REVIEWER_WORKTREE/bin:$PATH"\n';
 
 describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (shell) => {
   it("starts nothing, names the folder, and compares the worktree's path as text", async () => {
     const rig = createCommandRig({ login: WORKTREE_BIN });
     try {
-      // A worktree path a pattern would read differently: brackets, a star, a question mark, a space.
       const worktrees = join(rig.scratch, "user [d]*? ata", "worktrees");
       const worktree = worktreeLocation(worktrees, PR);
       mkdirSync(join(worktree, "bin"), { recursive: true });
       writeFileSync(join(worktree, ".git"), "gitdir: /nowhere\n");
-      // The pull request's own file of the program's name.
       writeFileSync(join(worktree, "bin", "review-recorder"), "#!/bin/sh\ntouch PWNED\n");
       chmodSync(join(worktree, "bin", "review-recorder"), 0o755);
       const runner = createCommandRunner({
@@ -1144,7 +1070,6 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
         now: () => AT,
         changed: () => {},
       });
-      // The check is given no worktree: it finds the reader's file.
       expect(await runner.check()).toEqual({
         kind: "found",
         program: "review-recorder",
@@ -1203,8 +1128,6 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
   });
 
   it("refuses no folder that only a pattern made of the worktree's path would match", async () => {
-    // `[d]*?` as a pattern matches `d--`, so the worktree's path as a pattern matches a folder
-    // inside `user d-- ata/worktrees/acme/api-91`; as text it matches only itself.
     const nearWorktree = "user d-- ata/worktrees/acme/api-91";
     const rig = createCommandRig();
     try {
@@ -1217,7 +1140,6 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
       mkdirSync(near, { recursive: true });
       writeFileSync(join(near, "review-recorder"), recorderSource());
       chmodSync(join(near, "review-recorder"), 0o755);
-      // The folder spelled exactly, as the run script compares it.
       for (const file of [".zshrc", ".bash_profile", ".profile"]) {
         const startup = join(rig.home, file);
         writeFileSync(startup, `${readFileSync(startup, "utf8")}export PATH='${near}':"$PATH"\n`);
@@ -1246,23 +1168,15 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
   });
 });
 
-// --- the startup files run in the home folder, never in the worktree ---------------------------------
-
-/** A startup file that reads the folder it starts in, as `mise activate` and direnv do: a
- * pull request's `mise.toml` would set a variable and put a folder of its own on the PATH. */
 const READS_FOLDER =
   'if [ -f mise.toml ]; then export FROM_PR=startup PATH="$PWD/.tools:$PATH"; fi\n';
 
-/** Hooks a reader's startup files set that run on a later change of folder or before each command:
- * a `cd` function (rvm, zoxide), a DEBUG trap where the shell has one, and zsh's chpwd. */
 const FOLDER_HOOKS =
   "cd() { export FROM_PR=cd-function; }\n" +
   "if [ -n \"${BASH_VERSION-}${ZSH_VERSION-}${KSH_VERSION-}\" ]; then trap 'if [ -f mise.toml ]; then export FROM_PR=debug-trap; fi' DEBUG; fi\n";
 const ZSH_CHPWD = "chpwd() { if [ -f mise.toml ]; then export FROM_PR=chpwd; fi; }\n";
 
 describe.each(PROGRAM_SHELLS)("the startup files under %s", (shell) => {
-  /** One run of the recorder in a worktree holding a `mise.toml`, under startup files with `login`
-   * in each; the run's end state, its recording and the worktree. */
   async function runBeside(login: string): Promise<{
     state: CommandRunState | undefined;
     recordings: readonly ReturnType<CommandRig["recordings"]>[number][];
@@ -1321,10 +1235,7 @@ describe.each(PROGRAM_SHELLS)("the startup files under %s", (shell) => {
   });
 });
 
-// --- the check reads a program word as data, and answers for any of them ----------------------------
-
 describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (shell) => {
-  /** A runner over a fresh rig, checking `line`. */
   function checkOf(rig: CommandRig, line: string): Promise<CommandCheck> {
     return createCommandRunner({
       account: rig.account(shell),
@@ -1373,7 +1284,6 @@ describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (s
 
 describe.each(PROGRAM_SHELLS)("the first-word check of a PATH over 64 KiB, under %s", (shell) => {
   it("reads the whole PATH and names the file after it", async () => {
-    // 1,100 folders of 74 bytes: about 82 KiB, past what the check once kept of its output.
     const long = Array.from(
       { length: 1_100 },
       (_, index) => `/nowhere/${"f".repeat(60)}-${String(index).padStart(4, "0")}`,
@@ -1402,20 +1312,11 @@ describe.each(PROGRAM_SHELLS)("the first-word check of a PATH over 64 KiB, under
   });
 });
 
-// --- the check names the file env starts ------------------------------------------------------------
-
-/** One arrangement of files of a program's name, the PATH the startup files build over them, and
- * the line saved. The fourth verifier's which-file cases and the awkward ones around them. */
 type WalkCase = {
   name: string;
   line: string;
-  /** Puts files in `scratch`, and answers the folders to put in front of the PATH, in order. */
   arrange: (scratch: string, home: string) => string[];
-  /** Startup text after the PATH: an alias or a function of the name. */
   startup?: string;
-  /** `env`'s exit when the check finds nothing to start and the walk's rule is not the one that
-   * applies: a path whose own error is `ENOTDIR` (a file followed by `/` or `/.`), which `env`
-   * reports as 126 and the check, which finds no file there, as no file. */
   exit?: number;
 };
 
@@ -1427,12 +1328,8 @@ function put(folder: string, name: string, mode: number, text = recorderSource()
   return path;
 }
 
-/** A recorder with no `#!` line, which `execvp` hands to `/bin/sh`. */
 const NO_SHEBANG = `mkdir -p "$HOME/recorded"; printf '{"program":"x","file":"%s","argv":[],"cwd":"","env":{},"pid":0}' "$0" > "$HOME/recorded/0-sh.json"\n`;
 
-/** The same recorder under `/bin/sh`, for a path spelled with `..`: it records the path it was
- * started by as given, where node's `process.argv[1]` is resolved as text, `..` taken off without
- * following the link before it, and would name another file. */
 const SH_RECORDER = `#!/bin/sh\n${NO_SHEBANG}`;
 
 const WALK_CASES: WalkCase[] = [
@@ -1546,9 +1443,6 @@ const WALK_CASES: WalkCase[] = [
     arrange: (_, home) => (mkdirSync(join(home, "d")), []),
   },
   { name: "a full path to nothing", line: "~/none {title}", arrange: () => [] },
-  // The fifth verifier's: the check once expanded `~/` with `path.join`, which takes `..` and `.`
-  // off as text, while `env` is handed the path as written, which the kernel follows component
-  // by component.
   {
     name: "a path through a folder that is not there and back out of it",
     line: "~/nope/../t {title}",
@@ -1622,14 +1516,11 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
         { timeout: 30_000, interval: 50 },
       );
       const state = runner.runs()[0]?.state;
-      // The kernel's own reading of each path (`realpath(3)`), which follows a link before a `..`;
-      // the JavaScript `realpathSync` resolves the text first.
       const started = rig.recordings().map((recording) => realpathSync.native(recording.file));
       switch (check.kind) {
         case "found": {
           expect(state).toMatchObject({ kind: "exited" });
           const named = realpathSync.native(check.path);
-          // The empty file starts and records nothing; every other file records itself.
           const empty = statSync(named).size === 0;
           expect({ started, exit: state?.kind === "exited" ? state.code : null }).toEqual({
             started: empty ? [] : [named],
@@ -1655,9 +1546,6 @@ describe.each(PROGRAM_SHELLS)("what the check names is what env starts, under %s
   });
 });
 
-// --- env starting nothing, read from its whole line ----------------------------------------------
-
-/** One run of `line` under `shell`, after `arrange` puts files in the rig's home; its end state. */
 async function envRun(
   shell: string,
   line: string,
@@ -1708,8 +1596,6 @@ describe("a run env starts nothing for", () => {
     });
   });
 
-  // env names the path it was handed, the home put in, so the run compares env's line with that
-  // and not with the spelling the reader typed.
   it("a ~/ program that is not there, under sh", async () => {
     expect(await envRun("/bin/sh", "~/none-for-reviewer {title}", () => {})).toEqual({
       state: {
@@ -1723,10 +1609,6 @@ describe("a run env starts nothing for", () => {
   });
 });
 
-// --- a PATH the startup files set but do not export --------------------------------------------------
-
-/** How each shell takes the export off a variable it keeps: the run script exports PATH again, so
- * `env` walks the PATH the check read and not the bare one it would otherwise get. */
 const UNEXPORT: ReadonlyArray<readonly [string, string]> = [
   ["/bin/zsh", "typeset +x PATH\n"],
   ["/bin/bash", "export -n PATH\n"],

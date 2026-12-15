@@ -44,8 +44,6 @@ describe("reviewOpenFailureMessage", () => {
       code: "invalidContent",
       reason: 'comments[0].side — Invalid option: expected one of "deletions"|"additions"',
     });
-    // A file that will not open is a file the reader can go and fix, which is only true if
-    // the banner says which part of it is wrong.
     expect(message).toContain("not a valid review");
     expect(message).toContain("comments[0].side");
   });
@@ -55,8 +53,6 @@ describe("reviewOpenFailureMessage", () => {
       code: "repoUnavailable",
       reason: { code: "notARepo", path: "/Users/victim/.ssh" },
     });
-    // The reader needs to see both that the *repository* is the problem and which
-    // one — the banner is the only place the artifact's claim becomes visible.
     expect(message).toContain("repository could not be opened");
     expect(message).toContain("/Users/victim/.ssh");
   });

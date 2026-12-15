@@ -92,7 +92,6 @@ describe("brushReducer", () => {
   });
 
   it("hands back the same range when the action moved nothing", () => {
-    // Identity, not just equality: every caller checks "did the brush move?" by reference.
     const range: BrushRange = { anchor: 2, focus: 0 };
     expect(brushReducer(range, { type: "step", direction: -1, extend: true }, 4)).toBe(range);
     expect(brushReducer(range, { type: "extend", index: 0 }, 4)).toBe(range);
@@ -137,8 +136,6 @@ describe("brushContains", () => {
   });
 });
 
-// Exhaustive over the DiffSelection union: every kind is producible by a brush
-// (branches comes from the picker, asserted for the record).
 describe("selectionFromBrush", () => {
   it("maps a single commit to a first == last range", () => {
     expect(selectionFromBrush(CLEAN_LOG, { anchor: 1, focus: 1 })).toEqual({
@@ -173,8 +170,6 @@ describe("selectionFromBrush", () => {
   });
 });
 
-// The restore direction: a persisted SHA-anchored selection must find its rows in
-// a fresh log or degrade to null — never a wrong-range brush.
 describe("brushFromSelection", () => {
   it("re-locates a commit span and round-trips through selectionFromBrush", () => {
     const selection: CommitSelection = { kind: "commitRange", first: sha("c"), last: sha("a") };
@@ -260,7 +255,6 @@ describe("commitSelectionLabel", () => {
   it("falls back to shas only when the log cannot place the selection", () => {
     const missing: CommitSelection = { kind: "commitRange", first: sha("f"), last: sha("f") };
     expect(commitSelectionLabel(CLEAN_LOG, missing)).toBe(`Commit ${sha("f").slice(0, 7)}`);
-    // A log that hasn't loaded is the same situation: nothing to look a subject up in.
     expect(
       commitSelectionLabel(null, { kind: "commitRange", first: sha("a"), last: sha("c") }),
     ).toBe(`Commits ${sha("a").slice(0, 7)} → ${sha("c").slice(0, 7)}`);

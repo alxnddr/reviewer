@@ -7,22 +7,8 @@ import { documentTags, parseDocument, rawTagOf } from "../src/shared/document";
 import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/read";
 import { commandsIn, REPO_ROOT, runCli } from "./fixtures";
 
-// The agent-facing skill (`skills/present-review/SKILL.md`) held to what it names. It is prose an
-// agent follows literally and nobody proofreads, so a flag renamed in the CLI (the word-text
-// option shipped as `--lines` after a draft called it `--text`) or a tag attribute the catalog
-// refuses would reach the agent as an instruction that fails at run time — exactly the kind of
-// drift the source can be asserted against. What is checked is what the skill *spells*: every
-// `rvw <verb>` is a routed verb (two words for a nested one, `rvw add finding`), every `--flag` on such a command is one that verb's help lists,
-// every other `--flag` is listed by some verb's help, every `<Tag` names a catalog tag, every whole
-// tag written in a code span reads clean through the catalog (`readTag`) but for where it stands,
-// which a span alone cannot say, and every front-matter `key: value` in a code span is one the
-// folder reader takes. Whether the sentences around them are true stays prose.
-//
-// The test also holds that the skill names every verb of the folder loop.
-
 const SKILL = readFileSync(join(REPO_ROOT, "skills", "present-review", "SKILL.md"), "utf8");
 
-/** Each verb's `--help`, once per suite. A two-word verb (`add finding`) is asked as two words. */
 const helps = new Map<string, Promise<string>>();
 function helpOf(verb: string): Promise<string> {
   let help = helps.get(verb);
@@ -38,7 +24,6 @@ function helpOf(verb: string): Promise<string> {
 
 const COMMANDS = commandsIn(SKILL);
 
-/** The verbs of the loop the skill teaches, in order: start, read, write, gate, publish, address. */
 const LOOP_VERBS = [
   "init",
   "diff",
@@ -54,9 +39,6 @@ const LOOP_VERBS = [
   "carry",
 ];
 
-/** The flags that make the loop short, each with the verb that must be shown taking it: a whole
- * finding in one call, editing by id, the remainder as a layer, the rows around one place. A skill
- * that stopped showing one would send the agent back to one text per call. */
 const LOOP_FLAGS: readonly (readonly [string, string])[] = [
   ["add finding", "--evidence"],
   ["add finding", "--postable"],
@@ -66,13 +48,10 @@ const LOOP_FLAGS: readonly (readonly [string, string])[] = [
   ["diff", "--at"],
 ];
 
-/** Every front-matter key the folder reader takes, in any file, with the schema of its value. */
 const FRONT_MATTER_FIELDS = new Map<string, ZodType>(
   [OverviewKeys, LayerKeys, FindingKeys].flatMap((keys) => Object.entries(keys.shape)),
 );
 
-/** Every code span that is one front-matter line, a key and its value: `skim: true`. (A bare
- * `key:` is too like a line prefix the CLI prints, `warning:`, to be read as one.) */
 const KEY_SPANS = [...SKILL.matchAll(/`([a-z]+): ([^`]+)`/gu)].map((match) => ({
   key: match[1] ?? "",
   value: match[2] ?? "",
@@ -81,7 +60,6 @@ const KEY_SPANS = [...SKILL.matchAll(/`([a-z]+): ([^`]+)`/gu)].map((match) => ({
 const flagsIn = (text: string): string[] =>
   [...text.matchAll(/(?<![\w-])--[a-z][a-z-]*/gu)].map((match) => match[0]);
 
-/** Every code span that is one whole tag — self-closing, or opened and closed with `…` between. */
 const WHOLE_TAGS = [...SKILL.matchAll(/`(<([A-Z][A-Za-z]*)\b[^`]*?(?:\/>|<\/\2>))`/gu)].map(
   (match) => match[1] ?? "",
 );

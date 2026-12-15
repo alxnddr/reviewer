@@ -3,9 +3,6 @@ import { githubPullRequestOf } from "../../../shared/pull-request";
 import { pullRequestInfo } from "../stores/__fixtures__/github";
 import { identityFacts } from "./pull-request-facts";
 
-// The identity block's states: the artifact alone until GitHub answers, GitHub's facts once it
-// does, who could not see a private pull request when it does not, and a quiet hint otherwise.
-
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const NOBODY = { kind: "nobody" } as const;
 

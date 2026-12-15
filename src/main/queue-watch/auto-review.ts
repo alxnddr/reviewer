@@ -35,37 +35,19 @@ import type { AutoReviewSettings } from "../../shared/settings";
 import type { Teller } from "./tell";
 import type { WatchDeps } from "./watch";
 
-// Review automatically, carried out: after each successful check (`watch.ts`'s `consider`), the
-// decision is `shared/auto-review.ts`'s, and a start is exactly a Review press made by main: find
-// the checkout, fetch into the pull request's worktree (the same queued prepare the window's press
-// takes), write the history, build the prompt from the reader's template, and run the line the
-// reader confirmed through the command handlers' own `run`, which refuses an exposed run and an
-// unsafe PATH as it does for a press. Main, not the window, because no window need be open.
-// Electron-free, every effect handed in, so `auto-review.test.ts` runs it under plain node.
-//
-// The record (the day's count, the last start, the last skip) is main's key, read and written
-// around each decision, so a relaunch keeps the count. A failed start is the last skip and is not
-// counted. No timer of its own: it acts only when a check has an answer.
-
-/** What came of one start. */
 export type AutoPressOutcome =
   | { kind: "started"; head: CommitSha }
   | { kind: "failed"; skip: AutoReviewSkip }
-  /** The reader turned it off, narrowed it, changed the line, or started a run of this pull
-   * request while the start was being prepared: nothing ran, and nothing is counted. */
   | { kind: "withdrawn" };
 
 export type AutoPressDeps = {
   locate: (pr: PullRequest) => Promise<PullRequestLocateResponse>;
   prepare: (request: PullRequestPrepareRequest) => Promise<PullRequestPrepareResponse>;
   history: (pr: PullRequest) => Promise<PullRequestHistoryResponse>;
-  /** The reader's prompt template for a pull request. */
   template: () => string;
-  /** The command handlers' `run`. */
   run: (request: CommandRunRequest) => Promise<CommandRunResponse>;
 };
 
-/** One Review press, made by main for `candidate`. */
 export async function pressAutomatically(
   deps: AutoPressDeps,
   candidate: AutoReviewCandidate,
@@ -128,17 +110,13 @@ export async function pressAutomatically(
 
 export type AutoReviewDeps = {
   settings: () => AutoReviewSettings;
-  /** Whether a start may run now: a command saved that this run of the app runs. */
   ready: () => boolean;
-  /** What the reader confirmed in main's dialog (`consent.ts`), and the line main would run. */
   consent: () => AutoReviewConsent | null;
   line: () => string | null;
   record: { read: () => AutoReviewRecord; write: (record: AutoReviewRecord) => void };
-  /** The latest run of the reader's command for each target this launch. */
   runs: () => readonly CommandRun[];
   press: (candidate: AutoReviewCandidate, stillWanted: () => boolean) => Promise<AutoPressOutcome>;
   teller: Pick<Teller, "started">;
-  /** Tells the window the status changed (`queue-watch:changed`). */
   changed: () => void;
   now: () => Date;
 };
@@ -148,7 +126,6 @@ export type AutoReviewer = {
   status: () => AutoReviewStatus;
 };
 
-/** The latest run of `pr`, as the one-at-a-time rule reads one. */
 function runOf(runs: readonly CommandRun[], pr: PullRequest): AutoRun | null {
   const key = pullRequestKey(pr);
   const run = runs.find(
@@ -178,8 +155,6 @@ function runFailed(state: CommandRun["state"]): boolean {
 export function createAutoReviewer(deps: AutoReviewDeps): AutoReviewer {
   let starting = false;
 
-  // Asked again between the decision and the run, because locating, fetching and the history
-  // take seconds in which the reader may say no, or press Review on this pull request themselves.
   const stillWanted = ({ item, action }: AutoReviewCandidate): boolean => {
     const settings = deps.settings();
     const pr = pullRequestKey(item.pullRequest);
@@ -201,7 +176,6 @@ export function createAutoReviewer(deps: AutoReviewDeps): AutoReviewer {
   };
 
   const start = async (candidate: AutoReviewCandidate): Promise<void> => {
-    // Taken before the run starts, so the stage tells this press's run from an earlier one.
     const at = deps.now();
     starting = true;
     try {

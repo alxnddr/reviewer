@@ -12,9 +12,6 @@ import {
   type PullRequestMovedInput,
 } from "./pull-request-moved";
 
-// The overview's "the pull request moved" line: every state the identity block can be in once a
-// review's commit and GitHub's head are both known, and the ones where it says nothing.
-
 const PR = githubPullRequestOf({ owner: "Acme", repo: "Widget" }, 42);
 const REVIEWED = "1".repeat(40);
 const HEAD = "2".repeat(40);

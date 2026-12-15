@@ -25,11 +25,6 @@ import {
   type QueueReader,
 } from "./queue";
 
-// The review queue: each standing a pull request can be in mapped to the wire, a row that is not
-// one dropped on its own, errors read by type, no request with nobody to ask as, the memo, and
-// the one request gh is handed for it. The answers are built from GitHub's published schema
-// (`fixtures.ts` says so); no live answer was replayed.
-
 const NOW = Date.UTC(2026, 11, 8);
 const SAM = QueueLogin.parse("sam");
 const GH: GitHubAuth = { kind: "gh", login: "sam" };
@@ -46,7 +41,6 @@ function read(body: string): ReturnType<typeof getReviewQueue> {
   return getReviewQueue(answering(body).client, GH, SAM, NOW);
 }
 
-/** A row of acme/widget as the fixtures' `queueNode` builds it, before its own differences. */
 function row(number: number, overrides: Partial<GitHubQueueItem> = {}): GitHubQueueItem {
   return {
     pullRequest: githubPullRequestOf({ owner: "acme", repo: "widget" }, number),
@@ -58,7 +52,6 @@ function row(number: number, overrides: Partial<GitHubQueueItem> = {}): GitHubQu
     head: SHA_ACTIVITY_HEAD,
     requested: true,
     mine: null,
-    // `fixtures.ts`'s `queueNode` names an open request `RR_kwDO<number>`.
     ...(overrides.requested === false ? {} : { request: `RR_kwDO${number}` }),
     ...overrides,
   };
@@ -83,7 +76,6 @@ const FULL: GitHubQueue = {
       title: "Name the retry budget",
       mine: { state: "commented", at: "2026-12-05T16:00:00Z", commit: SHA_ACTIVITY_HEAD },
     }),
-    // A pending review is a draft the author cannot see: not the reader's review yet.
     row(487, { title: "Drop the legacy poller" }),
     row(486, { title: "Sketch the offline mode", draft: true }),
     row(485, {
@@ -93,7 +85,6 @@ const FULL: GitHubQueue = {
       mine: { state: "dismissed", at: "2026-12-05T16:00:00Z", commit: SHA_ACTIVITY_EARLIER },
     }),
   ],
-  // GitHub's count includes the issue, which is no row.
   total: 8,
 };
 
@@ -133,7 +124,6 @@ describe("getReviewQueue", () => {
       queueNode(2, { url: "https://github.com/acme/widget/pull/3" }),
       queueNode(4, { repository: { nameWithOwner: "acme/other" } }),
       queueNode(5, { url: "https://example.com/acme/widget/pull/5" }),
-      // A state GitHub adds later costs its row, never reads as "never reviewed".
       queueNode(6, { viewerLatestReview: viewerReview("SUPERSEDED", SHA_ACTIVITY_HEAD) }),
       queueNode(7, { repository: { nameWithOwner: "Acme/Widget" } }),
     ];
@@ -326,13 +316,11 @@ describe("createQueueReader", () => {
     expect(peek({ auth: GH, login: SAM })).toBeNull();
     await reader({ auth: GH, login: SAM }, {});
     clock += 120_000;
-    // Past the memo, and asked by nobody since: still what the window last drew.
     expect(peek({ auth: GH, login: SAM })).toEqual({ queue: FULL, at: NOW });
     expect(peek({ auth: { kind: "gh", login: "SAM" }, login: QueueLogin.parse("SAM") })).toEqual({
       queue: FULL,
       at: NOW,
     });
-    // Another sign-in's answer is never this one's.
     expect(peek({ auth: { kind: "gh", login: "kim" }, login: QueueLogin.parse("kim") })).toBeNull();
     await reader({ auth: GH, login: SAM }, {});
     expect(peek({ auth: GH, login: SAM })).toEqual({ queue: FULL, at: NOW + 120_000 });
@@ -341,10 +329,6 @@ describe("createQueueReader", () => {
 });
 
 describe("the queue through the reader's gh", () => {
-  // The connection, the reader, the client and the gh transport over a real spawn of
-  // `gh-fixture.ts`'s stand-in, which answers from a table the way gh 2.106.1 does. A newly
-  // written executable is scanned by macOS on its first run (`gh/gh.test.ts` says how long that
-  // has taken), hence the budget on this one test rather than on the file.
   it(
     "hands gh one POST of the pinned document, the search for its own login on stdin",
     { timeout: 120_000 },

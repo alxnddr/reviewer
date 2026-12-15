@@ -86,7 +86,6 @@ const SUBJECTS = [
   "Handle unborn HEAD in commit log",
 ];
 
-/** A dirty repo's log: the uncommitted pseudo-entry over recent commits. */
 function fixtureEntries(): LogEntry[] {
   const commits: LogEntry[] = SUBJECTS.map((subject, index) => {
     const sha = index.toString(16).repeat(40).slice(0, 40);
@@ -118,11 +117,6 @@ const FIXTURE_BRANCHES: BranchList = {
 
 const FIXTURE_SESSION_ID = "00000000-0000-4000-8000-000000000000";
 
-/** Fixture comments over MULTI_STATUS_PATCH: two placed on covered lines (one an
- * inline `code` ref for the sans/mono split, one a markdown body — a bold lead, a
- * list, a fenced snippet — since an agent-authored comment is prose, not a line of
- * plain text) and one whose range drifted off the diff, pinned outdated to its file
- * header. */
 function fixtureComments(): Comment[] {
   return [
     {
@@ -133,10 +127,6 @@ function fixtureComments(): Comment[] {
       body: "Extract this into a `formatGreeting` helper — `shout` and `greet` will both want it.",
       severity: "minor",
       tag: "refactor",
-      // The agent's text for the change's author, with a reference in it, so the postable
-      // block and its Copy can be eyeballed beside a finding written to the reader. The other
-      // two comments carry none, and show nothing for it — a comment the agent wrote no
-      // postable for is not for posting.
       postable:
         "Could the greeting live in a `formatGreeting` helper? [`shout`](greet.ts:5-7) will want the same string, and one helper keeps the two from drifting.",
       id: "c0000000-0000-4000-8000-000000000001",
@@ -158,9 +148,6 @@ function fixtureComments(): Comment[] {
         "```",
       ].join("\n"),
       severity: "blocking",
-      // A free label beside a closed level, and a folded receipt under the body: between
-      // this comment and the two around it the scene carries all three severity tones, a
-      // reserved tag and an invented one, so the pills can be compared in one screenshot.
       tag: "data loss",
       evidence: [
         "```",
@@ -182,11 +169,6 @@ function fixtureComments(): Comment[] {
   ];
 }
 
-/** Seven findings over MULTI_STATUS_PATCH for the Summary page's scenes: one blocking, three
- * important, two minor and one the author did not rank, in an order that is not the diff's, so
- * the page's grouping and its diff order inside a group both show. Three reserved tags
- * (`decision`, `pre-existing`, `question`) and an invented one; several carry text for the
- * author and a receipt, so an opened row has every piece the diff's card has. */
 function summaryComments(): Comment[] {
   const at = (
     id: number,
@@ -269,9 +251,6 @@ function summaryComments(): Comment[] {
   ];
 }
 
-/** Three more findings beside `summaryComments`, for the Summary's open-row scenes: one whose
- * anchor drifted past the end of its file (the Outdated line, no slice), and two on unchanged
- * context lines, so ten findings can be opened at once. */
 function moreSummaryComments(): Comment[] {
   return [
     {
@@ -304,11 +283,6 @@ function moreSummaryComments(): Comment[] {
   ];
 }
 
-/** The Summary of a review of a pull request with its findings in each posting state — one
- * pending on GitHub, one whose post failed, one submitted, the rest ready — shared by the
- * Summary's scene and the diff's, so the open row and the card can be compared for one finding
- * with the same data under them. `connected` is gh signed in, so Post is offered; without it the
- * author's text leaves by hand. */
 function seedSummaryPosting(surface: "summary" | "diff", connected: boolean): void {
   useGitHubStore.setState({
     status: connected ? { kind: "connected", login: "you" } : { kind: "notInstalled" },
@@ -372,8 +346,6 @@ function seedSummaryPosting(surface: "summary" | "diff", connected: boolean): vo
   seedFacts(PREVIEW_PR, { phase: "loaded", value: previewInfo(), fetchedAt: Date.now() });
 }
 
-/** The paths a review-sized comment load spreads over: deep and shallow, two files
- * sharing a name, one long enough that its directory has to give way in the rail. */
 const MANY_COMMENT_PATHS = [
   "src/renderer/src/components/CommentsPanel.tsx",
   "src/renderer/src/components/CommentThread.tsx",
@@ -382,19 +354,12 @@ const MANY_COMMENT_PATHS = [
   "README.md",
 ];
 
-/** A review's worth of comments over `MANY_COMMENT_PATHS`: several per file, bodies
- * from a few words to a full paragraph, inline `code` runs, two anchors that drifted
- * off the diff (outdated) and two on a file the diff never carried (stranded). What
- * the sidebar list has to stay scannable under. */
 function manyFixtureComments(): Comment[] {
   const bodies: [file: string, startLine: number, endLine: number, body: string][] = [
     [
       "src/renderer/src/components/CommentsPanel.tsx",
       4,
       9,
-      // Markdown as an agent writes it: a bold tag, then the finding. What the rail row
-      // has to strip back to words, since `**[BUG]**` spends a narrow row's opening
-      // characters on punctuation.
       "**[BUG]** the preview renders the body verbatim, so a `**[BUG]**` lead reads as punctuation in the rail.\n\n- strip the markup for the row\n- keep the mono runs",
     ],
     ["src/renderer/src/components/CommentsPanel.tsx", 14, 14, "Name this."],
@@ -461,9 +426,6 @@ function manyFixtureComments(): Comment[] {
   }));
 }
 
-/** Ordered layers over MULTI_STATUS_PATCH: authored reading order, an overlapping
- * file (greet.ts appears in two layers), and a last layer whose range references a
- * file the diff no longer carries — the outdated fail-soft state. */
 function fixtureLayers(): ReviewLayer[] {
   return [
     {
@@ -519,10 +481,6 @@ function fixtureLayers(): ReviewLayer[] {
   ];
 }
 
-/** The overview over the same fixture: a title, prose that exercises the whole grammar —
- * both reference forms (a resolving `[label](path)` link and an inline `code` span that
- * names a file), emphasis, a heading, a list, a quote, and a fence — and nothing about
- * the layers: the doc's layer sections are derived from them. */
 function fixtureOverview(): ReviewOverview {
   return {
     title: "Add a shout() greeting and refresh the notes",
@@ -534,15 +492,10 @@ function fixtureOverview(): ReviewOverview {
       "> The fixture prose deliberately walks every block the grammar renders, so the doc is its own preview.",
       "```ts\nexport function shout(name: string): string {\n  return `${greet(name).toUpperCase()}!`;\n}\n```",
     ].join("\n\n"),
-    // The author's one judgement, so the doc's title line and every recents row drawn from
-    // this fixture carry the chip the two surfaces have to agree about.
     verdict: "caution",
   };
 }
 
-/** The two one-line keys a review written today carries beside its verdict (`ReviewOverview`'s
- * `about` and `because`), for the fixture's caution verdict. Not on `fixtureOverview`, which the
- * Guide, the recents and the guided scenes share and none of them draws: they are the Summary's. */
 const SUMMARY_KEYS = {
   about:
     "Adds `shout()` beside `greet()` on one formatting path, so the two cannot drift, and refreshes the notes.",
@@ -550,7 +503,6 @@ const SUMMARY_KEYS = {
     "One finding blocks it: the header is written before the file is opened, so the first `shout()` on a fresh install drops it.",
 } satisfies Pick<ReviewOverview, "about" | "because">;
 
-/** Both keys at their longest, 220 characters, each holding a code span, for the page's wrap. */
 const LONGEST_SUMMARY_KEYS = {
   about:
     "Replaces the three-try loop in `uploadPart()` with a jittered exponential backoff, keeps the attempt count on the queue row so a restart resumes where it stopped, and moves the timeouts into the worker's own config file.",
@@ -558,7 +510,6 @@ const LONGEST_SUMMARY_KEYS = {
     "The last retry is lost when the worker restarts mid-backoff: `attempts` is read from memory before the row is saved, so a crash between the two writes drops an upload that the queue later reports as sent on the next run.",
 } satisfies Pick<ReviewOverview, "about" | "because">;
 
-/** The verdict and the keys each `summary*` scene's overview carries (the scene's comment). */
 function summaryHead(state: string): Pick<ReviewOverview, "verdict" | "about" | "because"> {
   switch (state) {
     case "summary-bare":
@@ -578,9 +529,6 @@ function summaryHead(state: string): Pick<ReviewOverview, "verdict" | "about" | 
   }
 }
 
-/** Marks the named files read, exactly as the app does: signed against their own content
- * and folded away in the code view, so a preview can't show a state the real gestures
- * cannot produce. */
 function readFixture(
   files: PatchFile[],
   paths: string[],
@@ -593,20 +541,14 @@ function readFixture(
   };
 }
 
-/** One inactive tab to seed beside the active one. A `title` makes it a *review* session,
- * which is what the strip is mostly full of in practice and what the naming rule is really
- * about; without one it is a plain repository session, named after its folder. */
 type SiblingSpec = { name: string; title?: string; head?: string; pr?: PullRequest };
 
-/** A derived sibling slice for the tab-strip states; id must be a unique uuid. */
 function siblingSlice(ordinal: number, spec: SiblingSpec): SessionSlice {
   const digit = (ordinal % 10).toString();
   const { name, title } = spec;
   const repo = { path: `/preview/${name}`, name };
   const head = spec.head ?? `feature/${name}`;
   const review = title === undefined ? null : { ...repo, base: "main", head };
-  // Everything else is the factory's default, which is what an unactivated tab holds: nothing
-  // walked, nothing loaded, `needsDerive` still set.
   return createSessionSlice(
     { id: `${digit.repeat(8)}-${digit.repeat(4)}-4000-8000-${digit.repeat(12)}`, repo },
     {
@@ -627,8 +569,6 @@ function siblingSlice(ordinal: number, spec: SiblingSpec): SessionSlice {
   );
 }
 
-/** Adds inactive sibling tabs around whatever state already seeded the active
- * session — key insertion order is tab order, so `before`/`after` place them. */
 function seedSiblingTabs(before: SiblingSpec[], after: SiblingSpec[]): void {
   const state = useReviewStore.getState();
   const sessions: Record<string, SessionSlice> = {};
@@ -641,20 +581,12 @@ function seedSiblingTabs(before: SiblingSpec[], after: SiblingSpec[]): void {
     const sibling = siblingSlice(before.length + index + 1, spec);
     sessions[sibling.id] = sibling;
   }
-  // The strip is explicit state (see `tabs`), so a seeded store has to seed it too — one stop
-  // per session, in this order, plus whatever start tabs the state opened afterwards.
   useReviewStore.setState({
     sessions,
     tabs: Object.keys(sessions).map((id) => ({ kind: "session", id })),
   });
 }
 
-/** The reviews directory as the start screen sees it: a spread of ages so every date band is
- * inhabited, an untitled review (named by its range), one that could not be read, one
- * self-contained artifact, and — since most rows carry none — a few at each stage of being
- * read, so the resume marks can be seen against the untouched rows they have to stand out
- * from. Seeded rather than fetched — the gates run in a plain browser, where there is no
- * bridge to answer `reviews:recent`. */
 function fixtureRecents(): RecentReview[] {
   const rows: [
     hoursAgo: number,
@@ -695,8 +627,6 @@ function fixtureRecents(): RecentReview[] {
         blocking: 0,
         layers: (index % 4) + 1,
         portable: index === 2,
-        // Most rows carry one and some do not, which is the mix the list has to read well
-        // in: a chip column that is only sometimes filled is the thing to look at.
         verdict,
         pr: null,
         pending: 0,
@@ -705,7 +635,6 @@ function fixtureRecents(): RecentReview[] {
       progress,
     }),
   );
-  // A file named like an artifact that is not one: listed, and honest about it.
   reviews.splice(3, 0, {
     path: "/Users/demo/.rvw/reviews/half-written-emit.reviewer.json",
     modified: new Date(Date.now() - 20 * HOUR_MS).toISOString(),
@@ -715,9 +644,6 @@ function fixtureRecents(): RecentReview[] {
   return reviews;
 }
 
-/** The pull requests the PR scenes are of: an everyday one, and one whose owner and repository
- * are as long as GitHub lets a reader meet in practice, which is what every surface naming a
- * pull request has to survive. */
 const PREVIEW_PR: PullRequest = { host: "github.com", owner: "acme", repo: "widget", number: 482 };
 const LONG_PREVIEW_PR: PullRequest = {
   host: "github.com",
@@ -726,9 +652,6 @@ const LONG_PREVIEW_PR: PullRequest = {
   number: 13077,
 };
 
-/** The recents list with reviews of pull requests among it: the first row names one with drafts
- * still pending on GitHub, the third the long one with a single draft, and a fifth one with none
- * pending, so the badge is seen on and off rows that otherwise read alike. */
 function fixturePullRequestRecents(): RecentReview[] {
   const prs: Record<number, { pr: PullRequest; pending: number }> = {
     0: { pr: PREVIEW_PR, pending: 3 },
@@ -743,9 +666,6 @@ function fixturePullRequestRecents(): RecentReview[] {
   });
 }
 
-/** Puts the recents store where a real one lands after a read, so the start screen's list is
- * populated in the browser. `extra` pads the list with older reviews, so it scrolls and its
- * oldest date bands are drawn. */
 function seedRecents(reviews: RecentReview[], extra = 0): void {
   const padded = [
     ...reviews,
@@ -781,7 +701,6 @@ function seedRecents(reviews: RecentReview[], extra = 0): void {
   });
 }
 
-/** Boots the store as if one hydrated, derived session were active. */
 function seedSession(overrides: Partial<SessionSlice>): void {
   const slice = createSessionSlice(
     { id: FIXTURE_SESSION_ID, repo: { path: "/preview/fixture", name: "fixture" } },
@@ -789,14 +708,10 @@ function seedSession(overrides: Partial<SessionSlice>): void {
       log: { phase: "loaded", entries: fixtureEntries() },
       branches: { phase: "loaded", list: FIXTURE_BRANCHES },
       brush: { anchor: 0, focus: 0 },
-      // A fresh session lists the branch it is standing on and compares to nothing, so `base`
-      // stays at the factory's null; the states that show a comparison set it themselves.
       head: FIXTURE_BRANCHES.currentBranch,
       selection: { kind: "uncommitted" },
       diff: { phase: "empty" },
       commitSelection: { kind: "uncommitted" },
-      // Already derived, with a ticket past the initial one — the state this boots into is
-      // one an activation has already been through.
       needsDerive: false,
       requestTicket: 1,
       ...overrides,
@@ -810,9 +725,6 @@ function seedSession(overrides: Partial<SessionSlice>): void {
   });
 }
 
-/** The overview of a review of a pull request, on the session the scene seeds: the identity
- * block above the agent's title, prose that uses GitHub's shorthand so the autolinks show, and —
- * when `pending` is above zero — drafts still pending on GitHub from an earlier post. */
 function seedPullRequestOverview(
   pr: PullRequest,
   pending: number,
@@ -864,8 +776,6 @@ function seedPullRequestOverview(
   });
 }
 
-/** GitHub's answer about a pull request (`github:pull-request`): open, by mira, from `ws-queue`
- * into `main`, unless a scene says otherwise. */
 function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPullRequestInfo {
   return {
     title: ACTIVITY_TITLE,
@@ -888,11 +798,6 @@ function previewInfo(overrides: Partial<GitHubPullRequestInfo> = {}): GitHubPull
   };
 }
 
-/** Review Pull Request…'s dialog over the start screen, in one of its states: the pull request
- * found and prepared (the prompt, a worktree list with a clean row and one kept for its
- * changes), no checkout known (Locate and the clone), or a refusal under the fetch. GitHub's
- * answer rides along: the prepared scene has the title, state and base from GitHub; the failure
- * scene has GitHub's refusal (a private repository) under the local guess. */
 function seedPullRequestDialog(
   kind: "found" | "prepared" | "not-found" | "failure" | "busy",
 ): void {
@@ -939,7 +844,6 @@ function seedPullRequestDialog(
   const result = {
     worktree: `${root}/acme/widget-482`,
     head: "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345",
-    // GitHub named the base in the prepared scene, so the prompt compares against it.
     base: kind === "prepared" ? "upstream/release/2.4" : "upstream/main",
     change: "created",
   } as const;
@@ -965,7 +869,6 @@ function seedPullRequestDialog(
             }),
           },
     busy: kind === "busy" ? "preparing" : null,
-    // The busy scene also asks to confirm a removal, so both in-place states are in one shot.
     confirmingRemoval: kind === "busy" ? `${root}/acme/widget-482` : null,
     failure: kind === "failure" ? { code: "git", failure: { code: "authFailed" } } : null,
     prepared:
@@ -987,9 +890,6 @@ function seedPullRequestDialog(
 
 const NOT_ASKED = { phase: "idle" } as const;
 
-/** Puts GitHub's answer about `pr` where the facts store keeps it, as if it had been asked. With
- * no bridge in the browser the store's own `load` stands down, so the seeded entry is what shows.
- * `activity` is the checks, reviewers and threads, not asked unless a scene says. */
 function seedFacts(
   pr: PullRequest,
   info: Loadable<GitHubPullRequestInfo>,
@@ -998,7 +898,6 @@ function seedFacts(
   usePullRequestFactsStore.setState({ facts: { [factsKey(pr)]: { pr, info, activity } } });
 }
 
-/** `github:status` as each Settings ▸ GitHub scene has it. `settings-github-loading` is main still finding gh. */
 const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
   "settings-github-ready": { kind: "connected", login: "sam" },
   "settings-github-signed-out": { kind: "signedOut" },
@@ -1008,9 +907,6 @@ const SETTINGS_GITHUB_SCENES: Readonly<Record<string, GitHubStatus | null>> = {
   "settings-github-loading": null,
 };
 
-/** The overview of a review of a pull request with GitHub's answer about it in each of the
- * pull request block's states: loaded (open, draft, merged, from a fork, a very long title), hidden
- * from a stranger, and not asked just now. */
 function seedPullRequestFactsOverview(scene: string): void {
   const ago = (hours: number): string => new Date(Date.now() - hours * HOUR_MS).toISOString();
   const loaded = (info: GitHubPullRequestInfo): Loadable<GitHubPullRequestInfo> => ({
@@ -1068,8 +964,6 @@ function seedPullRequestFactsOverview(scene: string): void {
   }
 }
 
-/** The worktree Review Pull Request… made for the preview pull request, as `pr:worktrees` lists
- * it, standing on `head`. The session's repository is the fixture's, so the row names that path. */
 function previewWorktree(head: CommitSha): PullRequestWorktree {
   return {
     path: "/preview/fixture",
@@ -1082,13 +976,6 @@ function previewWorktree(head: CommitSha): PullRequestWorktree {
   };
 }
 
-/** The overview of a review whose pull request moved past the commit it read, in each of the
- * moved callout's states (`lib/pull-request-moved.ts`): commits pushed on top with the worktree
- * ready to fetch into, the same read by a session that is not the worktree, a force-push read by
- * one that is not either, a compare GitHub
- * would not answer, the fetch running, the fetch refused, the worktree fetched, and a merged pull
- * request. The strip under it is a quiet answer (`movedSceneActivity`), so the callout is read
- * beside the checks item as the reader sees them together. */
 function seedPullRequestMovedOverview(scene: string): void {
   const info = previewInfo(scene === "overview-pr-moved-merged" ? { state: "merged" } : {});
   const compared = (value: GitHubComparison): Loadable<GitHubComparison> => ({
@@ -1141,7 +1028,6 @@ function seedPullRequestMovedOverview(scene: string): void {
   });
 }
 
-/** The activity part of the facts store as a scene has it. */
 function sceneActivity(activity: ActivityScene["activity"]): PullRequestFacts["activity"] {
   if (activity === null) {
     return NOT_ASKED;
@@ -1152,11 +1038,6 @@ function sceneActivity(activity: ActivityScene["activity"]): PullRequestFacts["a
   return { phase: "loaded", value: activity, fetchedAt: Date.now() };
 }
 
-/** The overview of a review of a pull request with what is happening on it, as an
- * `ACTIVITY_SCENES` entry has it: who the reader is signed in as, GitHub's answer, the commit the
- * review read, and the description — left open when the scene says — and, when the scene says,
- * drafts pending on GitHub and a head that moved past the reviewed commit, with the session
- * reading the pull request's worktree at that commit so Fetch new commits is offered. */
 function seedPullRequestActivityOverview(scene: ActivityScene): void {
   seedPullRequestOverview(PREVIEW_PR, scene.pending ?? 0, scene.title, scene.reviewedHead);
   useGitHubStore.setState({ status: scene.status });
@@ -1184,8 +1065,6 @@ function seedPullRequestActivityOverview(scene: ActivityScene): void {
   }
 }
 
-/** A review of a pull request whose first comment is written for its author, opened from its
- * file (the one kind that can post), with main's GitHub status as `status` says. */
 function seedPullRequestComments(status: GitHubStatus): void {
   const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-connection");
   useGitHubStore.setState({ status });
@@ -1206,8 +1085,6 @@ function seedPullRequestComments(status: GitHubStatus): void {
   });
 }
 
-/** A posting scene (`preview-posting.ts`): a review of `POSTING_PR` opened from its file, with
- * what GitHub answered, where its comments stand, the reader's marks, and the sheet open or not. */
 function seedPostingScene(name: string): boolean {
   const scene = postingScene(name);
   if (scene === undefined) {
@@ -1239,9 +1116,6 @@ function seedPostingScene(name: string): boolean {
   return true;
 }
 
-/** A scene of main's background check (`preview-watch.ts`): Settings ▸ Pull requests over the
- * start page with the check's row in one state, or the start page's queue with Notify me or with
- * rows marked New. False for a name that is none of them. */
 function seedWatchScene(name: string): boolean {
   const settings = WATCH_SETTINGS_SCENES[name];
   if (settings !== undefined) {
@@ -1258,7 +1132,6 @@ function seedWatchScene(name: string): boolean {
   }
   switch (queue.kind) {
     case "offer":
-      // The shot presses Notify me for the scene just after (`@button:has-text('Notify me')!`).
       if (queue.command) {
         seedQueueRun(null);
       } else {
@@ -1267,8 +1140,6 @@ function seedWatchScene(name: string): boolean {
       useQueueWatchStore.setState({ status: { ...WATCH_MARKED_STATUS, every: "off" } });
       break;
     case "marked":
-      // acme/widget #501 asked for, and acme/api #91 with new commits and its re-review's run of
-      // the reader's command finished under it.
       seedQueueRun(QUEUE_RUN_SCENES["queue-run-finished"] ?? null);
       void useSettingsStore.getState().update({ queueWatch: "10m" });
       useQueueWatchStore.setState({
@@ -1280,15 +1151,12 @@ function seedWatchScene(name: string): boolean {
   return true;
 }
 
-/** The review queue's scenes: the reader signed in to gh as `sam`, on the start screen. */
 const QUEUE_LOGIN = "sam";
 
-/** A commit of the queue scenes, by a character: `commitOf("1")` is forty of them. */
 function commitOf(letter: string): CommitSha {
   return letter.repeat(40);
 }
 
-/** A review made here of `pr`, `hoursAgo` old, that read `base..reviewedHead`. */
 function queueReview(
   pr: PullRequest,
   hoursAgo: number,
@@ -1321,8 +1189,6 @@ function queueReview(
   };
 }
 
-/** The queue's pull requests: one in each standing, one with three revisions, one whose title,
- * owner and repository are as long as a reader meets, and one written before `reviewedHead`. */
 const QUEUE_PRS = {
   asked: { ...PREVIEW_PR, number: 501 },
   moved: { host: "github.com", owner: "acme", repo: "api", number: 91 },
@@ -1353,7 +1219,6 @@ function queueItem(
   };
 }
 
-/** A GitHub stack of three in acme/widget, the reader asked on every layer, bottom layer first. */
 function stackItems(hoursAgo: number): GitHubQueueItem[] {
   const layers = [
     [520, "Add the session store's schema", "a"],
@@ -1373,7 +1238,6 @@ function stackItems(hoursAgo: number): GitHubQueueItem[] {
     .toReversed();
 }
 
-/** GitHub's answer for the queue scenes, newest activity first, and more found than sent. */
 function fixtureQueue(): GitHubQueue {
   const at = (hoursAgo: number): string => new Date(Date.now() - hoursAgo * HOUR_MS).toISOString();
   return {
@@ -1411,8 +1275,6 @@ function fixtureQueue(): GitHubQueue {
   };
 }
 
-/** The reviews on disk for the queue scenes: the queued pull requests' reviews (three revisions of
- * one), and the everyday recents under them, newest first as main lists them. */
 function fixtureQueueRecents(): RecentReview[] {
   const reviews = [
     queueReview(
@@ -1475,7 +1337,6 @@ function fixtureQueueRecents(): RecentReview[] {
   );
 }
 
-/** The start screen with gh signed in, the recents seeded, and the queue as `queue` says. */
 function seedQueueScene(queue: QueueEntry["queue"] | null): void {
   useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
   useCliStore.setState({
@@ -1490,8 +1351,6 @@ function seedQueueScene(queue: QueueEntry["queue"] | null): void {
   });
 }
 
-/** The start tab scenes (layout A): the mock-up's pull requests, one in each stage, and its
- * reviews, newest first. */
 type StartScene = "connected" | "quiet" | "nogh" | "signedout" | "first" | "unknown";
 
 function seedStartScene(scene: StartScene): void {
@@ -1671,8 +1530,6 @@ function seedStartScene(scene: StartScene): void {
   useQueueWatchStore.setState({ marked: new Set([pullRequestKey(P.asked)]) });
 }
 
-/** The reader's own branches beside the start scene: one in each stage, a review of each that has
- * one in the recents, or (`withFolders` false) no projects folder chosen yet. */
 function seedBranchesScene(withFolders: boolean): void {
   if (!withFolders) {
     useLocalBranchesStore.setState({ folders: [], scan: { phase: "idle" } });
@@ -1791,13 +1648,10 @@ function seedBranchesScene(withFolders: boolean): void {
   }
 }
 
-/** A loaded queue, asked a moment ago. */
 function loadedQueue(value: GitHubQueue = fixtureQueue()): QueueEntry["queue"] {
   return { phase: "loaded", value, fetchedAt: Date.now() };
 }
 
-/** The reader's command scenes: a line that hands a wrapper the folder, the prompt file and the
- * title, in zsh. */
 const COMMAND_LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 const COMMAND_SAVED: AgentCommandStatus = {
   command: COMMAND_LINE,
@@ -1817,7 +1671,6 @@ const COMMAND_NONE: AgentCommandStatus = {
   check: { kind: "notChecked" },
 };
 
-/** The status each Settings command scene starts from, and the draft it types, if any. */
 const COMMAND_SCENES: Readonly<
   Record<string, { status: AgentCommandStatus; draft: string | null }>
 > = {
@@ -1943,10 +1796,6 @@ const COMMAND_SCENES: Readonly<
   "settings-command-values": { status: COMMAND_NONE, draft: null },
 };
 
-/** Settings ▸ Pull requests over the start screen with gh signed in and the queue loaded, so the
- * preview takes its values from the reader's first queued pull request. The draft is typed a
- * moment after the row mounts, as a reader types it: one in the store at mount is a draft left
- * from before, which the row says is not saved yet. */
 function seedCommandSettings(
   scene: { status: AgentCommandStatus; draft: string | null },
   worktreeMade = true,
@@ -1978,7 +1827,6 @@ function seedCommandSettings(
   }
 }
 
-/** A run of the reader's command for acme/api #91, as main reports it. */
 function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
   return {
     target: { kind: "pullRequest", pullRequest: QUEUE_PRS.moved },
@@ -1989,8 +1837,6 @@ function commandRun(state: CommandRunState, startedSecondsAgo = 2): CommandRun {
   };
 }
 
-/** The queue with a command saved, and the re-review of acme/api #91 pressed: the run in `state`
- * (none drawn for `queue-command-line`). */
 function seedQueueRun(run: CommandRun | null, status: AgentCommandStatus = COMMAND_SAVED): void {
   seedQueueScene(loadedQueue());
   useAgentCommandStore.setState({
@@ -2039,10 +1885,6 @@ const QUEUE_RUN_SCENES: Readonly<Record<string, CommandRun | null>> = {
   }),
 };
 
-/** Dev-only: `?state=<name>` seeds the store with a fixture so every diff-area state
- * is reachable by URL for the visual gates (shoot/checks run in a plain browser,
- * where no bridge and no repository exist). Dead code in production builds — the
- * import in main.tsx is guarded by `import.meta.env.DEV`. */
 export function applyPreviewState(): void {
   const state = new URLSearchParams(window.location.search).get("state");
   if (state === null) {
@@ -2104,8 +1946,6 @@ export function applyPreviewState(): void {
     case "branch-empty":
       seedSession({
         base: "main",
-        // What `base..head` actually walks: only the commits head adds, and never the
-        // working-tree row — a comparison is between two committed refs.
         log: { phase: "loaded", entries: fixtureEntries().slice(1, 4) },
         brush: { anchor: 0, focus: 2 },
         selection: {
@@ -2134,10 +1974,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "moved": {
-      // A function that moved between two files and was re-indented on the way — the patch
-      // `moved.test.ts` is built on — with a comment parked on the destination's first line,
-      // which is the collision the render half had to settle: the note on top, the card under
-      // it, both on line 3 of `src/moved-to.ts`. The other end carries the mirror note.
       const files = parsePatch(MOVED_BLOCK_PATCH, "preview:moved");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2158,9 +1994,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "comments-pr": {
-      // The same comments on a review that names its pull request: the postable block gains
-      // "Copy & open on GitHub" beside Copy. The reviewed head is two commits back in
-      // `fixtureEntries`, so the button's tooltip carries the moved-branch warning.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2179,10 +2012,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "comments-pr-github": {
-      // `comments-pr` after GitHub answered the check (B4) at the reviewed commit: its diff
-      // leaves the first comment's lines out, so that card's postable block carries the note
-      // beside Copy & open on GitHub. The reviewed head is GitHub's head, so the button's tooltip
-      // drops the moved-branch warning — GitHub outranks the local branch.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-github");
       const reviewedHead = "2".repeat(40);
       seedSession({
@@ -2212,11 +2041,6 @@ export function applyPreviewState(): void {
     }
     case "comments-pr-posting":
     case "comments-pr-head-moved": {
-      // Layer C on the same review, with a token for its owner held in main: one comment
-      // pending on GitHub (with Remove), one whose last post failed (the quiet "Not posted" note,
-      // beside its Post), and one that went out with a submitted review. The rail's foot carries
-      // Post to GitHub… with its ready count. `-head-moved` adds the one
-      // question posting asks: the pull request moved past the reviewed commit.
       const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
       const reviewedHead = "2".repeat(40);
       const [first, second, third] = fixtureComments();
@@ -2251,7 +2075,6 @@ export function applyPreviewState(): void {
           reviewedHead,
           pr: { host: "github.com", owner: "acme", repo: "fixture", number: 42 },
         },
-        // A review opened from its file — the one kind that can post (`noRecord` otherwise).
         reviewPath: "/preview/fixture.reviewer.json",
         posting: {
           ...NO_POSTING,
@@ -2291,11 +2114,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "comments-resolved": {
-      // The same three comments with the reader's marks on two of them: one addressed, one
-      // disagreed with, one still open. What this scene is for is the comparison the design
-      // rests on — the author's coloured pills against the reader's greyscale mark, and the
-      // warning-toned drift row against both — plus the rail's "1 of 3 open" and the two-way
-      // copy menu that only exists once something is marked.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-resolved");
       const comments = fixtureComments();
       let discards = NO_DISCARDS;
@@ -2315,7 +2133,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "comments-many": {
-      // A review-sized comment load: what the sidebar list is really sized for.
       const files = parsePatch(buildPathsPatch(MANY_COMMENT_PATHS, 40), "preview:comments-many");
       const comments = manyFixtureComments();
       seedSession({
@@ -2343,14 +2160,6 @@ export function applyPreviewState(): void {
     case "summary-legacy":
     case "summary-long-keys":
     case "summary-clean": {
-      // The Summary page, the one a review opens on. `summary` is the verdict with its reason,
-      // the line on what the change does, and seven findings in all four groups; `-open` opens
-      // the blocking one in place; `-marked` adds the reader's marks and one draft pending on
-      // GitHub, which dim their rows where they stand; `-bare` is a review with no verdict and no
-      // severities, one flat list with the count on its heading; `-legacy` is a review written
-      // before `about` and `because`, so the verdict stands alone and the body's opening leads,
-      // with Continue in the guide; `-long-keys` has both keys at their 220-character longest;
-      // `-clean` is a ready verdict over no findings at all.
       const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
       const all = summaryComments();
       const comments =
@@ -2410,10 +2219,6 @@ export function applyPreviewState(): void {
     case "summary-focused":
     case "summary-slices":
     case "summary-ten": {
-      // The Summary's open rows with their code. `-focused` has the blocking finding open and
-      // the second row focused, as `N` `N` leaves it; `-slices` opens an added line, two
-      // deletion-side findings and one whose anchor drifted (the Outdated line, no slice);
-      // `-ten` is ten findings, every one open, for the page with ten slices in the pool at once.
       const files = parsePatch(MULTI_STATUS_PATCH, `preview:${state}`);
       const comments = [...summaryComments(), ...moreSummaryComments()];
       const id = (n: number): string =>
@@ -2440,9 +2245,6 @@ export function applyPreviewState(): void {
     case "summary-pr-posting-diff":
     case "summary-pr-offline":
     case "summary-pr-offline-diff": {
-      // The open rows of a review of a pull request beside the diff's cards for the same
-      // findings: connected (a token for the owner, so Post) and not (Copy, Copy & open on
-      // GitHub), with one finding pending, one failed and one submitted.
       seedSummaryPosting(
         state.endsWith("-diff") ? "diff" : "summary",
         state.startsWith("summary-pr-posting"),
@@ -2452,9 +2254,6 @@ export function applyPreviewState(): void {
     case "summary-pr":
     case "summary-pr-long-branch":
     case "summary-pr-long-branches": {
-      // The Summary of a review of a pull request, with gh signed in: the
-      // pull request's block above the title, and the Findings heading's Post 4 to GitHub….
-      // The long scenes name branches of real length, into the default branch and into another.
       const branches: Partial<GitHubPullRequestInfo> =
         state === "summary-pr"
           ? {}
@@ -2499,7 +2298,6 @@ export function applyPreviewState(): void {
     }
     case "guide":
     case "overview": {
-      // The Guide over the fixture's overview, the rail's Guide row selected beside it.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:overview");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2512,10 +2310,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "overview-components": {
-      // Every component tag, fence and fallback the document tier draws, on one page
-      // (`dev/component-gallery.ts`) — over the same fixture as `overview`, so its `<Chapter>`
-      // opens the greeting layer, its `<Finding>` the gallery's comment, and its figures cut
-      // from the greeting hunk. Its two wide diagrams are the ones to open in the viewer.
       const files = parsePatch(GALLERY_PATCH, "preview:overview-components");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2528,9 +2322,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "overview-wide": {
-      // A doc whose layers span more files than a section lists, plus a rollup with its
-      // sections under it: the file lists collapse, and the nesting is named in words
-      // rather than indented, so every section keeps the same reading width.
       const files = parsePatch(buildManyFilesPatch(14, 4), "preview:overview-wide");
       const range = (index: number) =>
         ({
@@ -2597,10 +2388,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "overview-skim": {
-      // The mechanical chapter and the moved branch, on one screen — the two halves of the
-      // `skim` + `reviewedHead` release. A skim section is the same section set denser, with
-      // the chip on its heading and on its index row; the drift line sits under the headline
-      // stats, which is the one place the doc says *when* the review is from.
       const paths = [
         "src/engine.ts",
         "src/util.ts",
@@ -2613,11 +2400,6 @@ export function applyPreviewState(): void {
       const range = (file: string) =>
         ({ file, side: "additions", startLine: 1, endLine: 4 }) as const;
       const source = { path: "/preview/fixture", name: "fixture" };
-      // A note per range, which is where the two halves of this scene meet: the skim chapter
-      // is a list of paths nobody will open, so the line beside each one is the whole of what
-      // the reader gets from it. The engine chapter carries them too, to show the same slot
-      // at a section's full width — and `src/util.ts` deliberately carries none, since a row
-      // without one is what the empty slot has to look like beside a row with one.
       const noted = (file: string, note: string) => ({ ...range(file), note });
       const skimLayers: ReviewLayer[] = [
         {
@@ -2636,9 +2418,6 @@ export function applyPreviewState(): void {
           ranges: [
             noted("bun.lock", "axios 1.6 → 1.7, one transitive bump"),
             noted("generated/api-client.ts", "regenerated from the schema below — no hand edits"),
-            // Exactly the schema's 120-character cap, so the scene shows the longest note
-            // there can be: it truncates against the row's measure rather than wrapping it,
-            // and the hover carries the rest.
             noted(
               "generated/schema.ts",
               "the retry fields the engine reads, and nothing else moved in it — regenerated whenever the upstream API contract changes",
@@ -2656,15 +2435,10 @@ export function applyPreviewState(): void {
           base: "main",
           head: "feature/brush-selection",
           patch: null,
-          // Two commits back in `fixtureEntries`, so the doc says the branch has moved twice
-          // since — the case the field exists for.
           reviewedHead: "2".repeat(40),
           pr: null,
         },
         layers: skimLayers,
-        // What the first diff load would have written (`lib/initial-folds.ts`): the harness
-        // seeds slices directly rather than through `runDiffLoad`, so a scene that wants to
-        // show the state *after* a load has to carry its result.
         collapsedFiles: withCollapsed(NO_COLLAPSED_FILES, initialFolds(files, skimLayers), true),
         overview: {
           title: "Back off per host",
@@ -2676,9 +2450,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "reading": {
-      // Part-way through the walkthrough: the first chapter finished (its files folded away
-      // in the code view), the second started. What the rail's rings, the band's control,
-      // the tree's ticks and its status line all have to read correctly at once.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:reading");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2690,9 +2461,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "reading-overview": {
-      // The same progress, seen from the hub: the headline's own tally, a ring per section,
-      // ticks down the file lists, and a footer that offers the chapter to resume into
-      // rather than the first one.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:reading-overview");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2706,8 +2474,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "commits-many": {
-      // The log at the cap `git log` is given (LOG_MAX_COUNT): what the picker's
-      // virtualization is for, and the state to watch a drag-brush in.
       const entries: LogEntry[] = [{ kind: "uncommitted" }];
       for (let index = 0; index < 2000; index += 1) {
         const sha = index.toString(16).padStart(40, "0");
@@ -2730,9 +2496,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "review-picker": {
-      // A review session with its picker forced open (no diff to fall back to): the
-      // review-scoped selector — the review's own commits, narrowed to two of them, and
-      // no way out to another diff. Its endpoints are named by the bar above it.
       const source = {
         repo: { path: "/preview/fixture", name: "fixture" },
         base: "main",
@@ -2778,8 +2541,6 @@ export function applyPreviewState(): void {
         selectedFilePath: files[0]?.path ?? null,
         comments: fixtureComments(),
         layers: fixtureLayers(),
-        // The last layer's only range references a file the diff no longer carries,
-        // so soloing it resolves to zero files — the dead-end empty state.
         activeLayerId: "layer-legacy",
       });
       break;
@@ -2805,7 +2566,6 @@ export function applyPreviewState(): void {
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
         selectedFilePath: files[0]?.path ?? null,
-        // A review session, so the active tab is named by its title like the strip's others.
         overview: fixtureOverview(),
         reviewOrigin: {
           repo: { path: "/preview/fixture", name: "fixture" },
@@ -2827,7 +2587,6 @@ export function applyPreviewState(): void {
       seedPullRequestOverview(PREVIEW_PR, 0);
       break;
     case "overview-pr-pending":
-      // Anonymous, with GitHub's facts in: the pending line under the facts line, nothing else.
       useGitHubStore.setState({ status: { kind: "notInstalled" } });
       seedPullRequestOverview(
         LONG_PREVIEW_PR,
@@ -2841,8 +2600,6 @@ export function applyPreviewState(): void {
       });
       break;
     case "overview-pr-loading":
-      // Signed in, both of GitHub's answers on their way: the facts row, the strip's row and the
-      // fold's row held, so the title sits where `overview-pr-activity-changes` has it.
       useGitHubStore.setState({
         status: { kind: "connected", login: "sam" },
       });
@@ -2850,8 +2607,6 @@ export function applyPreviewState(): void {
       seedFacts(PREVIEW_PR, { phase: "loading" }, { phase: "loading" });
       break;
     case "comments-pr-card": {
-      // A pull request review whose comments carry no text for the author, so each card's
-      // toolbar holds the pull request glyph; the shot script hovers the first card to show it.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-card");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -2870,8 +2625,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "tabs-pr": {
-      // A strip of pull request reviews: each tab led by its number, beside one review of a
-      // local branch and one plain repository, which keep their old names.
       seedPullRequestOverview(PREVIEW_PR, 0);
       seedSiblingTabs(
         [
@@ -2894,8 +2647,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-pr": {
-      // The start screen with reviews of pull requests among the recents, two with drafts
-      // still pending on GitHub.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
       useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
@@ -2914,8 +2665,6 @@ export function applyPreviewState(): void {
           { name: "reviewer", title: "Drop the env-var fallback from settings" },
           { name: "api-server", title: "Split the ingest worker in two" },
           { name: "very-long-repository-name" },
-          // Two tabs whose reviews were given the same title, in the same project: the
-          // qualifier has to fall through to the branch to tell them apart.
           { name: "dotfiles", title: "Move the shell config under XDG", head: "xdg" },
           { name: "dotfiles", title: "Move the shell config under XDG", head: "xdg-2" },
         ],
@@ -2967,14 +2716,9 @@ export function applyPreviewState(): void {
       break;
     case "start-queue":
     case "start-queue-search":
-      // gh signed in: the queue first in the scroller, in all three bands, a pull request with
-      // three revisions, a long one, and the other reviews under it. The search scene is the
-      // same, with a query typed by the shot (`preview-shots.mjs`'s `@selector|text`).
       seedQueueScene(loadedQueue());
       break;
     case "start-queue-paste": {
-      // The queue's scene with GitHub's answer about a pull request it does not list, which the
-      // shot pastes into the search (`@input|https://github.com/elsewhere/tool/pull/31`).
       seedQueueScene(loadedQueue());
       const pasted: PullRequest = {
         host: "github.com",
@@ -2998,24 +2742,18 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-queue-loading":
-      // The first ask on its way: the heading and one quiet line, the list under it.
       seedQueueScene({ phase: "loading" });
       break;
     case "start-queue-failed":
-      // GitHub refused gh's sign-in: one sentence, with the way to Settings.
       seedQueueScene({ phase: "failed", failure: { code: "unauthorized" } });
       break;
     case "start-queue-empty":
-      // Nothing in the queue is the reader's to act on.
       seedQueueScene(loadedQueue({ items: [], total: 0 }));
       break;
     case "start-queue-copied":
     case "start-queue-no-history":
     case "start-queue-row-failed":
     case "start-queue-fetching": {
-      // A row's action, as it came out: the prompt copied, the prompt copied naming no history
-      // because the file could not be written, the fetch refused (the worktree holds the reader's
-      // changes), or a fetch running, which every other row's button waits on.
       seedQueueScene(loadedQueue());
       const key = refetchKey(QUEUE_PRS.asked);
       if (state === "start-queue-copied" || state === "start-queue-no-history") {
@@ -3044,9 +2782,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "no-sessions": {
-      // The start screen proper: the guide already run, nothing open, a machine with a
-      // history of reviews behind it. The prompt at the top, the banded list under it, and
-      // more reviews than the page shows — so the handoff to the picker is visible too.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
       useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
@@ -3055,8 +2790,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-first-run": {
-      // The same screen on a machine that has never had a review on it: nothing to come
-      // back to, so the list is the sentence that says so and the two other ways in.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
       useCliStore.setState({
         cli: { supported: true, installed: true, path: "/usr/local/bin/rvw", shadowedBy: null },
@@ -3065,8 +2798,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-tab": {
-      // The start screen as a *tab*, opened over a review that stays open behind it: the
-      // strip carries both kinds of tab, and the start tab is the selected one.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:start-tab");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -3096,8 +2827,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "start-cli-missing": {
-      // The standing "rvw is not installed" notice above the start screen: the heading starts
-      // under the pill, never beneath it.
       useReviewStore.setState({ boot: "ready", sessions: {}, tabs: [], activeSessionId: null });
       useCliStore.setState({
         cli: { supported: true, installed: false, path: "/usr/local/bin/rvw", shadowedBy: null },
@@ -3106,7 +2835,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "cli-shadowed": {
-      // Installed, and still unreachable: another launcher answers to `rvw` first.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:cli-shadowed");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -3123,8 +2851,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "cli-banner": {
-      // The standing notice above a working session: the diff's first file header starts under
-      // the pill, never beneath it.
       const files = parsePatch(MULTI_STATUS_PATCH, "preview:cli-banner");
       seedSession({
         diff: { phase: "loaded", loadId: 1, files },
@@ -3137,8 +2863,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "overview-pr-cli-shadowed": {
-      // The standing notice above a pull request review's overview — the case that used to put
-      // the pill over the pull request block's first line.
       seedPullRequestOverview(PREVIEW_PR, 0);
       useCliStore.setState({
         cli: {
@@ -3151,7 +2875,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "settings": {
-      // The settings sheet over the start screen, on the GitHub tab, gh signed in.
       seedPullRequestDialog("not-found");
       usePullRequestStore.setState({ open: false });
       useGitHubStore.setState({ status: { kind: "connected", login: "you" } });
@@ -3179,8 +2902,6 @@ export function applyPreviewState(): void {
     case "settings-github-missing":
     case "settings-github-exposed":
     case "settings-github-loading": {
-      // Settings ▸ GitHub in each connection state, opened on its tab the way a "Settings ▸
-      // GitHub" link opens it.
       seedPullRequestDialog("not-found");
       usePullRequestStore.setState({ open: false });
       useGitHubStore.setState({ status: SETTINGS_GITHUB_SCENES[state] ?? null });
@@ -3220,7 +2941,6 @@ export function applyPreviewState(): void {
     case "overview-pr-activity-anonymous":
     case "overview-pr-activity-loading":
     case "overview-pr-activity-everything": {
-      // What is happening on the pull request, under its name (`preview-activity.ts`).
       const scene = ACTIVITY_SCENES[state];
       if (scene !== undefined) {
         seedPullRequestActivityOverview(scene);
@@ -3228,16 +2948,12 @@ export function applyPreviewState(): void {
       break;
     }
     case "comments-pr-gh":
-      // Post through the reader's gh: no token held, gh signed in.
       seedPullRequestComments({ kind: "connected", login: "sam" });
       break;
     case "comments-pr-no-sign-in":
-      // A comment for the author and nothing to post it with: the one line under Comments.
       seedPullRequestComments({ kind: "notInstalled" });
       break;
     case "pr-dialog-gh": {
-      // The dialog as it opens while gh is signed in: no inbox, because the start screen's queue
-      // is that list.
       seedPullRequestDialog("not-found");
       seedRecents(fixturePullRequestRecents(), 14);
       useGitHubStore.setState({
@@ -3252,8 +2968,6 @@ export function applyPreviewState(): void {
       break;
     }
     case "pr-dialog-reviewed": {
-      // A pull request the reader already has a review of: Open existing review beside the fetch,
-      // and the summary with GitHub's author and branches.
       seedPullRequestDialog("not-found");
       seedRecents(fixturePullRequestRecents(), 14);
       usePullRequestStore.setState({
@@ -3287,10 +3001,6 @@ export function applyPreviewState(): void {
     case "settings-command-no-worktree":
     case "settings-command-examples":
     case "settings-command-values": {
-      // "Start your agent with a command" in each of its states; the shots filter Settings to it
-      // (`@input[type=search]|herdr`), or open its Examples menu or All values. `no-worktree` is
-      // the preview before Review Pull Request… has made any worktree, so its paths start at
-      // `…/Reviewer`.
       const scene = COMMAND_SCENES[state];
       if (scene !== undefined) {
         seedCommandSettings(scene, state !== "settings-command-no-worktree");
@@ -3304,12 +3014,9 @@ export function applyPreviewState(): void {
     case "queue-run-failed":
     case "queue-run-not-found":
     case "queue-run-unsafe-path":
-      // The queue with a command saved: the line under the heading, the glyphs, and a re-review
-      // pressed on acme/api #91 in each state of its run.
       seedQueueRun(QUEUE_RUN_SCENES[state] ?? null);
       break;
     case "queue-command-not-found":
-      // The queue with a saved command whose program the login shell last said it can't find.
       seedQueueRun(null, {
         ...COMMAND_SAVED,
         check: {
@@ -3322,12 +3029,10 @@ export function applyPreviewState(): void {
       });
       break;
     case "overview-re-review-command":
-      // The moved callout after a fetch, with a command saved: Re-review runs it.
       seedPullRequestMovedOverview("overview-pr-moved-fetched");
       useAgentCommandStore.setState({ status: COMMAND_SAVED });
       break;
     case "dialog-command-result":
-      // Review Pull Request… after its fetch ran the command: the result, and the run under it.
       seedPullRequestDialog("prepared");
       useAgentCommandStore.setState({
         status: COMMAND_SAVED,

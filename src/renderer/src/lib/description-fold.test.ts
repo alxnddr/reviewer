@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 import { isDescriptionOpen, setDescriptionOpen } from "./description-fold";
 
-// The description fold's memory: folded until the reader opens it, then open for that pull request
-// alone, however its name is cased, until they close it.
-
 describe("the description fold", () => {
   it("remembers an opened description per pull request, case-folded", () => {
     const pr = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);

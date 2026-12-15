@@ -42,17 +42,9 @@ import { useReviewStore } from "@/stores/review";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 
-// What the window is when it holds no review: two columns under one search field. Left, wide,
-// the reader's pull requests (or, while gh is not connected, the way to connect it); right,
-// narrow, the newest reviews and the two errands that are not about a pull request. The layout is
-// decided from gh's state once main has said it, and the left column is held blank before that,
-// so the page never rearranges under the reader.
-
-/** The window width under which the reviews column narrows to a fixed 232px. */
 const NARROW_QUERY = "(max-width: 1023px)";
 
 type StartScreenProps = {
-  /** A failed open has no session pane to report in; this screen carries it. */
   failure: GitFailure | null;
 };
 
@@ -70,16 +62,12 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const login = view.kind === "connected" ? view.login : null;
   const now = useCoarseNow();
   const compact = useMediaQuery(NARROW_QUERY);
-  // Local, not in the store: every start tab keeps its own half-typed query.
   const [query, setQuery] = useState("");
   const pageRef = useRef<HTMLDivElement>(null);
 
-  // The reviews on disk, read when the screen is entered and again when a review arrives as a tab
-  // (`rvw emit` while the reader looks), so its pull request's row turns to Ready.
   useEffect(() => {
     void refreshRecents();
   }, [refreshRecents, sessionCount]);
-  // The reader's branches, when the screen is entered, and past main's memo when a review arrives.
   const loadBranches = useLocalBranchesStore((state) => state.load);
   const refreshBranches = useLocalBranchesStore((state) => state.refresh);
   const branchScan = useLocalBranchesStore((state) => state.scan);
@@ -92,9 +80,6 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
     }
     arrivals.current = sessionCount;
   }, [sessionCount, loadBranches, refreshBranches]);
-  // The queue, for the login gh is signed in as, when the screen is entered, when that login
-  // changes, and whenever the store holds nothing for it (`unasked`): an ask for another login
-  // leaves no entry for this one, and nothing else would ask again.
   const unasked = login !== null && queueFor(entry, login) === null;
   useEffect(() => {
     if (booted && login !== null) {
@@ -103,8 +88,6 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   }, [booted, login, unasked, loadQueue]);
   const queue = login === null ? null : queueFor(entry, login);
   const answer = queue?.phase === "loaded" ? queue.value : null;
-  // Archived pull requests and reviews leave their lists for the columns' Archived entries; the
-  // queue still joins every review, so archiving a review does not change its pull request's stage.
   const [rows, archivedRows] = useMemo(() => {
     if (answer === null) {
       return [[], []];
@@ -146,8 +129,6 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const pastedInfo = usePullRequestFactsStore((state) =>
     pastedPr === null ? null : (state.facts[factsKey(pastedPr)]?.info ?? null),
   );
-  // GitHub is asked about a pasted pull request once, and again when its answer is as old as the
-  // focus refresh allows, since the head it holds decides the row's stage.
   useEffect(() => {
     if (login === null || pastedPr === null) {
       return;
@@ -185,8 +166,6 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   const shownRows = pasted?.kind === "queued" ? pasted.rows : matchedRows;
   useQueueSeen(queue, login !== null && !searching);
 
-  // Nothing until the store has answered: a relaunch that restores a session resolves within a
-  // frame or two, and a "nothing open" screen in front of three restored tabs would be a lie.
   if (!booted) {
     return <div className="h-full bg-background" />;
   }
@@ -198,7 +177,6 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
         pageRef.current?.querySelector<HTMLElement>("[data-start-row]")?.focus();
         break;
       case "Enter":
-        // A pasted address draws one pull request; Enter takes its row's one action.
         if (pastedPr !== null) {
           event.preventDefault();
           pageRef.current?.querySelector<HTMLElement>("[data-row-primary]")?.click();
@@ -285,12 +263,10 @@ export function StartScreen({ failure }: StartScreenProps): ReactElement {
   );
 }
 
-/** The press main made when it reviewed `pr` automatically, or null. */
 function autoPressFor(start: AutoStart | null, pr: PullRequest): QueuePress | null {
   return start !== null && samePullRequest(start.pullRequest, pr) ? autoPress(start) : null;
 }
 
-/** The later of the reader's press and main's, as one stage reads one press. */
 function newestPress(mine: QueuePress | null, main: QueuePress | null): QueuePress | null {
   if (mine === null || main === null) {
     return mine ?? main;
@@ -311,8 +287,6 @@ function branchRun(
   return run === null ? null : { startedAt: Date.parse(run.startedAt), ended: !runIsOut(run) };
 }
 
-/** The rows a query matches: every word somewhere in the title, the repository, the number or
- * the author. */
 function filterRows(rows: readonly QueueRow[], query: string): readonly QueueRow[] {
   const words = query
     .toLowerCase()

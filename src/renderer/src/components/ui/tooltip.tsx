@@ -6,11 +6,6 @@ import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { useOverflowing } from "@/lib/use-overflowing";
 import { cn } from "@/lib/utils";
 
-/** The one hover delay the whole app uses. Long enough that crossing a dense list
- * (a tab strip, a file group, a commit list) doesn't trail popups behind the
- * pointer, short enough to read as an answer to hovering rather than an accident.
- * This is what makes the kit's tooltip usable where a native `title` was before:
- * the browser's own delay is neither tunable nor consistent. */
 const TOOLTIP_DELAY_MS = 700;
 
 function TooltipProvider({ delay = 0, ...props }: TooltipPrimitive.Provider.Props) {
@@ -44,8 +39,6 @@ function TooltipContent({
       <TooltipPrimitive.Positioner
         align={align}
         alignOffset={alignOffset}
-        // Defaults to the trigger; pass an anchor when the trigger is stretched
-        // for hit-target reasons and the popup should track its content instead.
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}
@@ -68,32 +61,16 @@ function TooltipContent({
 }
 
 type TooltipHintProps = {
-  /** What the popup says. Nothing is rendered — not even a trigger — when this is
-   * empty, so a row with no overflow text to recover stays inert. */
   content: ReactNode;
-  /** The element the hint hangs off: it becomes the trigger itself (Base UI merges
-   * the trigger's handlers onto it), so no extra wrapper enters the layout. */
   children: ReactElement<Record<string, unknown>>;
-  /** For hints that only recover clipped text: the popup opens only while the
-   * trigger is actually eliding something. A tooltip that repeats text already
-   * fully on screen is noise, so every truncate-recovery site sets this — leave it
-   * off only when the popup says something the row does not. */
   whenTruncated?: boolean;
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
-  /** Anchor the popup to something other than the trigger — a stretched hit target
-   * whose popup should track a narrower element, or vice versa. */
   anchor?: RefObject<HTMLElement | null>;
-  /** Suppress the popup without changing the tree (mid-drag, mid-edit). */
   disabled?: boolean;
   className?: string;
 };
 
-/** The replacement for a native `title`: the kit's tooltip on the app's shared
- * delay, wrapping whatever element carried the attribute. The delay rides on the
- * trigger rather than a Provider — a provider shared across a list has its
- * triggers contend for one active slot, and one per hint is a wrapper per row for
- * nothing. */
 function TooltipHint({
   content,
   children,
@@ -104,12 +81,8 @@ function TooltipHint({
   disabled = false,
   className,
 }: TooltipHintProps): ReactElement {
-  // Typed as the button Base UI's trigger nominally renders, whatever element the
-  // caller actually supplies — measuring only needs an HTMLElement.
   const triggerRef = useRef<HTMLButtonElement>(null);
   const empty = disabled || content === null || content === undefined || content === "";
-  // Measured only while the hint is one that arms on clipping: an always-on hint has
-  // nothing to gate, so it never pays for an observer.
   const truncated = useOverflowing(
     triggerRef,
     typeof content === "string" ? content : null,
@@ -121,9 +94,6 @@ function TooltipHint({
   }
   return (
     <Tooltip>
-      {/* The trigger stays mounted (and measured) even while muted, so the popup
-          arms itself the moment the text starts clipping — a narrowed rail must not
-          need a re-mount to become recoverable. */}
       <TooltipTrigger
         ref={triggerRef}
         delay={TOOLTIP_DELAY_MS}

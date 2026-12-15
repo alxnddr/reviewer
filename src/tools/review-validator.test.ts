@@ -23,8 +23,6 @@ import { OVERVIEW_WORD_BUDGET } from "./review-words";
 import type { DiagramCheckers } from "../shared/diagrams";
 import type { HeadFile, HeadLookup } from "../shared/head-file";
 
-/** The artifact as authored — the shape these fixtures write, before the parse fills in
- * `ranges`/`children`. */
 type Draft = {
   repo: string;
   base: string;
@@ -50,8 +48,6 @@ function validArtifact(overrides: Partial<Draft> = {}): Draft {
           {
             label: "Leaf",
             summary: "child",
-            // A resolving link plus an inert code span: only the broken-link case is a
-            // problem, so the code span must not be flagged.
             description: "Touches [bar](src/bar.ts) via `helper`.",
             ranges: [{ file: "src/bar.ts", side: "additions", startLine: 2, endLine: 2 }],
           },
@@ -66,11 +62,6 @@ function kinds(problems: ValidationProblem[]): string[] {
   return problems.map((problem) => problem.kind);
 }
 
-/** Parse the untrusted bytes, then place every anchor against the artifact's own embedded
- * patch — the frozen path the CLI takes for an imported artifact that still carries one, and
- * the exact composition (`parseReviewArtifact` + `validatePlacement`) the refs-only path runs
- * against a re-derived diff. Collapses the two steps into one `{ ok }` report so each case
- * asserts the same shape the app anchors against. */
 function validate(bytes: string): ValidationReport {
   const parsed = parseReviewArtifact(bytes);
   if (!parsed.ok) {
@@ -110,9 +101,6 @@ describe("nearestPlace: the one place a missed anchor most likely meant", () => 
 });
 
 describe("parseReviewArtifact, on a key the review has no place for", () => {
-  // The app opens this artifact and says it left `focus` and `visual` out
-  // (`shared/review.test.ts`); the gate `rvw emit` and `rvw check` run still refuses it, so an
-  // author's typo is an error they see, never a field the reader is told was dropped.
   it("refuses a layer's unknown keys, as the guided build wrote them", () => {
     const guidedLayer = {
       label: "Leaf",
@@ -132,8 +120,6 @@ describe("parseReviewArtifact, on a key the review has no place for", () => {
 });
 
 describe("parseReviewArtifact, on a file nested deeper than any review", () => {
-  // zod's parse follows `children` by recursion and ran out of stack on an outline 10000 deep,
-  // so the parse threw where this function promises a problem. The depth is checked first.
   it("reports the depth as a problem instead of throwing", () => {
     const levels = 10_000;
     const outline = `${'{"label":"Group","children":['.repeat(levels)}{"label":"Leaf"}${"]}".repeat(levels)}`;
@@ -183,11 +169,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
   });
 
   it("agrees with the app that a range across a hunk boundary does not place, but each half does", () => {
-    // Both sides of one rule: the gate runs the app's own `resolveAnchor`, so a range
-    // spanning the collapsed context between two hunks — the range the surface's `+`
-    // clamps away rather than author — is refused here too, while the two halves it
-    // clamps to place. An agent hears about it before handing the review over, instead
-    // of the reader finding the comment pinned to the file header.
     const artifact = validArtifact({
       patch: TWO_HUNKS_PATCH,
       comments: [
@@ -212,7 +193,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
       {
         kind: "commentAnchorOutdated",
         anchor: { file: "src/two-hunks.txt", side: "additions", startLine: 5, endLine: 28 },
-        // Both halves it would place in, which is the whole fix: split it or pick one.
         nearestHunks: [
           { startLine: 1, endLine: 6 },
           { startLine: 27, endLine: 33 },
@@ -222,11 +202,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
   });
 
   it("places a comment authored before a rename, and still fails a layer range on the old path", () => {
-    // The app hosts the comment on the renamed file (deletions are old-file
-    // coordinates, so the anchor is untouched by the rename) — the gate must agree.
-    // A layer range on the same old path is a different story: the app's layer scroll
-    // only finds a file by its current path, so passing it would green-light a
-    // walkthrough stop the reader cannot reach.
     const artifact = validArtifact({
       patch: RENAMES_PATCH,
       comments: [
@@ -306,8 +281,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     const report = validate(JSON.stringify(artifact));
     expect(report.ok).toBe(false);
     if (report.ok) return;
-    // Only the unresolved one is a problem: the link that names a file in the diff
-    // renders as a live chip and passes.
     expect(report.problems).toEqual([
       {
         kind: "unresolvedLink",
@@ -327,8 +300,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     expect(validate(JSON.stringify(artifact)).ok).toBe(true);
   });
 
-  // The whole point of gating a line reference: it is the one "related location" that is
-  // proven to exist in the change, on both sides, by the same resolver a comment uses.
   it("passes a line reference that places, on either side", () => {
     const artifact = validArtifact({
       overview: {
@@ -358,8 +329,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     ]);
   });
 
-  // The file is in the diff, so the old reading — the suffix as part of the filename —
-  // would have reported a missing file the author never named.
   it("flags a suffix that is not a line range as malformed, naming it as written", () => {
     const artifact = validArtifact({
       layers: [
@@ -386,9 +355,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     ]);
   });
 
-  // Only an inline `[label](path)` is a reference the gate checks and the postable rewrite
-  // replaces, so a path behind a definition would pass both and post as a broken link. The form
-  // is refused at every prose site, whichever way the definition is used.
   it("refuses a reference-style definition to a path, in every prose site", () => {
     const anchor = { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 } as const;
     const artifact = validArtifact({
@@ -411,7 +377,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     const report = validate(JSON.stringify(artifact));
     expect(report.ok).toBe(false);
     if (report.ok) return;
-    // The web definition is no reference and passes; each path one is refused as a form.
     expect(report.problems).toEqual([
       {
         kind: "malformedReference",
@@ -440,8 +405,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     );
   });
 
-  // `postable` is the one comment prose the gate reads: once posted, a dead reference there is
-  // a broken link on the code host rather than a muted chip in the app.
   it("holds a comment's postable to the reference rules, located by the comment's anchor", () => {
     const anchor = { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 } as const;
     const artifact = validArtifact({
@@ -513,8 +476,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     const report = validate(JSON.stringify(artifact));
     expect(report.ok).toBe(false);
     if (report.ok) return;
-    // A file absent from the patch funnels through the same `null` fileDiff path as an
-    // out-of-hunk range, so both surface as layerRangeOutdated at the layer's ordinal.
     expect(report.problems).toContainEqual({
       kind: "layerRangeOutdated",
       layer: "1",
@@ -568,8 +529,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     ]);
   });
 
-  // The hint is the part of a refusal that saves a round trip: without it the author's next
-  // call is `rvw diff`, to read off numbers the gate was already holding.
   it("says where a misplaced anchor would place, so the fix needs no second look at the diff", () => {
     const artifact = validArtifact({
       patch: TWO_HUNKS_PATCH,
@@ -597,7 +556,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
     const report = validate(JSON.stringify(artifact));
     expect(report.ok).toBe(false);
     if (report.ok) return;
-    // Hunks sit at 10, 30, 50…; the four nearest 401-402 are 370, 390, 410 and 430.
     expect(report.problems).toEqual([
       {
         kind: "commentAnchorOutdated",
@@ -651,9 +609,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
   });
 
   it("reports a descending range as a schema problem, at the endLine that has to change", () => {
-    // A valid side isolates the range refine: `side: "old"` would fail the enum first
-    // and short-circuit before `rangeIsAscending` ever runs (review.ts), so this is the
-    // only fixture that proves a descending range is rejected on its own.
     const artifact = {
       ...validArtifact(),
       comments: [
@@ -669,8 +624,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
   });
 
   it("reports a diff with no changes as the missing-patch problem", () => {
-    // A patch that parses to no file has no diff to place anchors against; an absent one
-    // (JSON.stringify drops the `undefined`) takes the same route.
     expect(validate(JSON.stringify({ ...validArtifact(), patch: undefined }))).toEqual({
       ok: false,
       problems: [{ kind: "missingPatch" }],
@@ -678,9 +631,6 @@ describe("parseReviewArtifact + validatePlacement", () => {
   });
 });
 
-// What is left of the outline contract once `children` carries the shape: a depth the
-// reader can follow, and every layer reaching some code. Dangling parents, cycles, and a
-// mis-ordered array are gone — nesting cannot express them.
 describe("the outline contract", () => {
   const group = (label: string, children: ReviewLayerDraft[] = []): ReviewLayerDraft => ({
     label,
@@ -708,9 +658,6 @@ describe("the outline contract", () => {
   });
 
   it("refuses nesting past the depth cap, naming the shallowest offender once per chain", () => {
-    // Eight levels: five legal, then three that are not. One authoring mistake reads as one
-    // problem — the first layer past the cap — rather than one per layer below it, which
-    // would hand an agent the same fix three times over.
     const chain = group("l1", [
       group("l2", [
         group("l3", [group("l4", [group("l5", [group("l6", [group("l7", [stop("l8")])])])])]),
@@ -720,9 +667,6 @@ describe("the outline contract", () => {
       { kind: "nestingTooDeep", layer: "1.1.1.1.1.1", depth: 6 },
     ]);
 
-    // Once per *chain*, not once per outline: a layer that branches below the cap is two
-    // separate things to unnest, and an agent told about only the first would have to re-run
-    // the gate to discover the second.
     const branching = group("l1", [
       group("l2", [group("l3", [group("l4", [group("l5", [stop("l6a"), stop("l6b")])])])]),
     ]);
@@ -733,8 +677,6 @@ describe("the outline contract", () => {
   });
 
   it("refuses a layer that reaches no code at all, at any depth", () => {
-    // A range-less layer is fine when something under it has ranges; alone it is an
-    // outline entry with no review behind it.
     expect(problemsFor([group("Group", [stop()])])).toEqual([]);
     expect(problemsFor([group("Group"), stop("Elsewhere")])).toContainEqual({
       kind: "layerWalksNothing",
@@ -790,7 +732,6 @@ describe("the overview's because and about", () => {
 });
 
 describe("the document tier", () => {
-  /** The problems a draft's overview body and one layer's description raise. */
   function problemsOf(body: string, description?: string): ValidationProblem[] {
     const artifact = validArtifact({
       overview: { title: "Tour", body },
@@ -846,8 +787,6 @@ describe("the document tier", () => {
   });
 
   it("gives a generic type or a comparison in running text the backtick hint, whatever state the tokenizer failed in", () => {
-    // Each fails in a different tokenizer state: inside a name (`,`), as an unclosed
-    // PascalCase tag, at the end of the text inside an attribute name.
     for (const body of ["Use Map<string, number> here.", "Use Array<Foo> here.", "if a<b then"]) {
       const [problem] = problemsOf(body);
       expect(problem?.kind).toBe("documentSyntax");
@@ -927,7 +866,6 @@ describe("the document tier", () => {
   });
 
   it("passes a <Diff> whose range sits inside one hunk, in either field and inside a list", () => {
-    // TWO_FILE_PATCH: src/foo.ts new lines 10–14 (one hunk), old lines 10–12.
     const slice = "<Diff at='src/foo.ts:11-13' title='The three new lines' />";
     const listed = "1. The change itself\n   <Diff at='src/foo.ts:11@deletions' />";
     expect(problemsOf(`Intro.\n\n${slice}\n\n${listed}`, slice)).toEqual([]);
@@ -966,7 +904,6 @@ describe("the document tier", () => {
   });
 
   it("does not place the location of a <Diff> the catalog already refused", () => {
-    // A slice with content is one problem — the content — not two.
     expect(kinds(problemsOf("<Diff at='src/gone.ts:1'>\nx\n</Diff>"))).toEqual(["documentTag"]);
   });
 
@@ -1076,9 +1013,6 @@ describe("reviewWarnings", () => {
 });
 
 describe("diagram fences", () => {
-  /** A stand-in drawer: refuses a source holding `bad` (at the line it is on, or nowhere for
-   * `bad!`), and otherwise finds a hand-written colour on every line holding `#`. The validator
-   * only routes verdicts, so what it is tested with is a drawer whose verdicts are obvious. */
   const diagrams: DiagramCheckers = {
     reladraw: (source) => {
       const lines = source.split("\n");
@@ -1217,7 +1151,6 @@ describe("diagram fences", () => {
 });
 
 describe("code outside the diff, read at the head", () => {
-  /** A head that holds the files named, and records every path it was asked about. */
   function headWith(files: Record<string, HeadFile>): { head: HeadLookup; asked: string[] } {
     const asked: string[] = [];
     return {
@@ -1239,8 +1172,6 @@ describe("code outside the diff, read at the head", () => {
     "src/flaky.ts": { kind: "unread" },
   };
 
-  /** The problems an artifact raises with `body` as its overview and `postable` on its comment,
-   * against a head that holds `HEAD_FILES` — or against no head at all. */
   function problemsOf(
     body: string,
     options: { postable?: string; head?: HeadLookup | null } = {},
@@ -1285,7 +1216,6 @@ describe("code outside the diff, read at the head", () => {
         head,
       }),
     ).toEqual([]);
-    // The lookup is the shell's to remember (`cli/head-files.ts`); here every ask is recorded.
     expect(asked).toEqual(["src/acks.ts", "src/acks.ts"]);
   });
 
@@ -1401,7 +1331,6 @@ describe("code outside the diff, read at the head", () => {
         },
       ),
     ).toEqual([]);
-    // A `<Code>` of a changed file still reads the head: its rule is the head, not the hunk.
     expect(asked).toEqual(["src/acks.ts", "src/foo.ts"]);
   });
 
@@ -1504,7 +1433,6 @@ describe("<Compare>: two ranges, each in a hunk or at the head", () => {
   });
 
   it("reads a new-side range of a changed file outside its hunks at the head, as the file now is", () => {
-    // src/foo.ts:1-3 is in the file but in no hunk: the head is where its lines are.
     const reads: string[] = [];
     const parsed = parseReviewArtifact(
       JSON.stringify(
@@ -1607,7 +1535,6 @@ describe("<Compare>: two ranges, each in a hunk or at the head", () => {
 });
 
 describe("<Finding>: a comment named by its place", () => {
-  // TWO_FILE_PATCH places src/foo.ts additions 10-14 in one hunk.
   const comments = [
     { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13, body: "**Lost ack**" },
     { file: "src/foo.ts", side: "additions", startLine: 12, endLine: 12, body: "**Off by one**" },
@@ -1856,8 +1783,6 @@ describe("<Chapter>: a layer named by its label", () => {
     );
   });
 
-  // A button inside a button: invalid DOM, and one click that runs two navigations — the inner
-  // one closing the document, the outer arriving to find it closed and ending the trip.
   it("refuses a link inside a <Chapter>, a <Chapter> inside one, and one inside a [label](…)", () => {
     const at = "<Chapter label='Subscription contract'>";
     const problems = problemsOf(
@@ -1900,7 +1825,6 @@ describe("<Chapter>: a layer named by its label", () => {
     ]);
   });
 
-  // `[words][ref]` resolves through its definition to the same anchor as `[words](…)`.
   it("refuses a reference-style link inside a <Chapter>, and a <Chapter> inside one", () => {
     const definition = "\n\n[docs]: https://example.com";
     const problems = problemsOf(

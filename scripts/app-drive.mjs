@@ -63,154 +63,11 @@ import {
   until,
 } from "./app-drive-lib.mjs";
 
-// Drives the built app — main process, IPC, real git, the real spawn path for `gh` — through
-// named scenarios, so a change to the GitHub features can be seen working in the app itself and
-// not only in the browser preview, which has no main process.
-//
-//   bun run build && node scripts/app-drive.mjs <outDir> <scenario>...
-//
-// Each scenario launches its own app (some launch it again on the same userData), saves
-// `<scenario>-*.png` and `<scenario>.json` (what it saw: texts, the status main answered, the URLs
-// the app asked the OS to open, every `gh` command line, any request to GitHub it blocked),
-// `<scenario>.gh-calls.json` (each `gh` run's argv and stdin, nothing of its environment) and
-// `<scenario>.main.log` (main's stdout and stderr), closes the app and checks that neither it nor
-// any `gh` it ran is still alive, and that every process under it just before it quit is gone
-// once its helpers have had a moment to follow it out — except a process group the scenario says
-// is meant to outlive the app (the reader's command in `command-outlives-quit`), which the driver
-// waits for instead and reports whether it ended. Every scenario that ran `gh` also holds each command line to the
-// fixed forms `gh/call.ts` writes and each GraphQL body to `graphql-documents.ts`. A scenario that
-// cannot run says why in its JSON; `passed` is true only for checks it saw pass. Exit 0 when every
-// scenario passed or was skipped (`ssh-alias`, on a machine it cannot run on), 1 when one did not,
-// 2 when the driver itself could not start.
-//
-//   no-gh       no gh anywhere: what `github:status` answers (`notInstalled`), and what
-//               Settings ▸ GitHub draws for it: the account's sentence (read by its id; missing
-//               fails), the two steps with their commands, and the three other sections.
-//   gh-ready    a stand-in gh signed in as `octocat` on the login shell's PATH: the status reads
-//               connected with that login, the account names it and `gh auth switch`, and Review
-//               Pull Request… draws no inbox: the start screen's queue is the reader's list.
-//   pr-session  a review emitted by the real CLI with `--pr acme/widget#42`, opened the way
-//               `rvw open` opens one (on the app's argv): the Summary, its callout saying the
-//               pull request's head moved two commits past the reviewed one, which the review
-//               does not cover (the stand-in serves the pull request and the compare), its facts
-//               line and the rail's bar spelling the branches alike, the CLI notice — up exactly when the files main
-//               reads say it should be, and then not overlapping the name line — the tab, the
-//               rail's bar, File ▸ Open Pull Request on GitHub enabled, and the URL `g` asks the
-//               OS to open.
-//   cli-notice  pr-session again with `HOME` a scratch directory whose `~/.local/bin/rvw` is
-//               someone else's launcher, so the notice must be up on any machine: it is, it says
-//               so, and it does not cover the pull request block's name line. No file under the reader's home is
-//               read or written for it, and Fix is never pressed.
-//   ssh-alias   a checkout whose origin is `git@<alias>:acme/aliased.git`, where `<alias>` is a
-//               `Host` in the reader's own `~/.ssh/config` that `ssh -G` resolves to github.com:
-//               the app's locate for `acme/aliased#1` finds it, by asking `/usr/bin/ssh -G` what
-//               the alias stands for (ssh reads its configuration and connects to nothing). It
-//               reads the reader's ssh configuration and writes nothing: OpenSSH takes
-//               `~/.ssh/config` from the account's home directory, not from `$HOME`, so no scratch
-//               directory can stand in for it. The driver reads that file's `Host` lines (not the
-//               files it `Include`s) to find an alias, and asks `ssh -G` about each, which runs any
-//               `Match exec` the reader's configuration names, as every `git fetch` from such a
-//               remote does. On a machine with no such alias the scenario reports `skipped`, which
-//               is neither a pass nor a failure.
-//   keys-and-menus
-//               File ▸ Open Pull Request on GitHub disabled on the start screen and on a review
-//               that names no pull request (where `g` opens nothing), `⇧G` on a file of a pull
-//               request's review asking for that file in the pull request's Files view, and the
-//               Settings ▸ GitHub link in the inbox's sentence opening Settings on the GitHub tab.
-//
-// The scenarios that post, fetch and make worktrees, and those of the activity lines under a pull
-// request's name, are `app-drive-github.mjs`'s (`post-through-gh`, `diff-restore-short`,
-// `diff-restore-long`, `history`, `post-stopped-last`, `post-stopped-partway`, `post-stopped-submitted`,
-// `post-stopped-already-pending`, `review-pull-request`,
-// `fetch-new-commits`, `pr-activity`, `pr-activity-withheld`,
-// `focus-refresh`, `sign-in-lost`, `gh-states`, `review-queue`, `queue-review`, `queue-re-review`,
-// `queue-no-checkout`, `queue-no-history`); its header says what each proves and what
-// stands in for GitHub there. The two `diff-restore` ones are there because the short one needs
-// post-through-gh's review, and `history` beside them because it reuses the long one's. The reader's command's are `app-drive-command.mjs`'s
-// (`command-confirm`, `command-run`, `command-fail`, `command-outlives-quit`): saved through main's
-// own dialog, run by Review in the reader's login shell, failing, refused, outliving the app and
-// stopped, on a scratch machine of recorders. A review's two forms, a `.reviewer` folder and its
-// `.reviewer.zip`, opened and compared, are `app-drive-forms.mjs`'s
-// (`review-forms`). The Summary end to end, from a review the built `rvw` wrote verb by verb —
-// what it says, a row opened, marked, opened in the diff and returned to, `o` and `⇧O`, a
-// relaunch, and Post from a row on a pull request's review — is `app-drive-summary.mjs`'s
-// (`summary`). The tab strip's close buttons, crowded and given room back, are
-// `app-drive-tabs.mjs`'s (`tab-close`). Main's background check of the review queue is
-// `app-drive-watch.mjs`'s (`queue-watch`, `queue-watch-sleep`, `queue-watch-banner`,
-// `queue-watch-paused`): turned on and off, told by the Dock and by a banner, the rows marked
-// New, a click on the notification, sleep and the screen lock, and gh not connected, with main's
-// notification and Dock replaced by recorders, so nothing is shown on the machine, and every check
-// after the first reached by a sleep and a wake, so no product constant is shortened.
-//
-// **Every screenshot is of a still screen.** The shot first moves the pointer to a spot with no
-// control or tooltip trigger under it and waits for every tooltip to close (`app-drive-lib.mjs`'s
-// `restPointer`): a shot once caught the tooltip of the button the pointer had last clicked. Then
-// it waits until no finite animation or transition runs and no closed dialog is still mounted
-// (`settle`): a dialog fades and zooms in and out, and a shot taken during it showed two dialogs
-// at once, or a tab and a chevron in the state they were leaving. A shot with a tooltip still open,
-// or the screen never settled for, still saves, and fails a check that says what was there.
-//
-// **The gh is a stand-in.** `src/main/github/gh-stand-in.mjs`, the tests' own, run in place behind
-// a launcher written here with a table of canned answers beside it — `gh-fixture.ts` cannot be
-// imported from plain node (TypeScript, extensionless imports). It answers `--version`, `auth
-// status` and the `api` calls a scenario lists, and refuses anything else. No real gh is run.
-//
-// **Nothing reaches GitHub.** The app is started with Chromium's `--host-resolver-rules` mapping
-// github.com and its subdomains to "not found", which holds from the first instruction, for main's
-// `net.request` and the window alike; and once it is up, main's default session cancels and
-// records any request to those hosts, so a scenario that tried one says so in its JSON.
-// `shell.openExternal` is replaced in main by a recorder, so no browser opens either, and so is
-// `dialog.showMessageBox`, answered Cancel unless the scenario queued another press. The
-// scenarios are chosen so none should try: no GitHub username is set where gh is not ready
-// (the inbox would search anonymously), and a review whose comments carry a `postable` (which
-// sends the app to GitHub for its diff check) is opened only with the stand-in gh ready. The one
-// exception is a scenario that is about what an anonymous reader's app asks: it names the
-// requests it expects cancelled (`blocked`) and checks them itself, and any other fails it. git's
-// side of GitHub is a local bare repository behind `url.<path>.insteadOf` in a scratch git config
-// handed to the launched app alone (`GIT_CONFIG_GLOBAL`, which the app's git runner passes
-// through), never the reader's.
-//
-// **What it reads of the reader's, and what it never writes.** Every launch runs with a scratch
-// `HOME` of its scenario's own and `SHELL=/bin/sh`, and without `XDG_CONFIG_HOME`. What follows
-// `HOME` in the app follows it there: main's probe for gh — the account's login shell
-// (`os.userInfo().shell`, which `$SHELL` does not change) run as `-ilc` with the environment main
-// builds — reads the system's startup files under `/etc` and none of the reader's, since every
-// `~/.z*` and `~/.bash*` it looks for is under the scratch `HOME`; the CLI notice looks for rival
-// `rvw`s in the scratch `~/.local/bin` and `~/bin`; git finds no global config there, or the
-// scratch one a scenario hands it (`GIT_CONFIG_GLOBAL`). Each scenario's JSON checks that every gh
-// the app ran had the scratch `HOME`. Each launch gets its own scratch userData through Electron's
-// own `--user-data-dir`, which an unpackaged run honours after `app.setName` — every store,
-// progress record, worktree, Chromium cache and the single-instance lock move with it — and the
-// driver checks `app.getPath("userData")` before it does anything, quitting the app if it is not
-// the scratch one. `RVW_HOME` points the CLI's reviews directory, and the app's recents, at a
-// scratch directory too. Still read: `ssh-alias` reads the reader's ssh configuration (its entry
-// above says why it must), and the owner listing below stats the reader's files. A scenario whose
-// app copies holds the clipboard first (`holdClipboard`): when everything on it is a format
-// Electron can write back, it is kept in memory and put back before the app quits, and the JSON
-// says whether every format and content came back; when it holds anything else, nothing writes to
-// the system clipboard at all, the window's copies go to a list in the page, and the JSON says the
-// system clipboard was not checked. The one path nothing moves is `app.getPath("logs")`
-// (`~/Library/Logs/Reviewer`), written only if main crashes. Everything scratch is under one temp
-// directory, removed at the end, after every app is quit — a launch that fails after Electron
-// started quits its app before it throws; `--keep` leaves the directory and prints where. Before
-// the first scenario and after the last, the driver lists by stat alone what of the reader's own
-// it could touch — the app's userData and logs, `~/.rvw`, `~/.gitconfig`, `~/.local/bin/rvw` —
-// into `owner-<name>-before.txt` and `-after.txt`, with the lines that differ in
-// `owner-<name>.diff`, and says whether any differ. A difference is reported, not failed on: the
-// reader's own Reviewer may be running. The driver never presses the CLI notice's Fix.
-
-/** The pull request ssh-alias locates, on the repository its alias remote names. */
 const ALIAS_PR = { host: "github.com", owner: "acme", repo: "aliased", number: 1 };
-/** One no known checkout has a remote for. */
 const CONTROL_PR = { host: "github.com", owner: "acme", repo: "elsewhere", number: 1 };
 
-/** The account's ssh configuration. OpenSSH reads `~/.ssh/config` from the home directory in the
- * password database, not from `$HOME`. */
 const SSH_CONFIG = join(userInfo().homedir, ".ssh", "config");
-/** A host the app asks ssh about (`shared/node/ssh-host.ts`'s `SSH_ALIAS`): a concrete name, no
- * pattern, nothing ssh could read as an option. */
 const SSH_ALIAS = /^[A-Za-z0-9][A-Za-z0-9.-]*$/u;
-/** The inbox rows the stand-in serves for gh-ready: one public, one in a private repository. */
 const INBOX_ROWS = [
   {
     owner: "acme",
@@ -228,16 +85,11 @@ const INBOX_ROWS = [
   },
 ];
 
-/** GitHub's head in the pr-session scenario: a commit past the one the review read. */
 const MOVED_HEAD = "e".repeat(40);
 
-/** Where main looks for an `rvw` that answers before its own (`main/cli-install.ts`'s
- * `shadowDirs`), under a home directory. */
 const SHADOW_DIRS = [".local/bin", "bin"];
 const HOMEBREW_RVW = "/opt/homebrew/bin/rvw";
 const INSTALLED_RVW = "/usr/local/bin/rvw";
-
-// --- fixtures --------------------------------------------------------------------------------
 
 function inboxBody() {
   const updated = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d+Z$/u, "Z");
@@ -270,9 +122,6 @@ function buildFixtures(scratch) {
   const repo = makeRepo(join(scratch, "widget"));
   const prArtifact = emitReview(scratch, rvwHome, repo, DRAFT, ["--pr", "acme/widget#42"]);
 
-  // A clone whose origin ssh-alias points at an ssh host alias — the URL is set, never fetched —
-  // and back at the fixture repository after. A review of it in the scratch reviews directory is
-  // how the app comes to know the checkout (recents).
   const clone = join(scratch, "alias-clone");
   git(scratch, "clone", "-q", repo.path, clone);
   const plainArtifact = emitReview(scratch, rvwHome, { ...repo, path: clone }, DRAFT, []);
@@ -284,12 +133,10 @@ function buildFixtures(scratch) {
     prArtifact,
     plainArtifact,
     clone: realpathSync(clone),
-    /** Fixtures only some scenarios need, built by the first that asks and shared after. */
     shared: new Map(),
   };
 }
 
-/** The pr-session stand-in: GitHub's head two commits past the reviewed one. */
 function movedTable(fixtures) {
   return signedInTable({
     [PR_ENDPOINT]: [jsonAnswer(pullRequestJson({ head: MOVED_HEAD, baseSha: fixtures.repo.base }))],
@@ -299,13 +146,8 @@ function movedTable(fixtures) {
   });
 }
 
-// --- scenarios -------------------------------------------------------------------------------
-
-/** The id of the CLI notice's strip (`CliBanner.tsx`). */
 const CLI_NOTICE_ID = "cli-notice";
 
-/** Settings ▸ GitHub, opened through the app menu: the connection sentence, and the panel's text
- * as lines. */
 async function readGitHubSettings(run) {
   const opened = await clickMenu(run.app, ["Reviewer", "Settings…"]);
   run.observe("settingsOpenedFromMenu", opened);
@@ -326,10 +168,6 @@ function bridgeStatus(page) {
   return page.evaluate(() => window.reviewer.getGitHubStatus());
 }
 
-/** Whether main should be showing the CLI notice, worked out here from the files it reads
- * (`main/cli-install.ts`'s `cliStatus`): no launcher at /usr/local/bin, or an `rvw` in one of the
- * directories a shell searches first that does not run this checkout's bundle. The marker is the
- * shim's own line naming the bundle, which an app run from `appPath` writes and looks for. */
 function expectedCliNotice(home, appPath) {
   const marker = `RVW='${join(appPath, "dist", "rvw.js")}'`;
   const rivals = [...SHADOW_DIRS.map((dir) => join(home, dir, "rvw")), HOMEBREW_RVW].filter(
@@ -348,7 +186,6 @@ function expectedCliNotice(home, appPath) {
   return { installed, rivals, up: !installed || rivals.length > 0, marker };
 }
 
-/** The pull request identity block and the CLI notice, as boxes on screen. */
 function noticeBoxes(page) {
   return page.evaluate((noticeId) => {
     const box = (element) => {
@@ -370,8 +207,6 @@ function noticeBoxes(page) {
   }, CLI_NOTICE_ID);
 }
 
-/** The CLI notice is up exactly when the files main reads say it should be — waited for, since it
- * arrives after main answers — and, when up, takes its own height above the identity line. */
 async function checkCliNotice(run, home) {
   const expected = expectedCliNotice(home, run.where.appPath);
   run.observe("cliNoticeExpected", { home, appPath: run.where.appPath, ...expected });
@@ -383,8 +218,6 @@ async function checkCliNotice(run, home) {
       (status.shadowedBy !== null) === expected.rivals.length > 0,
     { status, expected },
   );
-  // Up: wait for it. Not up: give it the same chance to appear wrongly — the renderer asks main
-  // once on mount and again on focus, both long done by the time the overview's facts are drawn.
   const shown = await until(
     () => run.page.evaluate((id) => document.getElementById(id) !== null, CLI_NOTICE_ID),
     expected.up ? undefined : 2000,
@@ -415,7 +248,6 @@ async function checkCliNotice(run, home) {
   return boxes;
 }
 
-/** pr-session's run, with the home directory main reads for the CLI notice. */
 async function drivePullRequestSession(run, home) {
   const identity = run.page.locator('section[aria-label^="Pull request "]');
   const shown = await identity
@@ -505,7 +337,6 @@ async function drivePullRequestSession(run, home) {
   return notice;
 }
 
-/** A scratch home whose `~/.local/bin/rvw` runs some other bundle — never this checkout's. */
 function rivalHome(dir) {
   const bin = join(dir, ".local", "bin");
   mkdirSync(bin, { recursive: true });
@@ -517,12 +348,10 @@ function rivalHome(dir) {
   return dir;
 }
 
-/** A path's digest as GitHub's Files view keys a file (`lib/github-links.ts`'s `sha256Hex`). */
 function sha256Hex(text) {
   return createHash("sha256").update(text).digest("hex");
 }
 
-/** The host `ssh -G` says it would connect to for `alias`, lowercased, or null. */
 function sshHostname(alias) {
   const ssh = spawnSync("/usr/bin/ssh", ["-G", "--", alias], {
     encoding: "utf8",
@@ -536,9 +365,6 @@ function sshHostname(alias) {
   return lines.at(-1)?.[1]?.toLowerCase() ?? null;
 }
 
-/** A `Host` alias in the reader's ssh configuration that ssh resolves to github.com, or null when
- * there is none. Reads the file's own `Host` lines, not the files it `Include`s, and asks ssh
- * about each concrete one; writes nothing. */
 function githubSshAlias() {
   let text;
   try {
@@ -553,9 +379,6 @@ function githubSshAlias() {
   return [...new Set(aliases)].find((alias) => sshHostname(alias) === "github.com") ?? null;
 }
 
-/** Puts the stand-in's folder first on the PATH of the login shell main asks `command -v gh`
- * (`gh/shell-env.ts`), in every login file the shells here read, the way a reader's own install
- * would be found. Appended, so a scenario's own login files keep their lines. */
 function standInOnPath(appHome, dir) {
   const line = `export PATH='${dir}':"$PATH"\n`;
   for (const name of [".zprofile", ".bash_profile", ".profile"]) {
@@ -614,8 +437,6 @@ const SCENARIOS = {
         ],
         [QUEUE_KEY]: [queueAnswer([])],
       }),
-    // The stand-in still answers the old inbox's `@me` search, so a dialog that asked it would
-    // list the rows and fail the check: the start screen's queue is the reader's list.
     settings: () => ({}),
     run: async (run) => {
       const status = await bridgeStatus(run.page);
@@ -667,9 +488,6 @@ const SCENARIOS = {
   },
 
   "pr-session": {
-    // GitHub's head is past the commit the review read, two commits on: the overview's pull
-    // request block says so. The session is the fixture repository, not a worktree Review Pull
-    // Request… made, so the callout offers no fetch.
     standIn: movedTable,
     settings: () => ({}),
     argv: (fixtures) => [fixtures.prArtifact],
@@ -708,7 +526,6 @@ const SCENARIOS = {
       const alias = fixtures.shared.get("sshAlias");
       git(fixtures.clone, "remote", "set-url", "origin", `git@${alias}:acme/aliased.git`);
     },
-    // Back to the fixture repository, so no later scenario's locate asks ssh about the alias.
     teardown: (fixtures) => {
       git(fixtures.clone, "remote", "set-url", "origin", fixtures.repo.path);
     },
@@ -731,8 +548,6 @@ const SCENARIOS = {
         found !== null && realpathSync(found) === run.fixtures.clone,
         answer,
       );
-      // The control: a repository no known checkout has a remote for is not found, so the find
-      // above is the alias matching and not a locate that answers yes to anything.
       const control = await run.page.evaluate(
         (pullRequest) => window.reviewer.locatePullRequestCheckout({ pullRequest }),
         CONTROL_PR,
@@ -749,11 +564,8 @@ const SCENARIOS = {
 
   "keys-and-menus": {
     standIn: movedTable,
-    // First launch: no gh, so the inbox has nobody to ask about and says so with the link — and
-    // asks GitHub nothing.
     settings: () => ({}),
     run: async (run) => {
-      // The start screen: no review in front, so nothing to open on GitHub.
       await run.page.getByText(START_PAGE_MARK).first().waitFor();
       const onStart = await menuItem(run.app, "open-pull-request-on-github");
       run.observe("menuItemOnStartScreen", onStart);
@@ -799,7 +611,6 @@ const SCENARIOS = {
         await run.shot("settings-from-link");
       }
 
-      // A review that names no pull request: the item stays disabled and `g` opens nothing.
       await run.relaunch({ argv: [run.fixtures.plainArtifact] });
       await run.page.getByRole("button", { name: "Review the diff" }).waitFor();
       const onPlain = await menuItem(run.app, "open-pull-request-on-github");
@@ -810,13 +621,11 @@ const SCENARIOS = {
         onPlain,
       );
       await run.page.keyboard.press("g");
-      // Nothing to wait for: the press either asks main at once or never does.
       await run.page.waitForTimeout(1500);
       const openedOnPlain = await recorded(run.app);
       run.check("g opens nothing there", openedOnPlain.opened.length === 0, openedOnPlain.opened);
       await run.shot("plain-review");
 
-      // A review of the pull request, with the stand-in gh: ⇧G on the file j moves to.
       await run.relaunch({
         argv: [run.fixtures.prArtifact],
         settings: {},
@@ -857,8 +666,6 @@ const SCENARIOS = {
   ...BRANCH_SCENARIOS,
 };
 
-// main finds a gh installed at a fixed path (`fixedGhPaths`) when none is on the shell's PATH, so a
-// scenario that brings no stand-in gets a signed-out one: the reader's real gh is never run.
 for (const scenario of Object.values(SCENARIOS)) {
   if (scenario.standIn === undefined && scenario !== SCENARIOS["no-gh"]) {
     scenario.standIn = () => ({ ...signedInTable({}), auth: { hosts: {} } });
@@ -866,14 +673,8 @@ for (const scenario of Object.values(SCENARIOS)) {
   }
 }
 
-/** How long a process group a scenario let outlive the app is waited for once the app is gone. */
 const OUTLIVE_WAIT_MS = 60_000;
 
-// --- the reader's own state ------------------------------------------------------------------
-
-/** What of the reader's own the app or the driver could touch, by the name its listing is filed
- * under: the app's userData and logs, the CLI's reviews, git's global config, the `rvw` a shell
- * finds first. */
 function ownerPaths(home) {
   return {
     userdata: join(home, "Library", "Application Support", "Reviewer"),
@@ -884,8 +685,6 @@ function ownerPaths(home) {
   };
 }
 
-/** `path` and everything under it as `mtime size path` lines, the path relative to its parent.
- * Stat only: nothing is opened, and a link is listed, not followed. */
 function listing(path) {
   const parent = dirname(path);
   const lines = [];
@@ -917,8 +716,6 @@ function listOwnerState(outDir, phase) {
   return listed;
 }
 
-/** Each listing's lines that are only before (`-`) or only after (`+`), in a `.diff` per name.
- * Answers the names whose listing changed. */
 function diffOwnerState(outDir, before, after) {
   const changed = [];
   for (const name of Object.keys(before)) {
@@ -939,9 +736,6 @@ function diffOwnerState(outDir, before, after) {
   return changed;
 }
 
-// --- the run ---------------------------------------------------------------------------------
-
-/** A stand-in run as the evidence keeps it: argv, and stdin parsed when it is JSON. */
 function callForEvidence(call) {
   if (!Array.isArray(call.argv)) {
     return call;
@@ -949,13 +743,10 @@ function callForEvidence(call) {
   let stdin = call.stdin;
   try {
     stdin = stdin === null ? null : JSON.parse(stdin);
-  } catch {
-    // Not JSON: kept as the text it was.
-  }
+  } catch {}
   return { argv: call.argv, stdin };
 }
 
-/** The one-line console word for a report. */
 function verdict(report) {
   if (report.skipped !== null) {
     return "skip";
@@ -1000,23 +791,16 @@ async function runScenario(name, scenario, fixtures, outDir) {
   }
   const log = [];
   const home = mkdtempSync(join(fixtures.scratch, `${name}-`));
-  // The HOME the app runs with: the scenario's own, empty unless its setup puts something there.
   const appHome = join(home, "home");
   mkdirSync(appHome, { recursive: true });
   let standIn = null;
   let current = null;
   let clipboardHeld = null;
-  /** Process groups the scenario said are meant to outlive the app (`letOutlive`): every one
-   * waited for at the end, and each in the report with whether it ended. */
   const outliving = new Set();
 
   const check = (label, pass, saw) => {
     report.checks.push({ check: label, pass, saw });
   };
-  /** Quit the app, and hold that nothing it started outlives it but the groups `letOutlive`
-   * named: every process under it just before the quit, by `ps`, must be gone once its helpers'
-   * grace is over (`stillAlive`). A process the app starts between that listing and its exit is
-   * not seen. Answers when the app was gone. */
   const close = async () => {
     if (current === null) {
       return null;
@@ -1034,9 +818,7 @@ async function runScenario(name, scenario, fixtures, outDir) {
       report.openExternal.push(...seen.opened);
       report.blockedGitHubRequests.push(...seen.blocked);
       report.dialogs.push(...seen.dialogs);
-    } catch {
-      // The app is already gone; its recorders went with it, and `reason` says why.
-    }
+    } catch {}
     const pid = app.process().pid;
     const under = pid === undefined ? [] : descendants(pid);
     const quitted = await quit(app);
@@ -1112,10 +894,6 @@ async function runScenario(name, scenario, fixtures, outDir) {
       check,
       shot: async (label) => {
         const file = `${name}-${label}.png`;
-        // Taken with the pointer at rest on nothing and no tooltip open (`restPointer`), then once
-        // nothing is moving (`settle`): a shot mid-fade showed two dialogs at once, one
-        // mid-transition a tab or a chevron in the state it was leaving, and one the tooltip of
-        // the button the pointer had last clicked.
         const rested = await restPointer(current.page);
         if (rested !== true) {
           check(`no tooltip in the ${label} screenshot`, false, rested);
@@ -1127,33 +905,21 @@ async function runScenario(name, scenario, fixtures, outDir) {
         await current.page.screenshot({ path: join(outDir, file) });
         report.screenshots.push(file);
       },
-      /** A screenshot of the screen as it is, the pointer where it is: for a state only the
-       * pointer holds (a hover action), which `shot`'s resting of the pointer would end. */
       shotAsIs: async (label) => {
         const file = `${name}-${label}.png`;
         await current.page.screenshot({ path: join(outDir, file) });
         report.screenshots.push(file);
       },
-      /** Keep `text` beside the report as `<scenario>-<label>`: what an agent would be handed (a
-       * copied prompt, a history file), for a person to read as it was. */
       saveText: (label, text) => {
         writeFileSync(join(outDir, `${name}-${label}`), text);
       },
-      /** What the app last copied: off the clipboard, or from the window when the clipboard is
-       * held untouched (`holdClipboard`). */
       copiedText: () => copiedText(current, clipboardHeld),
-      /** Whether the system clipboard holds `text` now (`clipboardHolds`): null when it is held
-       * untouched. */
       clipboardHolds: (text) => clipboardHolds(current, clipboardHeld, text),
-      /** Quit this app and start it again on the same userData. */
       relaunch: async ({ argv = [], settings } = {}) => {
         await close();
         await open({ settings, argv });
       },
-      /** Quit this app and leave it quit; `relaunch` starts it again. Answers when it was gone. */
       quit: () => close(),
-      /** The process group `pgid` is meant to outlive the app: the leak check spares it, and the
-       * driver waits for it to end instead (`OUTLIVE_WAIT_MS`). */
       letOutlive: (pgid) => {
         outliving.add(pgid);
       },
@@ -1162,11 +928,9 @@ async function runScenario(name, scenario, fixtures, outDir) {
   } catch (error) {
     report.reason = error instanceof Error ? (error.stack ?? error.message) : String(error);
     if (error?.quit !== undefined) {
-      // A launch that failed after Electron started quit its app itself.
       report.quits.push(error.quit);
     }
     if (current !== null) {
-      // What was on screen when it stopped, which is most of what a reader of the JSON needs.
       const file = `${name}-at-failure.png`;
       await current.page
         .screenshot({ path: join(outDir, file) })
@@ -1192,8 +956,6 @@ async function runScenario(name, scenario, fixtures, outDir) {
       checkGhCalls(check, auditGhCalls(calls));
       const homes = standIn.environments().map((env) => env["HOME"] ?? null);
       if (homes.length > 0) {
-        // The value is the scenario's scratch directory, so naming it in the report is safe; the
-        // rest of each environment stays out of the evidence.
         check(
           "every gh the app ran had the scenario's scratch HOME",
           homes.every((value) => value === appHome),
@@ -1210,8 +972,6 @@ async function runScenario(name, scenario, fixtures, outDir) {
       );
     }
   }
-  // A scenario that has the app ask GitHub on purpose names what it expects to be blocked, and
-  // checks for it itself; anything else blocked fails it.
   report.unexpectedBlocked = report.blockedGitHubRequests.filter(
     (url) => scenario.blocked?.(url) !== true,
   );
@@ -1233,9 +993,6 @@ async function runScenario(name, scenario, fixtures, outDir) {
   return report;
 }
 
-/** A review of a pull request handed on argv opens as a tab behind the start page
- * (`main/review/handlers.ts`'s `importReviewSessionFromArg`); the scenarios that hand one read it,
- * so its tab is clicked, as the reader would. A review that opened in front is left as it is. */
 async function frontArrivedReview(page) {
   await until(async () => {
     if ((await page.locator('[role="tab"][aria-selected="true"]').count()) > 0) {
@@ -1273,7 +1030,6 @@ async function main(argv) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "rvw-drive-")));
   try {
     const fixtures = buildFixtures(scratch);
-    // Kept in the form `rvw emit` wrote it, a `.reviewer` folder by default, a zip if asked.
     const prForm = /\.reviewer\/?$/u.test(fixtures.prArtifact) ? ".reviewer" : ".reviewer.zip";
     cpSync(fixtures.prArtifact, join(outDir, `pr-session${prForm}`), { recursive: true });
     let failed = 0;
@@ -1292,8 +1048,6 @@ async function main(argv) {
     } else {
       rmSync(scratch, { recursive: true, force: true });
     }
-    // Reported, not failed on: the reader's own Reviewer may be running and writing its userData
-    // while the driver runs, which the listing cannot tell from the driver's doing.
     const changed = diffOwnerState(outDir, ownerBefore, listOwnerState(outDir, "after"));
     console.log(
       changed.length === 0

@@ -33,16 +33,6 @@ import { createPoster, PACE_MS, type PostedEntries } from "./posting";
 import { createPullRequestReader } from "./rest";
 import { createProgressStore, type ProgressStore } from "../review/progress";
 
-// C3's flow against a GitHub that lives in this file: the pull request, its diff, and a GraphQL
-// endpoint that keeps a pending review the way GitHub does — one per reader, numbered against the
-// commit it was started at. No network; every request is recorded, so each test says what was
-// asked of GitHub as well as what came back. Three properties are held across all of them:
-//
-//   - nothing but `submit` ever asks GitHub to submit (no `event` in any other request);
-//   - a planted token is sent as the Authorization header and appears nowhere else — not in a
-//     response, an outcome, a record, a request body or a console line;
-//   - a comment is never posted twice.
-
 const PR = githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 1);
 const BASE_SHA = "553c2077f0edc3d5dc5d17262f6aa498e69d6f8e";
 const SESSION_ID = "22222222-2222-4222-8222-222222222222";
@@ -99,8 +89,6 @@ type PendingComment = {
   body: string;
 };
 
-/** GitHub, as far as these tests need it. */
-/** Where the fake GitHub says a comment it made lives. */
 function commentUrlOf(commentId: string): string {
   return `https://github.com/octocat/Hello-World/pull/1#discussion_${commentId}`;
 }
@@ -108,21 +96,12 @@ function commentUrlOf(commentId: string): string {
 function fakeGitHub(
   options: {
     head?: string;
-    /** How the next thread mutation goes: applied and answered, applied with the answer lost
-     * (the connection drops after GitHub did it), lost before it landed, or `thread: null`. */
     threads?: ("ok" | "landedLost" | "lost" | "null" | "unprocessable")[];
-    /** GitHub's diff of the pull request at the reviewed commit. */
     diff?: string;
-    /** How far the pull request's head moved the lines since the review's commit: GitHub's
-     * `line` is renumbered by this, `originalLine` is not. */
     drift?: number;
-    /** Submit the reader's pending review on GitHub just before this many-th thread lands. */
     submitBeforeThread?: number;
-    /** Answer `nodes(ids:)` with nulls beside FORBIDDEN (an unapproved token, SSO). */
     forbidNodes?: boolean;
-    /** The pending review holds more comments than one page. */
     overflowing?: boolean;
-    /** Who opened the pull request. */
     author?: string;
   } = {},
 ) {
@@ -380,7 +359,6 @@ function fakeGitHub(
   return { state, operations, fake, names: () => operations.map((op) => op.name) };
 }
 
-/** Who the poster asks as: the reader's gh, signed in, or nobody. */
 const authOf = (signedIn: boolean) => (): Promise<GitHubAuth | null> =>
   Promise.resolve(signedIn ? AS_GH : null);
 
@@ -393,9 +371,7 @@ function harness(
     signedIn?: boolean;
     evidence?: boolean;
     now?: number;
-    /** The record on disk cannot be read. */
     unreadable?: boolean;
-    /** The real progress store, wired as `handlers.ts` wires it, in place of the in-memory map. */
     store?: ProgressStore;
     exposedBy?: string[];
   } = {},
@@ -445,7 +421,6 @@ function harness(
     setComments: (comments: Comment[]) => {
       current = session(comments);
     },
-    /** The same review opened from another path: a zip's extracted folder, a JSON's unpacked one. */
     openCopyAt: (reviewPath: string) => {
       current = session(current.comments, reviewPath);
     },
@@ -466,7 +441,6 @@ function harness(
   };
 }
 
-/** The poster's records over the real progress store, exactly as `handlers.ts` hands them in. */
 function storeRecords(store: ProgressStore) {
   return {
     read: (path: string) => store.readPosted(path),
@@ -476,9 +450,6 @@ function storeRecords(store: ProgressStore) {
   };
 }
 
-/** The harness's other records' entries for `pr` at `reviewedHead`: the progress store's
- * `postedElsewhere` over a map, so a test can hold a copy of the review at a second path. Where
- * two hold one fingerprint a submitted entry wins, as in the store. */
 function entriesElsewhere(
   records: ReadonlyMap<string, GitHubPostRecord>,
   path: string,
@@ -503,7 +474,6 @@ function entriesElsewhere(
 }
 
 const consoleCalls: unknown[][] = [];
-/** Directories a test made for the real progress store, removed after it. */
 const storeDirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
@@ -560,7 +530,6 @@ describe("posting pending comments", () => {
         },
       }),
     });
-    // One line: no startLine at all, which GitHub reads as a single-line comment.
     expect(single?.variables).not.toHaveProperty("startLine");
     expect(single?.variables).not.toHaveProperty("startSide");
     expect(h.records.get(ARTIFACT)?.comments[commentFingerprint(ON)]).toMatchObject({
@@ -608,7 +577,6 @@ describe("posting pending comments", () => {
       failure: { code: "headMoved", head: SHA_OTHER },
     });
     expect(h.github.names()).toEqual([]);
-    // Accepting some other head is not accepting this one.
     expect(await h.ask([ON], "2".repeat(40))).toMatchObject({
       ok: false,
       failure: { code: "headMoved" },
@@ -618,7 +586,6 @@ describe("posting pending comments", () => {
       ok: true,
       value: { outcomes: { [ON.id]: { kind: "posted" } } },
     });
-    // Still pinned to the reviewed commit, so GitHub shows it as outdated.
     expect(h.github.operations.find((op) => op.name === "StartPendingReview")?.variables).toEqual({
       pullRequestId: "PR_node1",
       commitOID: SHA_HEAD,
@@ -719,7 +686,6 @@ describe("posting pending comments", () => {
       threadId: null,
       commentId: "PRRC_comment2",
     });
-    // The next post adds only what is missing.
     await h.ask([ON, ALSO]);
     expect(h.github.state.reviews.get("PRR_review1")?.comments).toHaveLength(2);
   });
@@ -782,7 +748,6 @@ describe("posting pending comments", () => {
 });
 
 describe("another copy of the review", () => {
-  /** The folder `rvw unpack` makes of `ARTIFACT`, or Archive Utility of its zip. */
   const COPY = "/reviews/hello.reviewer";
 
   it("refuses from the copy a comment submitted from the original, though its own record is empty", async () => {
@@ -806,7 +771,6 @@ describe("another copy of the review", () => {
   });
 
   it("finds from the copy a draft the original posted and the reader then edited on GitHub", async () => {
-    // Edited, so the text match cannot find it: only the original's record knows it is there.
     const h = harness();
     await h.ask([ON]);
     const draft = h.github.state.reviews.get("PRR_review1")?.comments[0];
@@ -834,8 +798,6 @@ describe("another copy of the review", () => {
   });
 
   it("posts nothing from the copy for a comment the original recorded in a review GitHub will not say anything about", async () => {
-    // The one path where a record from elsewhere is "asked about": GitHub is asked, not the
-    // reader, and no answer means no post.
     const h = harness();
     await h.ask([ON]);
     h.github.state.reviews.delete("PRR_review1");
@@ -850,8 +812,6 @@ describe("another copy of the review", () => {
   });
 
   it("through the real progress store, copy B's Post all posts nothing copy A recorded", async () => {
-    // The store's scan of other records and the poster's decision, joined as `handlers.ts` joins
-    // them: copy A's record is a file on disk, and copy B's own record is empty.
     const dir = mkdtempSync(join(tmpdir(), "reviewer-posted-"));
     storeDirs.push(dir);
     const store = createProgressStore(join(dir, "progress"));
@@ -860,7 +820,6 @@ describe("another copy of the review", () => {
       h.github.names().filter((name) => name === "AddPendingThread").length;
     await h.ask([ON, ALSO]);
     expect(threads()).toBe(2);
-    // Edited on GitHub, so only copy A's record can say ON is already there.
     const draft = h.github.state.reviews.get("PRR_review1")?.comments[0];
     if (draft !== undefined) {
       draft.body = "Reworded on GitHub.";
@@ -907,8 +866,6 @@ describe("another copy of the review", () => {
       ok: true,
       value: { outcomes: { [ON.id]: { kind: "alreadyPending" } } },
     });
-    // Found by its text in the pending review, not by the other record: the copy's record names
-    // no thread, which only a thread this side added would.
     expect(h.records.get(COPY)?.comments[commentFingerprint(ON)]?.threadId).toBeNull();
   });
 });
@@ -1057,7 +1014,6 @@ describe("submitting the review", () => {
     expect([...h.github.state.reviews.values()].map((review) => review.state)).toEqual([
       "APPROVED",
     ]);
-    // Both cards now read as submitted, in the answer and in the record.
     if (answer.ok) {
       expect(answer.value.post.state.comments[ON.id]?.state).toBe("submitted");
       expect(answer.value.post.state.comments[ALSO.id]?.state).toBe("submitted");
@@ -1111,7 +1067,6 @@ describe("submitting the review", () => {
       });
     }
     expect(h.github.operations).toEqual([]);
-    // A comment on one's own pull request is allowed.
     expect(await h.submit([ON], "comment")).toMatchObject({
       ok: true,
       value: { notSubmitted: null },
@@ -1165,12 +1120,10 @@ describe("submitting the review", () => {
 });
 
 describe("what posting never does", () => {
-  /** Every flow above, once more, on one GitHub — for the properties that hold across all. */
   async function everyFlow(): Promise<{ h: Harness; answers: unknown[] }> {
     watchConsole();
     const github = fakeGitHub({ threads: ["ok", "landedLost", "lost", "null"] });
     const h = harness({ github });
-    // In order: each one sees what the one before it left on GitHub.
     const answers: unknown[] = [
       await h.ask([ON]),
       await h.ask([ALSO, OFF]),
@@ -1214,7 +1167,6 @@ describe("what posting never does", () => {
 });
 
 describe("the review's findings, fixed", () => {
-  /** A rename with a changed line, and a deleted file — GitHub's diff at the reviewed commit. */
   const RENAME_AND_DELETE = `diff --git a/old/name.ts b/new/name.ts
 similarity index 80%
 rename from old/name.ts
@@ -1264,7 +1216,6 @@ index 3333333..0000000
     const threads = h.github.operations.filter((op) => op.name === "AddPendingThread");
     expect(threads[0]?.variables).toMatchObject({ path: "new/name.ts", line: 2, side: "LEFT" });
     expect(threads[0]?.variables).not.toHaveProperty("startLine");
-    // A reference to a file the change deletes cannot be a blob link at the reviewed commit.
     expect(threads[0]?.variables["body"]).toBe("See the deleted file (`gone.ts:1`).");
     expect(threads[1]?.variables).toMatchObject({
       path: "gone.ts",
@@ -1282,7 +1233,6 @@ index 3333333..0000000
     if (old !== undefined) {
       old.state = "COMMENTED";
     }
-    // No reconcile in between: the record still says pending.
     expect(await h.ask([ON])).toMatchObject({
       ok: true,
       value: {
@@ -1328,7 +1278,6 @@ index 3333333..0000000
       value: { comments: { [ON.id]: { state: "pending" } }, unverified: { code: "forbidden" } },
     });
     expect(h.records.get(ARTIFACT)).toEqual(before);
-    // …and Remove neither deletes nor forgets it.
     expect(await h.poster.remove({ sessionId: SESSION_ID, commentId: ON.id })).toEqual({
       ok: false,
       failure: { code: "forbidden" },
@@ -1515,10 +1464,6 @@ index 3333333..0000000
 });
 
 describe("posting through the reader's gh", () => {
-  // The poster, the client and the gh transport over a real spawn of `gh-fixture.ts`'s stand-in,
-  // which answers each request from a table the way gh 2.106.1 does. A newly written executable
-  // is scanned by macOS on its first run (`gh/gh.test.ts` says how long that has taken), hence the
-  // budget on this one test rather than on the file.
   it(
     "posts a pending comment with gh signing every request, and hands gh no token",
     { timeout: 120_000 },
@@ -1685,7 +1630,6 @@ describe("posting through the reader's gh", () => {
         version: "2.106.1",
         auth: signedInAs("octocat"),
         api: {
-          // The first read finds the reader's own pull request; every later one someone else's.
           "GET /repos/octocat/Hello-World/pulls/1": [
             { body: prBody("octocat") },
             { body: prBody("unoju") },
@@ -1797,7 +1741,6 @@ describe("posting through the reader's gh", () => {
           .filter((call) => call.argv[0] === "api" && call.stdin !== null)
           .map((call) => JSON.parse(call.stdin ?? "null") as { query: string; variables: unknown });
         const mutations = graphqlCalls.filter((call) => /^\s*mutation/u.test(call.query));
-        // The two writes that make the review, in order: the comment into it, then the submit.
         expect(mutations.map((call) => /^\s*\w+\s+(\w+)/u.exec(call.query)?.[1])).toEqual([
           "StartPendingReview",
           "AddPendingThread",

@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { ReviewFiles } from "../src/shared/review-files/names";
 import { existingOverview, sourceError } from "./review-source";
 
-// The sentences a refused read is said in. Only the ones that depend on which form was read are
-// here; the rest are one fixed sentence each.
-
 describe("sourceError", () => {
   it("says a duplicate is in the zip for a zip, and two spellings in the folder for a folder", () => {
     const failure = { ok: false, code: "duplicateEntry", name: "findings" } as const;

@@ -8,10 +8,6 @@ import { item, OTHER, PR } from "../shared/queue-fixtures";
 import { storeArchive } from "./archive";
 import { configureAppStore } from "./store";
 
-// The archive as main keeps it, in the shared app store on disk: what a relaunch reads back, the
-// queue rows it marks, and the one write it makes on its own, when a fresh review request brings an
-// archived pull request back.
-
 let dir = "";
 
 beforeEach(() => {
@@ -24,7 +20,6 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A launch: a fresh store instance over the same file. */
 function relaunch(): ReturnType<typeof storeArchive> {
   configureAppStore({ directory: dir });
   return storeArchive();
@@ -66,7 +61,6 @@ describe("the archive", () => {
     expect(relaunch().markQueue("sam", { items: [askedAgain], total: 1 }).items).toEqual([
       askedAgain,
     ]);
-    // Reviewed since: no request is open, and the row stays back.
     const reviewed = item({ requested: false });
     expect(relaunch().pullRequestArchived("sam", reviewed)).toBe(false);
   });
@@ -126,7 +120,6 @@ describe("the archive", () => {
       shown: ["feature", "other"],
       archived: [],
     });
-    // Out of the archive, not only unmarked: the old tip back (a reset) does not hide it again.
     expect(names(relaunch().markBranches(scan(tip))).archived).toEqual([]);
   });
 

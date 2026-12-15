@@ -14,11 +14,6 @@ import {
 import { parsePatch, type PatchFile } from "./patch";
 import { hunkSpan, walkFileLines, type WalkedLine } from "./walk";
 
-// The one walk every line-addressed surface reads (search index, snippet preview, coverage
-// universe), so its emission order and its coordinates are pinned here rather than three
-// times over. The load-bearing test is the last one: that the walk and `hunkSpan` — the two
-// models of the same geometry — tile identically on every fixture the parser handles.
-
 const files = parsePatch(ONE_HUNK_PATCH, "walk-test");
 const fileDiff = files[0]!.fileDiff;
 
@@ -30,8 +25,6 @@ function walked(file: PatchFile["fileDiff"]): WalkedLine[] {
   return lines;
 }
 
-/** `kind:side:lineNumber` per emitted line — the readable form for order assertions that do
- * not care about which array slot the text came from. */
 function trace(file: PatchFile["fileDiff"]): string[] {
   return walked(file).map((line) => `${line.kind}:${line.side}:${line.lineNumber}`);
 }
@@ -46,9 +39,6 @@ function fileNamed(patch: string, name: string, cacheKey: string): PatchFile {
 
 describe("walkFileLines", () => {
   it("numbers each side from its own hunk header and indexes into that side's lines", () => {
-    // ONE_HUNK_PATCH: `@@ -8,7 +8,9 @@` — three context lines, a change (one deletion, three
-    // additions), three more context lines. A context line is emitted on both sides, in each
-    // side's own coordinates; a change block emits its deletions before its additions.
     expect(walked(fileDiff)).toEqual([
       { side: "deletions", kind: "context", lineNumber: 8, index: 0 },
       { side: "deletions", kind: "context", lineNumber: 9, index: 1 },
@@ -95,7 +85,6 @@ describe("walkFileLines", () => {
   });
 
   it("walks a one-sided file on that side alone", () => {
-    // doomed.txt is `@@ -1,2 +0,0 @@` — two deletions and no new-file side at all.
     const deleted = fileNamed(MULTI_STATUS_PATCH, "doomed.txt", "walk-deleted");
     expect(trace(deleted.fileDiff)).toEqual(["deletion:deletions:1", "deletion:deletions:2"]);
     const added = fileNamed(MULTI_STATUS_PATCH, "added.txt", "walk-added");
@@ -105,32 +94,23 @@ describe("walkFileLines", () => {
   it("walks hunk after hunk, each from its own header", () => {
     const twoHunks = parsePatch(TWO_HUNKS_PATCH, "walk-two")[0]!;
     const additions = walked(twoHunks.fileDiff).filter((line) => line.side === "additions");
-    // Lines 7..26 are collapsed between the hunks and belong to neither, so the walk jumps.
     expect(additions.map((line) => line.lineNumber)).toEqual([
       1, 2, 3, 4, 5, 6, 27, 28, 29, 30, 31, 32, 33,
     ]);
   });
 
   it("walks nothing for a file that carries no hunks", () => {
-    // A binary change and a pure rename are both zero-hunk, which is why neither reaches a
-    // search index, a preview or the coverage universe.
     expect(trace(fileNamed(MULTI_STATUS_PATCH, "img.png", "walk-binary").fileDiff)).toEqual([]);
     expect(trace(fileNamed(MULTI_STATUS_PATCH, "newname.txt", "walk-rename").fileDiff)).toEqual([]);
   });
 
   it("stops the whole walk the moment the visitor returns false, later hunks included", () => {
-    // Walked on the two-hunk fixture on purpose: "the whole walk" is the part of the
-    // contract a single-hunk file cannot witness at all.
     const twoHunks = parsePatch(TWO_HUNKS_PATCH, "walk-stop")[0]!;
     const seen: number[] = [];
     walkFileLines(twoHunks.fileDiff, (line) => {
       seen.push(line.lineNumber);
       return line.lineNumber < 5;
     });
-    // Deletions-side line 5 answered false, two lines into the trailing context run of the
-    // first hunk. Nothing after it is visited: not the rest of that run, not the additions
-    // copy of that same context, and not the second hunk (27..33) at all — the stop leaves
-    // the hunk it was raised in rather than merely ending it.
     expect(seen).toEqual([1, 2, 1, 2, 3, 3, 4, 5]);
   });
 
@@ -151,8 +131,6 @@ describe("hunkSpan", () => {
   });
 
   it("yields an empty span for a side the hunk does not touch", () => {
-    // `@@ -1,2 +0,0 @@`: the additions side has count 0, so `end` lands below `start` and
-    // nothing is inside it — which is how an addition anchor fails to land on a deletion.
     const deleted = fileNamed(MULTI_STATUS_PATCH, "doomed.txt", "span-deleted");
     const span = hunkSpan(deleted.fileDiff.hunks[0]!, "additions");
     expect(span.end).toBeLessThan(span.start);
@@ -172,18 +150,11 @@ describe("the two models of the same geometry", () => {
     PATHS: buildPathsPatch(["a.ts", "src/deep/b.ts"], 2),
     HUGE_ADDITION: buildHugeAdditionPatch(200),
   };
-  // Every patch `fixtures.ts` exports, so "the two models agree" is a claim about the whole
-  // corpus the parser is proven on rather than about a hand-picked subset of it.
 
   it("walks exactly the lines each hunk header claims, on both sides, in every fixture", () => {
-    // The invariant that lets `coversRange` keep asking the header while everything else
-    // reads the walk: for a hunk git wrote, a side's context lines plus its own changed lines
-    // sum to that side's header count, so the walked numbers tile `[start, end]` with no gap
-    // and nothing over.
     for (const [name, patch] of Object.entries(PATCHES)) {
       for (const file of parsePatch(patch, `tile:${name}`)) {
         for (const [index, hunk] of file.fileDiff.hunks.entries()) {
-          // The walk takes a whole file, so one hunk at a time is one file's worth of it.
           const oneHunk = { ...file.fileDiff, hunks: [hunk] };
           for (const side of ["additions", "deletions"] as const) {
             const span = hunkSpan(hunk, side);
@@ -202,10 +173,6 @@ describe("the two models of the same geometry", () => {
   });
 
   it("parts with the header only when the header lies about its body", () => {
-    // A hand-written patch claiming nine lines a side and carrying three. An embedded artifact
-    // patch can be any bytes, so the divergence is real — and deliberate: the walk names the
-    // lines that exist, while the span keeps answering for the geometry stored anchors were
-    // resolved against.
     const lying = [
       "diff --git a/src/lie.ts b/src/lie.ts",
       "index 1111111..2222222 100644",

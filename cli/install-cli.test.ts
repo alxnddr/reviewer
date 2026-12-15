@@ -14,22 +14,7 @@ import { basename, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { minimalRepo, REPO_ROOT, SPAWN_SUITE_TIMEOUT_MS } from "./fixtures";
 
-// Real processes, so not the 5s default — see `SPAWN_SUITE_TIMEOUT_MS` for why and how long.
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS, hookTimeout: SPAWN_SUITE_TIMEOUT_MS });
-
-// `rvw` for a machine without Reviewer.app, end to end: `scripts/pack-cli.mjs` packs the tarball a
-// release attaches, `scripts/install-cli.sh` installs it into a throwaway `$HOME`, and every verb
-// below runs through the launcher that install wrote — never the bundle directly. That chain is
-// what a Linux box gets, so it is what is driven; `portability.test.ts` already proves the bundle
-// itself runs outside the checkout.
-//
-// The installer runs under `sh`, which is dash on the Linux CI runner: the shell a box is likely to
-// have, and one that rejects the bashisms macOS's bash-backed `sh` lets through, so the check lane
-// is where a non-POSIX edit to the script fails.
-//
-// Every home directory has an apostrophe in it. The launcher names its bundle as a single-quoted
-// shell word, and a naively quoted path ends that word early — the case
-// `src/main/cli-install.test.ts` pins for the macOS launcher.
 
 const INSTALLER = join(REPO_ROOT, "scripts", "install-cli.sh");
 const { version } = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
@@ -60,9 +45,6 @@ function freshHome(): Home {
   };
 }
 
-/** The environment a box's login shell would hand both the installer and `rvw`: its own `HOME`,
- * a PATH with node on it and without that home's `~/.local/bin`, and a temp dir inside the suite's
- * root so nothing is left in the real one. */
 function envFor(home: Home): NodeJS.ProcessEnv {
   return { PATH: process.env.PATH ?? "", HOME: home.home, TMPDIR: root };
 }
@@ -71,7 +53,6 @@ function install(home: Home, ...args: readonly string[]): SpawnSyncReturns<strin
   return spawnSync("sh", [INSTALLER, ...args], { env: envFor(home), encoding: "utf8" });
 }
 
-/** Runs the installed launcher by its path, the way a shell that found it on PATH would. */
 function launch(
   home: Home,
   cwd: string,
@@ -87,11 +68,7 @@ function launch(
 }
 
 beforeAll(() => {
-  // Resolved, because node reports the bundle's path with symlinks resolved and macOS's temp dir
-  // is one (/var → /private/var): `--version` is asserted against a path built from this root.
   root = realpathSync(mkdtempSync(join(tmpdir(), "rvw-linux-")));
-  // Packed from the dist/ build `cli/bundle.setup.ts` finished before any worker started, into
-  // this suite's own root — never into dist/, which other suites are reading.
   const packed = spawnSync(
     "node",
     [join(REPO_ROOT, "scripts", "pack-cli.mjs"), join(root, "out")],
@@ -114,7 +91,6 @@ describe("the release tarball", () => {
     expect(listed.status, listed.stderr).toBe(0);
     const entries = listed.stdout.split("\n").filter((entry) => entry !== "");
 
-    // The three things `bundledSkillsRoot` and the manifest need, where they need them.
     expect(entries).toContain("cli/rvw.js");
     expect(entries).toContain("cli/package.json");
     expect(entries).toContain("skills/present-review/SKILL.md");
@@ -122,7 +98,6 @@ describe("the release tarball", () => {
       "cli",
       "skills",
     ]);
-    // bsdtar's AppleDouble sidecars, which a pack on a Mac would otherwise ship into skills/.
     expect(entries.filter((entry) => basename(entry).startsWith("._"))).toEqual([]);
   });
 });
@@ -132,8 +107,6 @@ describe("install-cli.sh", () => {
     const home = freshHome();
     const installed = install(home, tarball);
     expect(installed.status, installed.stderr).toBe(0);
-    // The home's bin dir is not on this PATH, and a reader who is not told so has an `rvw` that
-    // their shell cannot find.
     expect(installed.stdout).toContain("is not on your PATH");
 
     const repo = minimalRepo();
@@ -182,7 +155,6 @@ describe("install-cli.sh", () => {
 
     const again = install(home, tarball);
     expect(again.status, again.stderr).toBe(0);
-    // Its own launcher is recognised as its own, apostrophe and all, so nothing claims a rival.
     expect(again.stdout).not.toContain("had not written");
     expect(readdirSync(home.dataRoot)).toEqual([version]);
     expect(launch(home, home.home, ["--version"]).status).toBe(0);
@@ -200,7 +172,6 @@ describe("install-cli.sh", () => {
     expect(refused.status).toBe(1);
     expect(refused.stderr).toContain("is not an rvw release");
     expect(existsSync(home.shim)).toBe(false);
-    // The staging directory went with the failure rather than lingering beside future installs.
     expect(readdirSync(home.dataRoot)).toEqual([]);
   });
 

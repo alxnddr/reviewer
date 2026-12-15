@@ -14,22 +14,8 @@ import {
 } from "./context";
 import { runCli, testContext } from "./fixtures";
 
-// The process seams, proven one at a time and without a repo. Everything here used to require
-// either mutating the real process (`chdir`, a redefined `isTTY`, a redefined `platform`, an
-// assigned `process.env.RVW_HOME`) or standing up a git fixture in a temp dir for an assertion
-// that was never about git: which directory a defaulted range is resolved from, where an
-// `--out`-less artifact lands, which platform the launcher branches on, and how a text on fd 0 is
-// read. They are context fields now, so each is a run given the value it is about.
-//
-// The suites that *are* about git keep their fixtures: `emit.test.ts` and `live-range.test.ts`
-// still build real repos, because a captured patch and a resolved fork point cannot be faked.
-
 const roots: string[] = [];
 
-/** A directory that does not exist, under a name no repo will ever have — so a run given it as
- * its cwd fails with git naming *that path*, which is the assertion: the range was resolved
- * from the context's cwd and not from the one this test process happens to be in (which is this
- * checkout, itself a repo that would have resolved). */
 const NOWHERE = join(tmpdir(), "rvw-context-not-a-repo-93e1");
 
 function tempRoot(prefix: string): string {
@@ -46,9 +32,6 @@ afterAll(() => {
 
 describe("buildContext", () => {
   it("reports the real process, so what the tests inject is what the entrypoint supplies", () => {
-    // The one place the seams are read for real. If a field here drifted from its global — a
-    // `cwd` captured from somewhere else, a `home` read out of `$HOME` — every suite below
-    // would keep passing while the shipped CLI resolved against something else entirely.
     const context = buildContext(process);
     expect(context.cwd).toBe(process.cwd());
     expect(context.env).toBe(process.env);
@@ -56,16 +39,10 @@ describe("buildContext", () => {
     expect(context.home).toBe(homedir());
     expect(context.process.stdout).toBe(process.stdout);
     expect(context.process.stderr).toBe(process.stderr);
-    // `null`, not the real `process.exitCode`: Stricli fills it with `??=` and the entrypoint
-    // reads it back.
     expect(context.process.exitCode).toBe(null);
   });
 
   it("asks the process it is given whether fd 0 is a terminal, and threads every field off it", () => {
-    // The real adapter's terminal decision, made on a stub process that declares a terminal
-    // without redefining `isTTY` on the process this worker shares. A terminal answer stops
-    // before any read of fd 0, so this test never reads the worker's own stdin. The loop that
-    // reads a pipe is proven below on an injected fd 0.
     const stub = {
       stdout: process.stdout,
       stderr: process.stderr,
@@ -77,8 +54,6 @@ describe("buildContext", () => {
     const context = buildContext(stub as unknown as NodeJS.Process);
 
     expect(context.readStdinUnlessIdle()).toEqual({ ok: false, reason: "tty" });
-    // A stub rather than the real process for the rest too, so a field filled from the ambient
-    // process while the others come from the argument would show.
     expect(context.cwd).toBe("/work/repo");
     expect(context.env).toEqual({ RVW_HOME: "/elsewhere/rvw" });
     expect(context.platform).toBe("linux");
@@ -86,9 +61,6 @@ describe("buildContext", () => {
 });
 
 describe("reading fd 0", () => {
-  /** An fd 0 that answers each `read` with the next of `answers` — bytes, end of input, or a
-   * thrown errno — and records every call, so a test sees what was asked of it and in what
-   * order. Running past the script is a failure of the loop, not of the test. */
   function scripted(
     answers: readonly (string | Uint8Array | null | NodeJS.ErrnoException)[],
     terminal = false,
@@ -223,8 +195,6 @@ describe("where an --out-less artifact lands", () => {
 
 describe("the platform the launcher branches on", () => {
   it("declines on a platform Reviewer does not ship for, and says how to open it by hand", async () => {
-    // A real artifact path (`open` stats it before launching) but no repo: what is under test is
-    // the branch, and on darwin this same run would have spawned `/usr/bin/open`.
     const artifact = join(tempRoot("rvw-context-open-"), "change.reviewer.zip");
     writeFileSync(artifact, "");
 

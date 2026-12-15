@@ -15,31 +15,6 @@ import { FigureCaption } from "./FigureCaption";
 import type { TagProps } from "./tags";
 import { useHeadText } from "./use-head-text";
 
-// `<Compare left='…' right='…' title='…' />` — two ranges drawn as a diff of one against the
-// other: the function the change moved, beside what it was before the move; new code beside the
-// existing code it was modelled on. The diff pane cannot draw either pair (it diffs a file
-// against itself), so the patch is computed from the two ranges' lines (`lib/diff/slice.ts`'s
-// `comparePatch`) and drawn as every figure is: `@pierre/diffs`' `FileDiff`, in the pane's worker
-// pool and appearance, split or unified as the reader prefers — unified when only one side has
-// changes, as a `<Diff>` slice is (`sliceDiffStyle`).
-//
-// Each side is read where the gate found it (`lib/document-figures.ts`'s `compareSource`): from
-// the loaded diff when it sits inside a hunk — so a frozen review draws a moved function from its
-// patch alone — else at the review's head (`use-head-text.ts`). Both reads are asked for on every
-// render, a side read from the diff asking for nothing, because hooks are not conditional.
-//
-// `mode='side'` draws the same two ranges in two columns instead — no diff between them, each a
-// hunk of context numbered where its lines are from (`lib/diff/slice.ts`'s `compareColumns`), so
-// no `+`, `-` or tint, while the highlighter still colours the code. For a mapping or a rewrite
-// into another shape, and for prose, a line diff is a wall of red beside a wall of green; two
-// columns read left to right are what the author meant. Long lines wrap there whatever the
-// reader's wrap setting: half a column of horizontal scroll per side hides exactly the ends of
-// lines a reader is comparing, and the two columns' scrolls are not tied together.
-//
-// No state, like every figure: the height is reserved from the taller side before anything is
-// read, and everything drawn is derived from the attributes, the diff and the head's memory.
-
-/** The quiet line in place of lines that cannot be compared, in the caption's ink. */
 function Absent({ children }: { children: string }): ReactElement {
   return <p className="px-3 py-2 text-xs text-text-muted">{children}</p>;
 }
@@ -77,7 +52,6 @@ export function Comparison({ attributes }: TagProps<"Compare">): ReactElement {
     }),
     [appearance, style],
   );
-  // A column is context alone — one gutter, nothing to split — and wraps (see the header).
   const columnOptions = useMemo(
     (): NonNullable<FileDiffProps<undefined>["options"]> => ({
       themeType: appearance.themeType,
@@ -94,8 +68,6 @@ export function Comparison({ attributes }: TagProps<"Compare">): ReactElement {
   const reserve = (rows: number): number =>
     reservedHeight(rows, appearance.lineHeight, FIGURE_PADDING_PX);
 
-  // A value-returning switch with no `default`: a new plan is a compile error here, not a
-  // figure that silently draws nothing.
   const body = ((): ReactElement => {
     switch (plan.kind) {
       case "loading":

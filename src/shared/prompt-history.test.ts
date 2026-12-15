@@ -38,9 +38,6 @@ describe("promptHistory", () => {
     expect(NO_HISTORY).not.toContain("/");
   });
 
-  // The phrase lands inside the default template's `read "{history}" for …`. Read aloud there,
-  // it has to say first that there is no file, so an agent does not go looking for one named by
-  // the words in the quotes; and nothing in it may look like a file's name or an extension.
   it("reads, inside the default template, as no file to read rather than as a file's name", () => {
     const prompt = expandPrompt(SETTINGS_DEFAULTS.pullRequestPrompt, {
       pr: "https://github.com/acme/widget/pull/42",

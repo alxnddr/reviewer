@@ -5,22 +5,6 @@ import { chapterTarget } from "@/lib/chapter-link";
 import { DocumentFiguresContext, InLink } from "./context";
 import type { TagProps } from "./tags";
 
-// `<Chapter label='Backoff'>the retry policy</Chapter>` — a sentence handing the reader on to
-// another chapter of the review, as a link. The author names the chapter by its label (the one
-// identity a layer has on the wire) and, optionally, the words to link; the app draws the rest:
-// the chapter's section number, set as the rail sets it, and the chip a file reference wears, so
-// the two kinds of "go there" in a sentence look like the same kind of thing.
-//
-// Following it is the store's own layer navigation (`ChapterLinks.onOpen`, `setActiveLayer`):
-// it solos the chapter and leaves the document as one step in history, exactly as a section
-// heading's click does, and `navigation.test.ts` has nothing new to hold — no location is
-// written here or anywhere near it.
-//
-// A label that names no one layer (an artifact nobody gated), or a surface that does not
-// navigate, draws the words alone, with the label in the hint: the author's sentence still reads.
-// So does one inside another link's words (`InLink` in `./context` says why), and the link's own
-// words are drawn under `InLink`, so a reference or a chapter in them is words too.
-
 export function ChapterLink({ attributes, children }: TagProps<"Chapter">): ReactElement {
   const { chapters } = useContext(DocumentFiguresContext);
   const inLink = useContext(InLink);
@@ -31,8 +15,6 @@ export function ChapterLink({ attributes, children }: TagProps<"Chapter">): Reac
   );
   const words = Children.count(children) > 0 ? children : label;
 
-  // Inside another link's words (an artifact nobody gated: the gate refuses it as
-  // `linkInLink`), the words alone — a button here would sit inside that link's button.
   if (inLink) {
     return <span>{words}</span>;
   }
@@ -53,8 +35,6 @@ export function ChapterLink({ attributes, children }: TagProps<"Chapter">): Reac
   const { layer, ordinal } = target;
   return (
     <TooltipHint content={`Open chapter ${ordinal}, ${layer.label}`} side="top" align="center">
-      {/* The file chip's own shape (`Markdown`'s `FileChip` says why inline-block and no fixed
-          height): a link that sits in the line rather than swelling it. */}
       <Button
         type="button"
         variant="chrome"

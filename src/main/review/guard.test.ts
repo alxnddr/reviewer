@@ -22,12 +22,6 @@ import {
 } from "../../shared/node/review-store/write";
 import { importReviewFromPath, reviewOpenFromArgv } from "./guard";
 
-// The guard is the one seam every open path funnels through: a path — dropped,
-// picked, or from argv — is untrusted until each check here has passed, and no byte
-// is read until the size cap has. These prove the negatives: a bad input becomes a
-// typed failure, never a crash, an unbounded read, or a parse of something the
-// extension already disqualified.
-
 let tempDirs: string[] = [];
 
 function makeDir(): string {
@@ -53,7 +47,6 @@ const VALID_ARTIFACT = JSON.stringify({
   layers: [],
 });
 
-/** The temp directory as the shell keys a review under it: `/var` is a link on macOS. */
 function realpathOf(dir: string): string {
   return realpathSync(dir);
 }
@@ -64,7 +57,6 @@ function fixedStamp(): ReviewStamp {
   };
 }
 
-/** `VALID_ARTIFACT` as `rvw emit` writes it: the folder's files, sealed with their digest. */
 function sealedReviewFiles(): Map<string, Uint8Array> {
   const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(VALID_ARTIFACT))));
   if (!sealed.ok) {
@@ -104,9 +96,6 @@ describe("importReviewFromPath", () => {
   });
 
   it("rejects a wrong extension before reading — valid artifact bytes in a .txt or a .reviewer.json still fail", async () => {
-    // The content IS a valid artifact; only the extension is wrong. wrongExtension
-    // (not invalidContent/opened) proves the extension gate ran before any read
-    // or parse.
     for (const name of ["x.txt", "x.reviewer.json"]) {
       const path = writeReview(makeDir(), name, VALID_ARTIFACT);
 
@@ -117,9 +106,6 @@ describe("importReviewFromPath", () => {
   });
 
   it("rejects an over-cap file before reading its bytes", async () => {
-    // A sparse file one byte past the cap: its bytes are all-zero (no zip),
-    // so tooLarge — not notAZip — proves size was checked from stat before
-    // the read. Sparse via truncate keeps the test instant.
     const path = join(makeDir(), "big.reviewer.zip");
     writeFileSync(path, "");
     truncateSync(path, REVIEW_MAX_BYTES + 1);
@@ -138,10 +124,6 @@ describe("importReviewFromPath", () => {
   });
 
   it("rejects a source ref smuggling a spawn flag as invalidContent, never a spawn", async () => {
-    // A hand-tampered artifact whose `base` is a git flag, not a ref. The
-    // guard never spawns git — but even reaching one is barred: the same ref schema
-    // that guards a `git` child fails the parse, so the disk→guard→import path lands
-    // invalidContent, exactly as a garbage or over-cap artifact does.
     const path = await writeFolder(makeDir(), "tampered.reviewer");
     const reviewJson = join(path, "review.json");
     writeFileSync(
@@ -154,8 +136,6 @@ describe("importReviewFromPath", () => {
 
     const result = await importReviewFromPath(path, fixedStamp());
 
-    // …and the reason names the field that failed, so the same banner serves the reader who
-    // hand-edited a review badly and the one who was handed a tampered one.
     expect(result).toEqual({
       ok: false,
       failure: { code: "invalidContent", reason: expect.stringContaining("base") },
@@ -301,7 +281,6 @@ describe("reviewOpenFromArgv", () => {
   });
 
   it("finds the switch wherever the command line put it, resolving a relative one against the cwd", () => {
-    // Chromium may hand switches back ahead of the positional args, with its own mixed in.
     expect(
       reviewOpenFromArgv(
         ["reviewer", "--repo=app", "--allow-file-access-from-files", "/abs/x.reviewer.zip"],

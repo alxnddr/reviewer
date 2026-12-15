@@ -7,17 +7,6 @@ import type { QueueWatchStatus } from "../../../../shared/queue-watch-ipc";
 import { NO_PROGRESS } from "../../../../shared/review-progress";
 import type { Session } from "../../../../shared/session";
 
-// The preload bridge, stubbed whole, for the store suites — every one of them runs against a
-// `window.reviewer` and none of them runs against Electron. It lives here rather than in one
-// test file because all three store suites need the same thing and only the *answers* differ:
-// a suite overrides the two or three members it is about, and inherits a plausible reply for
-// everything else. Adding a bridge method is then one edit here rather than one per suite.
-//
-// Every member is a `vi.fn()`, so a test can assert on any of them without arranging for it
-// first, and the canned answers below are the ones the assertions in those suites are written
-// against — which is why the values they are made of are exported alongside.
-
-/** The id `createSession` hands back, so a test can name the session it just opened. */
 export const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 
 export const SHA_A = "a".repeat(40);
@@ -36,8 +25,6 @@ export function commitEntry(sha: string): LogEntry {
   };
 }
 
-/** A dirty working tree over two commits — the log `getCommitLog` answers with, and the
- * reason a freshly opened repo brushes the uncommitted row. */
 export const DIRTY_ENTRIES: LogEntry[] = [
   { kind: "uncommitted" },
   commitEntry(SHA_A),
@@ -50,7 +37,6 @@ export const BRANCH_LIST: BranchList = {
   currentBranch: "feature/x",
 };
 
-/** The command's status with none saved, the login shell zsh. */
 export const NO_COMMAND: AgentCommandStatus = {
   command: null,
   refused: null,
@@ -59,7 +45,6 @@ export const NO_COMMAND: AgentCommandStatus = {
   off: null,
 };
 
-/** The background check as a fresh install has it: off, nothing tried, on this unsigned build. */
 export const QUEUE_WATCH_OFF: QueueWatchStatus = {
   every: "off",
   paused: null,
@@ -69,7 +54,6 @@ export const QUEUE_WATCH_OFF: QueueWatchStatus = {
   unseen: [],
 };
 
-/** A whole bridge, with `overrides` winning over the canned answers. */
 export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBridge {
   return {
     getSettings: vi.fn().mockResolvedValue({}),
@@ -132,12 +116,9 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
       path: "/userData/history/acme/widget-42.md",
       conversation: "unavailable",
     }),
-    // GitHub unreachable by default: every store test that does not stub these runs offline,
-    // and the app's own answer to that is "not checked", which changes nothing on screen.
     getGitHubPullRequest: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     compareGitHubCommits: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
     checkGitHubDiff: vi.fn().mockResolvedValue({ ok: false, failure: { code: "network" } }),
-    // gh not found, nothing posted: the state of a launch on a machine without gh.
     getGitHubStatus: vi.fn().mockResolvedValue({ kind: "notInstalled" }),
     postGitHubComments: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     submitGitHubReview: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
@@ -152,7 +133,6 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
       .fn()
       .mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
     getGitHubReviewQueue: vi.fn().mockResolvedValue({ ok: false, failure: { code: "noToken" } }),
-    // No command saved, in zsh: Review copies the prompt, as it does for most readers.
     getAgentCommandStatus: vi.fn().mockResolvedValue(NO_COMMAND),
     proposeAgentCommand: vi.fn().mockResolvedValue({ ok: false, code: "cancelled" }),
     removeAgentCommand: vi.fn().mockResolvedValue(NO_COMMAND),
@@ -227,9 +207,6 @@ export function makeBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBri
   };
 }
 
-/** The same bridge, installed on a stubbed `window` — the arrangement every store action
- * needs, since they all read `window.reviewer` at the moment they run. `vi.unstubAllGlobals`
- * takes it back down. */
 export function stubBridge(overrides: Partial<ReviewerBridge> = {}): ReviewerBridge {
   const bridge = makeBridge(overrides);
   vi.stubGlobal("window", { reviewer: bridge });

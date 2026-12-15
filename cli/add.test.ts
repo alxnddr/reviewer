@@ -23,15 +23,8 @@ import {
   type CliResult,
 } from "./fixtures";
 
-// `rvw add` end to end, in process, against a real temp repository: each verb writes one file of
-// the draft only once it reads back as `check` reads it and places against the pinned diff, and
-// what it writes is what `check` and `emit` then pass. `minimalRepo`'s change rewrites line 2 of
-// a.txt and adds line 4, so the new side's one hunk is a.txt:1-4 and the old side's a.txt:1-3.
-
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
 
-/** How long the built rvw may take over an add handed an idle stdin: the peek's fifth of a second
- * plus node's start and two git spawns, with room for a first run macOS scans. A hang is forever. */
 const HANG_BUDGET_MS = 30_000;
 
 type Bench = {
@@ -223,8 +216,6 @@ describe("rvw add finding", () => {
     const child = spawn("node", [cli.bundle, "add", "finding", "a.txt:4"], { cwd: repo.path });
     const stderr: string[] = [];
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => stderr.push(chunk));
-    // stdin is left open and never written: an agent's idle shell. Killed if it outlives the
-    // budget, which a hang would, so a regression fails here instead of timing the suite out.
     const guard = setTimeout(() => child.kill("SIGKILL"), HANG_BUDGET_MS);
     const status = await new Promise<number | null>((settle) => {
       child.on("close", (code) => settle(code));
@@ -630,9 +621,6 @@ describe("what rvw add writes, rvw check and rvw emit pass", () => {
   });
 
   it("no add verb refuses a draft check accepts: cards, <Code> and references at the head, chapter links", async () => {
-    // Every text that can name something beyond its own file names something here — a finding, a
-    // layer, a file the change leaves alone — so a verb whose gate sees less than `check` does
-    // refuses where `check` passes. `--rest` once did, on the description's card and reference.
     const b = await draft({ "README.md": "r1\nr2\nr3\n" });
     const prose = [
       "See [the readme](README.md:1-2) and <Chapter label='The rest'>the rest</Chapter>.",

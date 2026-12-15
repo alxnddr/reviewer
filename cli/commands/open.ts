@@ -8,41 +8,13 @@ import { launchReviewer } from "../launch";
 import { EXIT_READY, type LocalContext } from "../context";
 import { jsonLayout, PRETTY_FLAG, writeCannotRun, writeJson, type JsonFlags } from "../errors";
 
-// `rvw open <review>` — hand a finished review to the installed Reviewer: a `.reviewer` folder or
-// a `.reviewer.zip`. `rvw emit` already opens what it writes, so this is the verb for everything else: re-opening an
-// artifact from `~/.rvw/reviews`, one that arrived from elsewhere, or one whose launch failed
-// the first time. The app owns every arrival path already (cold-start argv, `second-instance`,
-// `open-file`); this verb is only the launch.
-//
-// It deliberately does *not* re-validate the artifact's contents — that is `rvw check`'s job
-// and the app's own import guard's, and duplicating the parse here would be a drifting third
-// authority. So `open` only proves the path *is a review that exists* (its name, then that the
-// disk agrees — a folder for `.reviewer`, a file for the other two — the order the app's guard
-// checks in) before launching. Its exit
-// codes are therefore only 0 and 2: it either launches (0) or could not (2 — wrong path, app
-// not installed, unsupported platform), never "runs and finds review problems".
-//
-// `--repo` says where the artifact's repository is checked out on *this* machine, for an artifact
-// written somewhere its `repo` path means nothing — a box, a CI runner. It is proven to be a git
-// work tree before the launch (the one thing `open` can check without reading the artifact, and a
-// typo is better refused in the terminal that typed it than as a review that quietly stayed
-// frozen) and handed over as its toplevel. The app still owns the rest: it re-validates the path,
-// checks the refs, and remembers the pairing once the review goes live, so later reviews of the
-// same checkout need no flag.
-
 type OpenFlags = JsonFlags & {
   readonly repo?: string;
 };
 
-/** What `--json` reports on a successful launch: the absolute path handed to the app. Named
- * like the other verbs' wire shapes so an agent parses one declared contract. There is no
- * failure arm here — a failed open is a shell-cannot-run (exit 2), reported under `--json` as
- * the shared `{ok:false,error:{code,message}}` envelope, never as a "ran, found problems"
- * document. */
 type OpenReport = {
   readonly ok: true;
   readonly path: string;
-  /** The checkout handed over with it, as its work-tree toplevel — null without `--repo`. */
   readonly repo: string | null;
 };
 
@@ -98,8 +70,6 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
   },
   func(this: LocalContext, flags: OpenFlags, artifact: string): void {
     const layout = jsonLayout(flags);
-    // Extension first, before touching disk — the same order the app's import guard checks:
-    // a path that is not a review is refused without a stat, and the message names the rule.
     const kind = reviewKindOf(artifact);
     if (kind === null) {
       writeCannotRun(this, layout, {
@@ -109,9 +79,6 @@ export const openCommand = buildCommand<OpenFlags, [string], LocalContext>({
       return;
     }
 
-    // Absolute, and against the caller's cwd — the same directory their shell resolved the
-    // argument they typed against — because the launcher requires it: an `open` launch does not
-    // control the working directory a relative path would otherwise resolve against.
     const path = resolve(this.cwd, artifact);
     let stats;
     try {

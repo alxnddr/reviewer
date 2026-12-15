@@ -17,36 +17,6 @@ import {
 } from "../src/tools/review-validator";
 import { shownField } from "./shown-text";
 
-// Where in a review folder a problem sits, so `rvw check` and `rvw emit` print it as
-// `<file>:<line>:<column> <kind> <message>` and an author opens the one file to fix.
-//
-// The folder's own problems (a bad name, bad front matter, a bad `at:`) already carry a file and
-// a line from the core. The gate's do not: it judges the assembled review and names a field the
-// way a JSON artifact has always been named — a dot-path (`layers[0].ranges[2]`), a layer's
-// ordinal (`2.1`), a comment's anchor, and for prose a line and column inside the field's own
-// string. This module turns each of those into the file and line where that text sits, through
-// the map the core returns with every folder it reads (`FileLocations`: each field, the file and
-// the line its text starts on). Pure: the texts it searches are handed in.
-//
-// The sentence after the location is `describeProblem`'s, unchanged, so the JSON form and the
-// folder form say the same thing about the same mistake; it repeats the gate's own locator (the
-// comment's anchor, `layer 2 description 3:1`), which is redundant beside the file but costs one
-// clause and keeps one wording per problem.
-//
-// Two problems have no position inside their field: a reference the gate could not resolve
-// carries only the link's target, and a range that does not place carries only its index. The
-// first is found by searching the field's text for the target as written, the second by the
-// range's own line; either falls back to the line the field starts on, never to a guess.
-//
-// A comment the gate names only by its anchor, and two comments may share one. The gate walks the
-// comments in order and reports each the same way, so identical reports are told apart by count:
-// the second report of a problem is the second comment on that anchor it could be about (for an
-// anchor that does not place, the second comment on it; for a dead reference, the second place
-// among those comments' postables where that target is written). That is why the gate's problems
-// are located as one list, `locatedProblems`, and never one at a time.
-
-/** A problem as the folder form prints it and `--json` reports it: one flat record an agent can
- * act on without knowing which checker found it. `kind` is the checker's own kind. */
 export type LocatedProblem = {
   readonly file: string;
   readonly line: number;
@@ -55,18 +25,13 @@ export type LocatedProblem = {
   readonly message: string;
 };
 
-/** A layer as far as its prose goes: a draft's and a sealed review's layers both fit. */
 export type ProseLayer = {
   readonly description?: string | undefined;
   readonly children: readonly ProseLayer[];
 };
 
-/** A comment as far as locating goes: its anchor and the one prose field the gate reads. */
 export type ProseComment = AnchorSpan & { readonly postable?: string | undefined };
 
-/** What the gate's problems are placed against: the core's map, and the review the folder spelt
- * (its comments in folder order, its layers, its overview body), whose texts are searched for a
- * reference the gate located only by target. */
 export type FolderMap = {
   readonly locations: FileLocations;
   readonly comments: readonly ProseComment[];
@@ -74,7 +39,6 @@ export type FolderMap = {
   readonly overviewBody: string | null;
 };
 
-/** Where nothing more precise is known: the file every folder has, which holds the range. */
 const AT_REVIEW_JSON: FileLocation = { file: REVIEW_JSON, line: 1, column: 1 };
 
 export function locatedFileProblem(problem: ReviewFileProblem): LocatedProblem {
@@ -87,13 +51,10 @@ export function locatedFileProblem(problem: ReviewFileProblem): LocatedProblem {
   };
 }
 
-/** The gate's problems, each where it sits, in the order the gate reported them. */
 export function locatedProblems(
   problems: readonly ValidationProblem[],
   map: FolderMap,
 ): LocatedProblem[] {
-  // How many times each report has been seen: the gate's problems are plain data, so one that
-  // repeats another field for field is the same finding about the next thing it could name.
   const seen = new Map<string, number>();
   return problems.map((problem) => {
     const key = JSON.stringify(problem);
@@ -115,17 +76,12 @@ export function locatedWarning(warning: ValidationWarning, map: FolderMap): Loca
   };
 }
 
-/** One line of text output: the location, then the kind, then the sentence. The file name and
- * the sentence may quote someone else's text, so both are cleaned to stay on this one line
- * (`cli/shown-text.ts`); `--json` reports the record exact. */
 export function locatedLine(problem: LocatedProblem): string {
   return `${shownField(problem.file, MAX_SHOWN_PATH)}:${problem.line}:${problem.column} ${problem.kind} ${shownField(problem.message)}`;
 }
 
-/** The longest file name a problem line prints, as long as any name the grammar reads. */
 const MAX_SHOWN_PATH = 160;
 
-/** `repeat` is how many identical reports came before this one (the header says why). */
 function problemLocation(problem: ValidationProblem, map: FolderMap, repeat: number): FileLocation {
   switch (problem.kind) {
     case "invalidJson":
@@ -179,7 +135,6 @@ function warningLocation(warning: ValidationWarning, map: FolderMap): FileLocati
   }
 }
 
-/** The dot-path of the layer an ordinal names: `2.1` is `layers[1].children[0]`. */
 export function layerField(ordinal: string): string {
   return ordinal
     .split(".")
@@ -187,14 +142,12 @@ export function layerField(ordinal: string): string {
     .join("");
 }
 
-/** The dot-path of the `repeat`-th comment on exactly this anchor (the last one, past them all). */
 function commentField(map: FolderMap, anchor: AnchorSpan, repeat: number): string {
   const indexes = commentIndexes(map, anchor);
   const index = indexes[Math.min(repeat, indexes.length - 1)];
   return index === undefined ? "comments" : `comments[${index}]`;
 }
 
-/** Every comment on exactly this anchor — the gate's only name for a comment — in folder order. */
 function commentIndexes(map: FolderMap, anchor: AnchorSpan): number[] {
   return map.comments.flatMap((comment, index) =>
     comment.file === anchor.file &&
@@ -206,15 +159,12 @@ function commentIndexes(map: FolderMap, anchor: AnchorSpan): number[] {
   );
 }
 
-/** The field a document-tier site is: the overview's body or a layer's description. */
 function siteField(site: DocumentSite): string {
   return site.at === "overview" ? "overview.body" : `${layerField(site.layer)}.description`;
 }
 
-/** The last segment of a dot-path: `.key`, `["key"]` or `[3]`. */
 const LAST_SEGMENT = /(?:\.[^.[\]]+|\[[^\]]*\])$/u;
 
-/** Where the field at `path` starts, or its nearest located ancestor, else `review.json`. */
 function fieldStart(locations: FileLocations, path: string): FileLocation {
   for (let at = path; ; at = at.replace(LAST_SEGMENT, "")) {
     const found = locations.get(at);
@@ -227,7 +177,6 @@ function fieldStart(locations: FileLocations, path: string): FileLocation {
   }
 }
 
-/** A line and column inside a field's string, as a line and column in its file. */
 function insideField(map: FolderMap, field: string, line: number, column: number): FileLocation {
   const start: TextLocation | undefined = map.locations.get(field);
   return start === undefined
@@ -235,32 +184,20 @@ function insideField(map: FolderMap, field: string, line: number, column: number
     : { file: start.file, line: start.line + line - 1, column };
 }
 
-/** A prose field the gate may have read a reference in: its dot-path and its text. */
 type SiteText = { readonly field: string; readonly text: string | undefined };
 
-/** How a reference was written: inline, `[label](target)`, or as a reference-style definition,
- * `[label]: target`. */
 type ReferenceForm = "link" | "definition";
 
-/** The spelling each form is searched for first. A definition's target runs to the end of its
- * line or to a title after a space, so what follows it is checked rather than spelt:
- * `]: nope.txt:1` must not match the start of `]: nope.txt:10`. */
 const FORM_NEEDLE: Record<ReferenceForm, { before: string; after: string }> = {
   link: { before: "](", after: ")" },
   definition: { before: "]: ", after: "" },
 };
 
-/** Whether a definition's target ends where the match does. */
 function endsTarget(text: string, end: number): boolean {
   const next = text[end];
   return next === undefined || next === "\n" || next === " " || next === "\t";
 }
 
-/** A reference located by its target: the `repeat`-th place it is written in its own form across
- * the texts the site can mean, else the `repeat`-th bare `target`, else the start of the first of
- * those fields. The form matters once the texts are several postables: a definition in one and the
- * same target linked inline in another are two problems, and searching both for `](target)` put the
- * definition's problem on the other postable's link. */
 function reference(
   map: FolderMap,
   site: ProseSite,
@@ -285,7 +222,6 @@ function reference(
   return insideField(map, at.field, line, column);
 }
 
-/** Every place `needle` is written in `texts`, in order, each at `skip` characters into it. */
 function occurrences(
   texts: readonly SiteText[],
   needle: string,
@@ -303,8 +239,6 @@ function occurrences(
   return found;
 }
 
-/** The texts a site can mean: one for the overview and a layer; for a comment, the postable of
- * every comment on its anchor. */
 function siteTexts(map: FolderMap, site: ProseSite): SiteText[] {
   switch (site.at) {
     case "overview":

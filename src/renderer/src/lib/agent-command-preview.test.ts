@@ -11,9 +11,6 @@ import {
   shownValue,
 } from "./agent-command-preview";
 
-// The Settings row's preview values: the reader's first queued pull request, else the invented
-// one; main's paths guessed from a worktree it made; each value cut to its box.
-
 const PR = githubPullRequestOf({ owner: "Acme", repo: "API" }, 91);
 const HEAD = "4f1c2a9b7d3e5f60718293a4b5c6d7e8f9012345";
 const DATA = "/Users/sam/Library/Application Support/Reviewer";
@@ -105,7 +102,6 @@ describe("previewValues", () => {
     });
   });
 
-  // main's runner holds the other side (`main/agent-command/runner.test.ts`).
   it("draws the title and the author as main hands them over: no control character, a lone surrogate as U+FFFD", () => {
     const [, second] = QUEUE.items;
     if (second === undefined) {

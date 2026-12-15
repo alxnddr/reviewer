@@ -4,15 +4,6 @@ import { GH_SWITCH } from "@/lib/gh-commands";
 import { accountView } from "@/lib/github-connection";
 import { useGitHubStore } from "@/stores/github";
 
-// Settings ▸ GitHub's Account: who Reviewer asks GitHub as, or the two steps to it
-// (`lib/github-connection.ts`'s `accountView` decides which, and words them). A step offers its
-// command to copy and type in Terminal; Reviewer never runs one. There is no Check again: main
-// detects gh again whenever the window comes to the front while gh is not connected, and each
-// time this sheet opens, so the step is ticked when the reader comes back from Terminal.
-//
-// The sentence's id (`github-connection-sentence`) is how `scripts/app-drive.mjs` reads the state
-// in the built app.
-
 export function GitHubAccount({ description }: { description: string }): ReactElement {
   const status = useGitHubStore((state) => state.status);
   const view = accountView(status);

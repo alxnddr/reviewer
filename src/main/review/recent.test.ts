@@ -33,17 +33,8 @@ import {
   type RecentSources,
 } from "./recent";
 
-// The picker's data source, against real directories. The interesting cases here are all the
-// ones a reviews folder acquires by being a folder on someone's disk rather than a database:
-// files that are not artifacts, files that vanish, files that are too big to read, a folder
-// that is not there at all — none of which may take the list down or, worse, quietly report
-// the same "no reviews yet" a fresh install shows.
-
 let tempDirs: string[] = [];
 
-/** A throwaway RVW_HOME. The list is asked for through `reviewsDir`, so pointing the env at a
- * temp root proves the app looks exactly where the CLI writes rather than proving a path this
- * test made up. */
 function makeHome(): { home: string; env: NodeJS.ProcessEnv; dir: string } {
   const home = mkdtempSync(join(tmpdir(), "reviewer-recent-"));
   tempDirs.push(home);
@@ -53,17 +44,10 @@ function makeHome(): { home: string; env: NodeJS.ProcessEnv; dir: string } {
   return { home, env, dir };
 }
 
-/** A real progress store, in its own corner of the same temp home — the app keeps this
- * directory well away from the artifacts (it is userData, not `~/.rvw/reviews`), and these
- * tests keep the same separation so nothing here can accidentally list its own bookkeeping as
- * a review. Real rather than a stub: the listing is the only caller that reads records in
- * bulk, so it should be reading them the way the app does. */
 function progressIn(home: string): ProgressStore {
   return createProgressStore(join(home, "progress"));
 }
 
-/** Where these tests put Review Pull Request…'s worktrees directory — inside the temp home, and
- * not made unless a test makes it, which is the state of a machine that never used the dialog. */
 function worktreesIn(home: string): string {
   return join(home, "worktrees");
 }
@@ -76,7 +60,6 @@ function sourcesIn(home: string): RecentSources {
   };
 }
 
-/** No worktrees directory and no drafts: what an artifact's row knows from the artifact alone. */
 const NO_LOCAL: LocalFacts = { worktreesRoot: null, pending: 0 };
 
 afterEach(() => {
@@ -100,7 +83,6 @@ function artifact(overrides: Record<string, unknown> = {}): string {
   });
 }
 
-/** A posting record holding one draft still pending on GitHub. */
 const PENDING_ONE: GitHubPostRecord = {
   pullRequest: { host: "github.com", owner: "octocat", repo: "Hello-World", number: 1 },
   reviewedHead: "a".repeat(40),
@@ -115,8 +97,6 @@ const PENDING_ONE: GitHubPostRecord = {
   },
 };
 
-/** Write a file with a stated mtime, so ordering is asserted against a fact rather than
- * against how fast the test happened to run. */
 function write(dir: string, name: string, content: string | Uint8Array, secondsAgo = 0): string {
   const path = join(dir, name);
   writeFileSync(path, content);
@@ -125,13 +105,11 @@ function write(dir: string, name: string, content: string | Uint8Array, secondsA
   return path;
 }
 
-/** An artifact's text, parsed, then summarized. */
 function summarized(text: string, local: LocalFacts): ReturnType<typeof summarizeArtifact> | null {
   const parsed = ReviewArtifact.safeParse(JSON.parse(text));
   return parsed.success ? summarizeArtifact(parsed.data, local) : null;
 }
 
-/** An artifact's text as the bytes of the sealed `.reviewer.zip` `rvw emit --zip` writes. */
 function zipOf(text: string): Uint8Array {
   const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(text))));
   const zipped = sealed.ok ? zipReview(sealed.files, "a.reviewer") : null;
@@ -141,9 +119,6 @@ function zipOf(text: string): Uint8Array {
   return zipped.bytes;
 }
 
-/** `text` written as `rvw emit` writes a sealed folder or zip, every entry dated `secondsAgo`
- * (and the folder itself `folderSecondsAgo`, when it differs: Finder and the shell leave a
- * folder's own mtime behind an in-place edit). */
 async function writeSealed(
   dir: string,
   name: string,
@@ -202,14 +177,11 @@ describe("summarizeArtifact", () => {
       title: "The change",
       comments: 1,
       blocking: 0,
-      // The parent and its child: a reader comparing rows means sections, not top-level ones.
       layers: 2,
       portable: false,
-      // The fixture overview states none, and a row says so rather than guessing at one.
       verdict: null,
       pr: null,
       pending: 0,
-      // Written before `reviewedHead` was: no commit to say it read.
       reviewedHead: null,
     });
   });
@@ -241,8 +213,6 @@ describe("summarizeArtifact", () => {
   });
 
   it("carries the author's verdict onto the row, and null when the doc states none", () => {
-    // The one judgement on a picker row: a reader choosing between waiting reviews reads it
-    // before opening any of them, so it has to survive the peek and not just the open.
     const decided = artifact({
       overview: { title: "The change", body: "why", verdict: "blocked" },
     });
@@ -294,8 +264,6 @@ describe("listRecentReviews", () => {
   });
 
   it("lists a file that is named like an artifact and is not one, marked unreadable", async () => {
-    // Hiding it would be the worse failure: a reader who knows they emitted a review and
-    // cannot find it here has no way to learn that the file is broken.
     const { env, home, dir } = makeHome();
     write(dir, "broken.reviewer.zip", "}{ truncated mid-write");
 
@@ -322,15 +290,12 @@ describe("listRecentReviews", () => {
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toEqual([]);
-    // The distinction the empty state reads: nothing here yet, versus something is wrong.
     expect(result.unreadable).toBe(false);
     expect(result.dir).toBe(reviewsDir(env, home));
   });
 
   it("says so when the directory is there and will not open", async () => {
     const { env, home, dir } = makeHome();
-    // A file where the directory should be: `readdir` fails with ENOTDIR, which is not the
-    // ENOENT that means "never emitted" and must not be reported as it.
     rmSync(dir, { recursive: true, force: true });
     writeFileSync(dir, "not a directory");
 
@@ -369,15 +334,10 @@ describe("listRecentReviews", () => {
     );
     const byTitle = new Map(result.reviews.map((review) => [review.summary?.title, review]));
     expect(byTitle.get("Started")?.progress).toEqual({ read: 2, total: 9 });
-    // Null rather than a zeroed ratio: a row for a review nobody has opened draws no glyph,
-    // and saying so once here keeps both surfaces that render a row from deciding separately.
     expect(byTitle.get("Fresh")?.progress).toBeNull();
   });
 
   it("finds a review's progress and drafts when the directory is reached through a link", async () => {
-    // `RVW_HOME` a link to a real directory. The guard opens an artifact by its real path, and
-    // the session's marks and the poster's record are written under that one (`ipc.ts`,
-    // `github/posting.ts`); the listing names the artifact through the link.
     const { home } = makeHome();
     const real = join(home, "real-rvw");
     mkdirSync(join(real, "reviews"), { recursive: true });
@@ -421,7 +381,6 @@ describe("listRecentReviews", () => {
       readTotal: 2,
       resolvedComments: {},
     });
-    // The sweep is fire-and-forget; held here so the test reads after it, not during.
     let swept: Promise<void> = Promise.resolve();
     const progress: ProgressStore = {
       ...store,
@@ -467,8 +426,6 @@ describe("listRecentReviews", () => {
       home,
     );
 
-    // The listing is the one pass that knows the whole artifact directory, so it is the one
-    // place an orphan can be recognized. Fire-and-forget, hence the poll rather than an await.
     await vi.waitFor(async () => {
       expect(await progress.read(gone)).toEqual(NO_PROGRESS);
     });
@@ -497,8 +454,6 @@ describe("listRecentReviews", () => {
     );
     expect(result.truncated).toBe(1);
 
-    // The sweep runs over every artifact found, not the capped page: sweeping a review's
-    // progress because the list happened to be long would be silent data loss.
     await vi.waitFor(async () => {
       expect((await progress.read(dropped)).readTotal).toBe(3);
     });
@@ -527,8 +482,6 @@ describe("listRecentReviews", () => {
   });
 
   it("dates a folder by its newest entry, not by the folder's own mtime", async () => {
-    // Editing `review.md` in place leaves the folder's own mtime where it was; the row moves up
-    // because the read sees the newer file.
     const { env, home, dir } = makeHome();
     write(dir, "middle.reviewer.zip", zipOf(artifact()), 300);
     await writeSealed(dir, "edited.reviewer", artifact(), 10, 600);
@@ -553,15 +506,12 @@ describe("listRecentReviews", () => {
     const { env, home, dir } = makeHome();
     const count = RECENT_MAX + 3;
     for (let index = 0; index < count; index++) {
-      // Oldest last: index 0 is the newest, so the three dropped must be the final three.
       write(dir, `r${index}.reviewer.zip`, zipOf(artifact()), index * 60);
     }
 
     const result = await listRecentReviews(sourcesIn(home), env, home);
     expect(result.reviews).toHaveLength(RECENT_MAX);
     expect(result.truncated).toBe(3);
-    // Sorted over the whole directory and *then* capped: the newest is still first, which
-    // would not hold if the cap were applied to whatever `readdir` returned first.
     expect(result.reviews[0]?.path).toBe(join(dir, "r0.reviewer.zip"));
     expect(result.reviews.map((review) => review.path)).not.toContain(
       join(dir, `r${count - 1}.reviewer.zip`),
@@ -583,8 +533,6 @@ describe("what the listing keeps between refreshes", () => {
       (await listRecentReviews(sources, env, home)).reviews.map((review) => review.summary?.title);
     expect(await titles()).toEqual(["Kept"]);
 
-    // Same real path, size and mtime, other bytes: nothing a stamp can see moved, so the row is
-    // what the first read found. Only a read could tell, and reading is the cost being saved.
     const before = statSync(path);
     writeFileSync(path, new Uint8Array(before.size));
     utimesSync(path, before.atime, before.mtime);

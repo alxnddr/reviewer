@@ -14,9 +14,6 @@ import {
 } from "./layers";
 import { parsePatch, type PatchFile } from "./diff/patch";
 
-// A two-file diff: foo.ts carries a hunk covering addition lines 10..14, bar.ts a
-// hunk covering addition lines 1..3. Real parsePatch construction so the fileDiff
-// hunks the scroll resolver reads are the genuine shape, not a hand-stubbed one.
 const PATCH = [
   "diff --git a/src/foo.ts b/src/foo.ts",
   "index 1111111..2222222 100644",
@@ -83,8 +80,6 @@ describe("stepLayer", () => {
   });
 
   it("walks the tree in document order — a parent is a stop like any other", () => {
-    // Selecting a parent shows its whole extent, so it is a place to stand, not a label
-    // to skip. Stepping is therefore exactly the authored order.
     const parent = layer("parent", { ranges: [] });
     const child = layer("child", { parent: "parent" });
     const walk = [A, parent, child, C];
@@ -114,8 +109,6 @@ describe("layerFilePaths", () => {
   });
 
   it("gives a parent the extent of everything under it, at any depth", () => {
-    // The aggregation rule: a layer covers its own ranges plus its descendants'. That is
-    // what makes a parent a real place to stand — soloing it shows the whole group.
     const root = layer("root", { ranges: [] });
     const mid = layer("mid", { parent: "root", ranges: [] });
     const leaf = layer("leaf", {
@@ -152,9 +145,7 @@ describe("layerOutline", () => {
 
     expect(outline.map((entry) => entry.ordinal)).toEqual(["1", "2", "2.1", "2.1.1", "2.2", "3"]);
     expect(outline.map((entry) => entry.depth)).toEqual([0, 0, 1, 2, 1, 0]);
-    // The trail up, outermost first — what the band's breadcrumb walks.
     expect(outline[3]?.ancestors.map((l) => l.id)).toEqual(["parent", "child-1"]);
-    // …and the extent down, in document order.
     expect(outline[1]?.subtree.map((l) => l.id)).toEqual([
       "parent",
       "child-1",
@@ -165,8 +156,6 @@ describe("layerOutline", () => {
   });
 
   it("reads an illegal link as no link, so a hand-edited artifact still opens flat", () => {
-    // Each breaks a rule the CLI gate refuses at emit time. The app must still render the
-    // review — it just reads the layer as top-level rather than inventing a hierarchy.
     const orphan = layer("orphan", { parent: "nobody" });
     const selfParent = layer("self", { parent: "self" });
     const outline = layerOutline([orphan, selfParent]);
@@ -182,7 +171,6 @@ describe("layerOutline", () => {
   });
 
   it("stops honouring `parent` past the depth cap", () => {
-    // Five levels is the cap, so a sixth reads as top-level rather than indenting further.
     const chain = [
       layer("l1", { ranges: [] }),
       layer("l2", { parent: "l1", ranges: [] }),
@@ -198,14 +186,6 @@ describe("layerOutline", () => {
 
 describe("layerOutline caching", () => {
   it("reuses the same tree across calls sharing a `layers` identity", () => {
-    // `layerOutline` (and `layerRanges`, through `layerSubtree`) builds a tree from `layers`
-    // on every call; each of `overview.ts`'s and `comments-prompt.ts`'s per-comment loops calls
-    // one of them once per item. A `WeakMap` cache keyed on `layers`' own identity — stable
-    // because `layers` is memoized upstream — means the tree is built once and every lookup
-    // after the first reads it back out. `childrenOf.get(id)` inside the (uncached) outline
-    // entry is handed back by reference, not copied, so two calls sharing one cached tree
-    // must hand back the very same array for a given layer's children — a fresh tree per
-    // call would produce two content-equal but distinct arrays instead.
     const parent = layer("parent", { ranges: [] });
     const child = layer("child", { parent: "parent" });
     const all = [parent, child];
@@ -217,8 +197,6 @@ describe("layerOutline caching", () => {
     const secondParentEntry = second.find((entry) => entry.layer.id === "parent");
     expect(firstParentEntry?.children).toBe(secondParentEntry?.children);
 
-    // A genuinely different array (even with identical content) misses the cache and
-    // recomputes — so a real edit to `layers` is never served stale structure.
     const rebuilt = layerOutline([parent, child]);
     const rebuiltParentEntry = rebuilt.find((entry) => entry.layer.id === "parent");
     expect(rebuiltParentEntry?.children).not.toBe(firstParentEntry?.children);
@@ -228,8 +206,6 @@ describe("layerOutline caching", () => {
 
 describe("layerOwning", () => {
   it("gives a comment to the deepest layer whose own ranges cover it", () => {
-    // The parent's extent covers the anchor too — by aggregation — but ownership belongs
-    // to the most specific claim, so the section that explains those lines keeps it.
     const parent = layer("parent", {
       ranges: [{ file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 }],
     });
@@ -247,8 +223,6 @@ describe("layerOwning", () => {
 
 describe("firstLayerCovering", () => {
   it("gives a comment to the first layer, in the artifact's order, whose own ranges cover it", () => {
-    // The opposite tie-break to `layerOwning`: the parent's own range comes first, so the door
-    // opens the rollup where the review first explains those lines.
     const parent = layer("parent", {
       ranges: [{ file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 }],
     });
@@ -309,7 +283,6 @@ describe("emptySoloReason", () => {
   it("reports 'empty' only when the whole extent names no code — not a drift", () => {
     const bare = layer("bare", { ranges: [] });
     expect(emptySoloReason(bare, [bare])).toBe("empty");
-    // With a child that names a (drifted) file, the extent is no longer empty.
     const child = layer("child", {
       parent: "bare",
       ranges: [{ file: "src/gone.ts", side: "additions", startLine: 1, endLine: 1 }],
@@ -349,9 +322,6 @@ describe("resolveLayerScroll", () => {
   });
 
   it("places an off-hunk range against a frozen patch, never outdated", () => {
-    // The same range a re-derived diff flags outdated (no hunk covers line 500)
-    // places on its authored first line when the review pins its own patch —
-    // the layer surface must agree with the comment surface under a frozen diff.
     const drifted = layer("drifted", {
       ranges: [{ file: "src/foo.ts", side: "additions", startLine: 500, endLine: 502 }],
     });
@@ -363,9 +333,6 @@ describe("resolveLayerScroll", () => {
   });
 
   it("fails soft even when frozen if the first range's file is absent from the patch", () => {
-    // The frozen sidestep still requires the file to render: a layer pointing at a
-    // file the embedded patch lacks fails soft, matching the comment surface which
-    // never annotates a file it does not render.
     const gone = layer("gone", {
       ranges: [{ file: "src/gone.ts", side: "additions", startLine: 1, endLine: 1 }],
     });
@@ -375,7 +342,6 @@ describe("resolveLayerScroll", () => {
   it("reports none only when the whole extent carries no range", () => {
     const bare = layer("empty", { ranges: [] });
     expect(resolveLayerScroll(bare, [bare], FILES, false)).toEqual({ kind: "none" });
-    // A parent resolves through its extent, so a group whose sections place is placed.
     const child = layer("child", { parent: "empty" });
     expect(resolveLayerScroll(bare, [bare, child], FILES, false)).toEqual({
       kind: "placed",

@@ -18,17 +18,10 @@ import { branchPromptHistory } from "../../../shared/prompt-history";
 import { withPressNotes } from "../../../shared/pull-request-prompt";
 import { handsTheAgentWork } from "./review-press";
 
-// One press of Review or Re-review on one of the reader's own branches, the branch's
-// `lib/review-press.ts`: main makes it ready (its working tree, its history file), the prompt is
-// built from Settings' `branchPrompt`, then the reader's command runs or the prompt is left for the
-// caller to copy. The press is recorded by the branch's key so its row reads "Your agent is
-// reviewing" until a review of that tip arrives or the run ends.
-
 export type BranchPressInput = {
   branch: LocalBranch;
   repo: LocalRepo;
   action: QueuePressAction;
-  /** What the reader asked this press to look hardest at; empty for nothing. */
   focus: string;
 };
 
@@ -66,7 +59,6 @@ export async function pressBranch(input: BranchPressInput): Promise<BranchPressR
     { focus, stack: null },
   );
   const commands = useAgentCommandStore.getState();
-  // Taken before the run starts, so the stage can tell this press's run from an earlier one.
   const at = Date.now();
   const command = await pressCommand(
     pressPlan(commands.status),
@@ -81,7 +73,6 @@ export async function pressBranch(input: BranchPressInput): Promise<BranchPressR
   return { kind: "prompt", prompt, historyNotice: history.notice, command };
 }
 
-/** The run request for one press: values only; main finds the working tree from the branch. */
 function branchRunRequest(
   branch: LocalBranch,
   prepared: PreparedLocalBranch,

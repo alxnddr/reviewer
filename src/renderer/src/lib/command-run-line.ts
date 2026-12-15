@@ -8,51 +8,22 @@ import {
   type CommandName,
 } from "./agent-command-words";
 
-// The line under a press of Review once the reader has a command (`components/CommandRunLine.tsx`),
-// as data: its sentence, whether it offers Stop, which copy it offers, and the program's last lines.
-// One function for the queue's row, Review Pull Request…'s result and the overview's callout, so a
-// run reads the same wherever it is drawn.
-//
-// **What it says comes first from this surface's own press, then from the run.** A press main
-// refused says what Review did instead (copied the prompt, or has it ready when the copy was
-// skipped because the reader left), because that is what happened on this press; otherwise the
-// pull request's latest run, wherever it was started, says where it is. Neither: no line.
-//
-// **"Still running" is ten seconds in**, with Stop: a run that is still going after that is either
-// an agent starting (herdr's `agent start` waits up to 30 s) or a program waiting on something,
-// and only the reader knows which. There is no timeout: the program is theirs. The seconds come
-// from the caller's clock, which ticks once a second while a run is out.
-//
-// **An ended run offers Copy prompt**, which writes the clipboard on that press, the reader's own
-// act: a run that failed leaves the prompt one press away, and one that finished may still be
-// wanted by hand. The last lines a failed program wrote are its own words, so they are handed on
-// as main scrubbed them and drawn as a block, never as Reviewer's sentence.
-
-/** When a running line starts saying how long, with Stop. */
 export const STILL_RUNNING_MS = 10_000;
 
-/** The copy a line offers: none; `copy` (the prompt is ready, the clipboard was not written);
- * `copyAgain` (the press copied it); `copyPrompt` (a run started, nothing was copied). */
 export type RunLineCopy = "copy" | "copyAgain" | "copyPrompt" | null;
 
 export type RunLine = {
   sentence: string;
-  /** The sentence names `PULL_REQUEST_SETTINGS_PLACE`, drawn as the link there. */
   settingsLink: boolean;
   stop: boolean;
   copy: RunLineCopy;
-  /** The program's last lines, as written, for a run that stopped with an error. */
   tail: string | null;
 };
 
 export type RunLineInput = {
-  /** The pull request's latest run, from the command store, or null. */
   run: CommandRun | null;
-  /** What this surface's last press came to, or null for none here. */
   press: PressCommand | null;
-  /** Whether this surface's press put the prompt on the clipboard. */
   onClipboard: boolean;
-  /** The program the reader's saved line starts, for a refusal, which has no run to name it. */
   name: CommandName;
   now: number;
 };
@@ -61,7 +32,6 @@ function line(sentence: string, copy: RunLineCopy, extra: Partial<RunLine> = {})
   return { sentence, settingsLink: false, stop: false, copy, tail: null, ...extra };
 }
 
-/** The line, or null when there is nothing to say. */
 export function runLine({ run, press, onClipboard, name, now }: RunLineInput): RunLine | null {
   if (press?.kind === "refused") {
     return refusedLine(press.code, name, onClipboard);
@@ -72,8 +42,6 @@ export function runLine({ run, press, onClipboard, name, now }: RunLineInput): R
   return runStateLine(run, now);
 }
 
-/** What a refused press did instead, as the end of a sentence ("…, so Reviewer copied the
- * prompt.") and as a sentence of its own, for a refusal whose first sentence already has a "so". */
 type Instead = { clause: string; sentence: string };
 
 function insteadOf(onClipboard: boolean): Instead {
@@ -118,7 +86,6 @@ function refusedLine(code: RunRefusal, name: CommandName, onClipboard: boolean):
   }
 }
 
-/** "34 s", "2 min". */
 export function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
@@ -160,9 +127,6 @@ function runStateLine(run: CommandRun, now: number): RunLine {
   }
 }
 
-/** A run whose program `env` could not start, as main read it from `env`'s own line
- * (`envStartedNothing`): 127 is no file of that name; any other reason is `env`'s, said as it is.
- * Every exit code this file reads anywhere else is the program's own. */
 type EnvStartedNothing = Extract<CommandRunState, { kind: "envStartedNothing" }>;
 
 function envLine(name: CommandName, state: EnvStartedNothing): RunLine {

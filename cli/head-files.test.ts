@@ -5,11 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_ENV, SPAWN_SUITE_TIMEOUT_MS, fixtureGit } from "./fixtures";
 import { blobOf, headFailureMessage, headFiles } from "./head-files";
 
-// The gate's read of files at the review's head (`cli/head-files.ts`), against a real repository:
-// what a file, a missing path, a directory, a binary blob and a name with a glob character in it
-// read as, that a later commit's edits are not what is read, and that a head git cannot resolve
-// is a failure the command hears about — but only once something is asked.
-
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
 
 let root: string;
@@ -29,7 +24,6 @@ beforeAll(() => {
   fixtureGit(root, "add", ".");
   fixtureGit(root, "commit", "-q", "-m", "reviewed");
   reviewed = fixtureGit(root, "rev-parse", "HEAD").trim();
-  // A later commit the review was not written against: the read must not see it.
   writeFileSync(join(root, "three.ts"), "one\ntwo\nthree\nfour\nfive\n");
   fixtureGit(root, "commit", "-q", "-am", "later");
 });
@@ -49,7 +43,6 @@ describe("headFiles", () => {
     expect(deps.head.read("image.bin")).toEqual({ kind: "binary" });
     expect(deps.head.read("dir")).toEqual({ kind: "absent" });
     expect(deps.head.read("missing.ts")).toEqual({ kind: "absent" });
-    // A `*` is a character in a name, not a glob over `start.ts`.
     expect(deps.head.read("star*.ts")).toEqual({ kind: "text", lines: 1 });
     expect(deps.head.read("sta*.ts")).toEqual({ kind: "absent" });
     expect(failures()).toEqual([]);
@@ -57,7 +50,6 @@ describe("headFiles", () => {
 
   it("answers a file past the read cap from its listed size, without reading it", () => {
     const { deps, failures } = headFiles(FIXTURE_ENV, root, reviewed, 10);
-    // "one\ntwo\nthree\n" is 14 bytes; "glob\n" is 5.
     expect(deps.head.read("three.ts")).toEqual({ kind: "tooLarge", bytes: 14, limit: 10 });
     expect(deps.head.read("star*.ts")).toEqual({ kind: "text", lines: 1 });
     expect(failures()).toEqual([]);

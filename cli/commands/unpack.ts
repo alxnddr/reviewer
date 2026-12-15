@@ -27,25 +27,13 @@ import { DRAFT_DIR, outInsideReview, sourceError } from "../review-source";
 import { writeLeftOut } from "../warnings";
 import { writtenOrError } from "./emit";
 
-// `rvw unpack` — a review as files to read or edit:
-//
-//   - a `.reviewer.zip` → the folder it holds, byte for byte, digest and all;
-//   - either form with `--draft` → an editable draft at `.rvw/review/` in the checkout, pinned
-//     where the review was written (its `reviewedHead`, else where its head is now), so the
-//     findings can be worked on and emitted again. A draft holds no `patch.diff`: it is emitted
-//     against the repository.
-//
-// A destination that exists is refused, never replaced.
-
 type UnpackFlags = JsonFlags & { readonly out?: string; readonly draft?: boolean };
 
 type UnpackReport = {
   readonly ok: true;
   readonly out: string;
   readonly draft: boolean;
-  /** A draft's pins; null for a folder. */
   readonly pinned: DraftReviewJson["pinned"] | null;
-  /** What the tolerant read dropped; null when nothing was. */
   readonly leftOut: ReviewLeftOut | null;
 };
 
@@ -131,7 +119,6 @@ export const unpackCommand = buildCommand<UnpackFlags, [string], LocalContext>({
   },
 });
 
-/** Whether `out` is inside a review folder (`outInsideReview`), refused and said. */
 function insideReview(context: LocalContext, layout: JsonLayout | null, out: string): boolean {
   const inside = outInsideReview(out);
   if (inside === null) {
@@ -141,13 +128,10 @@ function insideReview(context: LocalContext, layout: JsonLayout | null, out: str
   return true;
 }
 
-/** `x.reviewer.zip` → `x.reviewer`, beside it. */
 function siblingFolder(path: string): string {
   return `${path.slice(0, path.length - reviewSuffix("zip").length)}${reviewSuffix("folder")}`;
 }
 
-/** The review as a draft: read as the app reads it (tolerantly, what was left out named), written
- * back as a draft's files — no patch, a draft `review.json` pinned in the checkout the cwd is in. */
 function writeDraft(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -218,10 +202,6 @@ function draftOf(
   repo: string,
   artifact: ReviewArtifact,
 ): { ok: true; json: DraftReviewJson } | { ok: false; error: CliError } {
-  // The head is pinned where the review was written when it says so, and that commit is resolved
-  // here too: written unresolved, a review unpacked in another repository pinned a commit that
-  // repository lacks, and the `rvw init --repin` the next check asked for would have moved the
-  // review onto that repository's unrelated branch.
   const headRef = artifact.reviewedHead ?? artifact.head;
   const base = resolveCommit(env, repo, artifact.base);
   const head = resolveCommit(env, repo, headRef);

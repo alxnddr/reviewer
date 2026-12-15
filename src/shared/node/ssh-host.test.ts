@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSshHostResolver, hostnameIn, sshConfigArgv, type SshRun } from "./ssh-host";
 
-// The pure half of asking ssh where an alias goes: which hosts it may be asked about, how its
-// `-G` output is read, and that each alias is asked once. The live question against this
-// machine's ssh is not in the suite — its answer is the reader's configuration, not the code's.
-
-/** `ssh -G` output, cut down from a real answer: `hostname` appears once, lowercased by ssh. */
 const CONFIG = ["user git", "hostname github.com", "port 22", "identityfile ~/.ssh/work", ""].join(
   "\n",
 );
@@ -48,8 +43,6 @@ describe("createSshHostResolver", () => {
     expect(await resolve(["github.com-work", "nohost", "-bad"])).toEqual(
       new Map([["github.com-work", "github.com"]]),
     );
-    // `GitHub.com-Work` is asked about as written, and ssh's case-sensitive `Host` match has no
-    // block for it here; `github.com-work` is a different question.
     expect(asked).toEqual(["GitHub.com-Work", "nohost", "github.com-work"]);
   });
 

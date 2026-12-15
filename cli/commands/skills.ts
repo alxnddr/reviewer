@@ -11,17 +11,6 @@ import {
   type JsonLayout,
 } from "../errors";
 
-// `rvw skills [<name>]` — what reviews this toolchain can run. An agent landing in an
-// unfamiliar repo asks the tool, not out-of-band prose. The listing is read from the bundled
-// skills directory, so a future lens appears by shipping its directory. Naming one prints its
-// path, which the agent then opens for the full instructions: the CLI enumerates and points,
-// it never interprets or executes a skill.
-//
-// `--brief` is the exception that prints rather than points: the review folder's grammar on one
-// screen (`cli/grammar-card.ts`), for an agent that knows the job and needs only the spelling. It
-// is generated from the folder reader's own schemas, so it is part of the binary rather than a
-// skill file that could fall behind it.
-
 type SkillsFlags = JsonFlags & { readonly brief?: boolean };
 
 export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], LocalContext>({
@@ -97,8 +86,6 @@ export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], Loc
 
     const skill = findSkill(result.skills, name);
     if (skill === null) {
-      // Not a review problem (exit 1) — there is no review here. The agent asked for a skill
-      // that does not exist, so the command could not run: name the ones that do.
       const known = result.skills.map((each) => each.name).join(", ");
       writeCannotRun(this, layout, {
         code: "noSuchSkill",
@@ -116,8 +103,6 @@ export const skillsCommand = buildCommand<SkillsFlags, [string | undefined], Loc
   },
 });
 
-/** The listing on either channel. An empty skills directory prints an honest "no skills"
- * rather than silent success, so a broken bundle reads as broken. */
 function writeListing(
   context: LocalContext,
   layout: JsonLayout | null,

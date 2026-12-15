@@ -17,10 +17,6 @@ import {
   SHA_OTHER,
 } from "./fixtures";
 
-// B4's request budget and its answers: the head first, GitHub's diff only at the reviewed
-// commit, the diff fetched once per head however often the check is asked, and every failure
-// passed through for the renderer to treat as "not checked". No network.
-
 const HELLO = githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 1);
 
 const ANCHORS = [
@@ -29,9 +25,6 @@ const ANCHORS = [
   { id: "gone", file: "LICENSE", side: "additions" as const, startLine: 1, endLine: 1 },
 ];
 
-/** A GitHub that answers the pull request with `head` (and the base at `base`) and its diff with
- * Hello-World's. The pull request is read afresh every time (`memoMs: 0`), so the counts below
- * are the diff cache's alone. */
 function github(
   options: { head?: string; base?: () => string; diff?: () => Response; memoMs?: number } = {},
 ) {
@@ -125,7 +118,6 @@ describe("createDiffChecker", () => {
     await check({ pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS });
     await check({ pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS });
     expect(diffs(accepts())).toBe(1);
-    // Retargeted, or the base branch advanced: the merge base, and so GitHub's diff, may differ.
     base = "2".repeat(40);
     await check({ pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS });
     expect(diffs(accepts())).toBe(2);
@@ -182,9 +174,7 @@ describe("createDiffChecker", () => {
     const request = { pullRequest: HELLO, reviewedHead: SHA_HEAD, anchors: ANCHORS };
     expect((await check(request, AS_GH)).ok).toBe(true);
     head = SHA_OTHER;
-    // The memo still remembers the reviewed head…
     expect(await check(request, AS_GH)).toMatchObject({ ok: true, value: { kind: "compared" } });
-    // …and a fresh check, the one after a fetch, does not.
     expect(await check({ ...request, fresh: true }, AS_GH)).toEqual({
       ok: true,
       value: { kind: "moved", head: SHA_OTHER },

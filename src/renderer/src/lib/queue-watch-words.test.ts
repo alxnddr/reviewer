@@ -9,8 +9,6 @@ import {
   turnedOnSentence,
 } from "./queue-watch-words";
 
-// The background check's sentences, one test per line the reader can meet.
-
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const ago = (ms: number): string => new Date(NOW.getTime() - ms).toISOString();
 

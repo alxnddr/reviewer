@@ -28,13 +28,6 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 
-// Settings ▸ GitHub's "Review automatically": a toggle, the limits under it while it is on, and
-// what main did with them (`auto-review:status`): today's count, the last review it started, and
-// the last one it skipped and why. While the background check is off or there is no command to
-// run, the row says which, because main would start nothing (`lib/auto-review-row.ts`). Turning it
-// on, or loosening a limit, goes through main's own dialog first (`main/queue-watch/consent.ts`),
-// and the setting is written only once main says the reader confirmed.
-
 type AutoReviewRowProps = {
   entry: AutoReviewEntry;
   value: AutoReviewSettings;
@@ -75,7 +68,6 @@ function linesValue(choice: LinesChoice): AutoReviewMaxLines {
   return choice === "off" ? "off" : Number(choice);
 }
 
-/** The option a stored value is drawn as: its own, else the default's, for a hand-edited number. */
 function optionFor<Value extends string>(
   options: readonly SelectOption<Value>[],
   stored: string,
@@ -219,10 +211,6 @@ function Knob({ label, children }: { label: string; children: ReactElement }): R
   );
 }
 
-/** The names, typed as text: saved on ⏎, when focus moves elsewhere in the window, and when the
- * row goes away with names unsaved (another tab, Settings closed), so typed names are never lost.
- * Not when the window itself loses focus: main's dialog for a loosening takes it, and so does a
- * look at another app. Esc, or a change main was not allowed to make, puts the saved names back. */
 function SendersField({
   senders,
   onChange,

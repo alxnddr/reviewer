@@ -2,9 +2,6 @@ import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 
 import { cn } from "@/lib/utils";
 
-/** An on/off setting. The kit's `Toggle` is a pressed *button* — right for a mode a reader
- * flips while working (split ⇄ unified in the title bar) — while a switch is the control a
- * settings row is read as: its state is the value, not an action. */
 function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
   return (
     <SwitchPrimitive.Root

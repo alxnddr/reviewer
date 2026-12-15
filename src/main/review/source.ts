@@ -5,31 +5,6 @@ import type { GitRunner } from "../git/runner";
 import type { SessionStore } from "../sessions";
 import type { RepoRelocations } from "./relocations";
 
-// Where a review's diff comes from on *this* machine. An artifact names a repo path and two refs
-// from the machine it was written on; whether this one has them is a question only git can answer,
-// so it is asked here and the answer handed to `pinReview` (shared/review.ts), which decides.
-//
-// The pin used to follow from the artifact's shape alone — a patch meant frozen, whatever this
-// machine had — which is why a review emitted with `--embed-patch` on a box lost context expansion
-// and the commit brush forever, even after its branch had been pulled next to it. Availability,
-// not presence, is the rule now: live whenever the repo and refs are here, frozen only when they
-// are not.
-//
-// Answered at open *and* again on launch (`repinReviewSessions`), because a session persists its
-// inputs and re-derives the rest: a review opened frozen last night is live this morning if the
-// worktree was pulled in between, without anyone reopening it.
-
-/** One candidate path, checked the whole way down. Each step runs only when the one before it
- * passed, so a path that is not a repository costs one spawn and a patchless review never diffs.
- *
- * "Live" for a review that carries a patch means its refs *reproduce* that patch, not merely that
- * they resolve. The app's own export embeds a patch exactly when refs cannot say its diff — a
- * commit range is diffed against `first`'s parent, which the refs do not name, and a working-tree
- * export has `base === head` — so going live on resolving refs alone would render a different
- * diff under the same anchors. A byte comparison is the rule because the app and the CLI capture
- * through one argv (`shared/node/git-diff.ts`); when a machine's own git config makes the two
- * disagree anyway, the review stays frozen, which places every anchor — the safe way to be
- * wrong. */
 export async function checkReviewSource(
   runner: GitRunner,
   path: string,
@@ -54,16 +29,11 @@ export async function checkReviewSource(
     base: origin.base,
     head: origin.head,
   });
-  // A diff that could not be taken (over the cap, a timeout) is not proof the refs reproduce the
-  // patch, so it answers the same as one that differs: frozen, which still renders.
   return derived.ok && derived.value.patch === origin.patch
     ? { kind: "live", repo: repo.value }
     : { kind: "patchDiffers", repo: repo.value };
 }
 
-/** How much of the review a check lets the app show, for choosing between candidates. A value-
- * returning switch with no default, so a new check kind is a compile error here rather than a
- * silently lowest rank. */
 function usefulness(check: ReviewSourceCheck): number {
   switch (check.kind) {
     case "live":
@@ -79,16 +49,6 @@ function usefulness(check: ReviewSourceCheck): number {
 
 export type ReviewSourceDeps = { runner: GitRunner; relocations: RepoRelocations };
 
-/** Every path this review could live at, best answer first. The candidates, in the order they are
- * tried: the path the caller handed over (`rvw open --repo`), the one remembered for the authored
- * path, the one the session was last seated on, and the authored path itself. The first live one
- * wins without trying the rest; failing that, the most useful — ties going to the authored path
- * unless a path was handed over, so a refusal names what the reader actually asked about.
- *
- * Side effects are confined to the relocation memory: a handed-over path that went live is
- * remembered, and a remembered one that is no longer a repository at all is forgotten. A
- * remembered checkout that merely lacks the refs yet is kept — that is a worktree waiting on a
- * fetch, not a stale entry. */
 export async function findReviewSource(
   deps: ReviewSourceDeps,
   origin: ReviewOrigin,
@@ -123,14 +83,6 @@ export async function findReviewSource(
   return ordered.reduce((best, check) => (usefulness(check) > usefulness(best) ? check : best));
 }
 
-/** Re-decide the pin of every restored review that has a choice to make, before the renderer's
- * first `sessions:list` sees them. Only a review carrying a patch has one: a refs-only review has
- * no other diff to fall back to, so there is nothing to re-decide and nothing to spawn for it.
- *
- * Sequential on purpose — a many-tab relaunch is exactly when a burst of parallel git spawns would
- * hurt, and the renderer only derives the visible session for the same reason. A session whose
- * source cannot be settled keeps the pin it had rather than being dropped: losing the tab would
- * cost the reader more than a stale pin. */
 export async function repinReviewSessions(
   deps: ReviewSourceDeps & { store: SessionStore },
 ): Promise<void> {
@@ -144,8 +96,6 @@ export async function repinReviewSessions(
       current: listed.source.repo.path,
     });
     const pin = pinReview(origin, check);
-    // Re-read after the awaits: the check spawned git, and the stored session is the one to
-    // change, not the snapshot this loop started from.
     const session = deps.store.list().sessions.find((candidate) => candidate.id === listed.id);
     if (!pin.ok || session === undefined) {
       continue;

@@ -4,8 +4,6 @@ import { ONE_HUNK_PATCH } from "./diff/fixtures";
 import { filesByAnchorPath, parsePatch } from "./diff/patch";
 import type { Comment } from "./review";
 
-// Copy as Prompt's bytes, pinned: `rvw brief` prints the same, so a wording change is made on purpose.
-
 const ID = "00000000-0000-4000-8000-000000000001";
 const FENCED =
   "diff --git a/doc.md b/doc.md\nnew file mode 100644\nindex 0000000..1111111\n--- /dev/null\n+++ b/doc.md\n@@ -0,0 +1,3 @@\n+```ts\n+const x = `1`;\n+```\n";

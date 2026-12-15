@@ -41,38 +41,16 @@ import {
   type ReadableReview,
 } from "../review-findings";
 
-// `rvw carry <earlier review> [--into <draft>]` — an earlier review's findings mapped onto the code
-// as it is now, so an agent reviewing a change again starts from what was already found instead of
-// from nothing. Git alone: the diff from the commit the earlier review records as reviewed to the
-// current head, applied to each finding's lines by the pure core (`tools/review-carry.ts`, whose
-// header says what unchanged, changed and gone mean on each side). A review that records no
-// reviewed commit — a draft, or one an older rvw wrote — has nothing to carry from, and is refused.
-//
-// The current head is the draft's pinned head with `--into` (the commit its findings will be
-// checked against), else `--head`, else HEAD of the checkout. `--into` then writes every finding
-// that is not gone into the draft as new files, after the draft's own (`addedFindingFiles`: the
-// ids and names `rvw add finding` would give, one after another), each placed where the carry put it, its
-// body, evidence and postable byte for byte. A file is created only where none is; nothing in the
-// draft is replaced. A changed finding is written too, at the lines that stand where it was,
-// because re-examining it is easier beside the code than from a list; `rvw check` then says
-// whether its place is still one the diff carries.
-//
-// This complements the app's pull request history file, which only the app can write, because
-// only it has the reader's marks and GitHub's threads; `rvw` reads nothing of the app's.
-
 type CarryFlags = JsonFlags & { readonly into?: string; readonly head?: string };
 
-/** One finding, carried: its earlier id and comment, and what became of it. */
 type CarriedFinding = {
   readonly id: string;
   readonly comment: ReviewComment;
   readonly carried: Carried;
 };
 
-/** A finding `--into` writes: the id it had, and the comment at its carried place. */
 type KeptFinding = { readonly was: string; readonly comment: ReviewComment };
 
-/** A finding `--into` wrote: the id it has in the draft, and the one it had before. */
 type WrittenFinding = { readonly id: string; readonly was: string };
 
 type CarryReport = {
@@ -81,11 +59,9 @@ type CarryReport = {
   readonly head: string;
   readonly findings: readonly ReportedFinding[];
   readonly into?: Into;
-  /** What reading the earlier review left out, present only when it left something out. */
   readonly leftOut?: ReviewLeftOut;
 };
 
-/** One finding as `--json` gives it: its places spelled as text output spells them. */
 type ReportedFinding = {
   readonly id: string;
   readonly status: Carried["status"];
@@ -95,11 +71,8 @@ type ReportedFinding = {
   readonly why?: GoneReason;
 };
 
-/** With `--into`: the draft written into, and each finding written. */
 type Into = { readonly draft: string; readonly written: readonly WrittenFinding[] };
 
-/** Where the findings are carried to: a repository, its current head, and the commit the current
- * range starts from, resolved only when a deletions-side finding needs it. */
 type Target = {
   readonly repo: string;
   readonly head: string;
@@ -107,7 +80,6 @@ type Target = {
   readonly draft: DraftTarget | null;
 };
 
-/** The draft `--into` names: its folder, and the stems of the findings already in it. */
 type DraftTarget = { readonly root: string; readonly findingStems: readonly string[] };
 
 export const carryCommand = buildCommand<CarryFlags, [string], LocalContext>({
@@ -241,7 +213,6 @@ type Reviewed =
   | { readonly ok: true; readonly artifact: ReviewArtifact; readonly reviewedHead: string }
   | { readonly ok: false; readonly error: CliError };
 
-/** The written review and the commit it records as reviewed, or why there is none. */
 function reviewedOf(review: ReadableReview): Reviewed {
   const { origin } = review;
   if (origin.form === "draft") {
@@ -318,9 +289,6 @@ async function targetOf(
   };
 }
 
-/** The draft `--into` names, opened to add to, or a sentence saying what it is instead and which
- * folder to name. Resolved through symbolic links first (`/tmp` on macOS is one), since the folder
- * reader refuses a link and a draft reached through one is still a draft. */
 async function intoDraft(
   cwd: string,
   into: string,
@@ -374,8 +342,6 @@ type CarriedAll =
   | { readonly ok: true; readonly findings: readonly CarriedFinding[] }
   | { readonly ok: false; readonly error: CliError };
 
-/** Every finding carried. The diff since the review is read once; the two range diffs a
- * deletions-side finding needs are read only when there is one. */
 function carryAll(
   env: NodeJS.ProcessEnv,
   findings: readonly IdentifiedFinding[],
@@ -416,8 +382,6 @@ type RangeDiffs =
     }
   | { readonly ok: false; readonly error: CliError };
 
-/** The review's own range (`reviewedDiff`: the patch it embeds, else its base to the reviewed commit) and the
- * current one (the same base, resolved now or pinned by the draft, to the current head). */
 function rangeDiffs(env: NodeJS.ProcessEnv, artifact: ReviewArtifact, target: Target): RangeDiffs {
   const earlier = reviewedDiff(env, artifact, target.repo);
   if (!earlier.ok) {
@@ -450,9 +414,6 @@ type Written =
   | { readonly ok: true; readonly written: readonly WrittenFinding[] }
   | { readonly ok: false; readonly error: CliError };
 
-/** The findings that are not gone, written into the draft after its own findings: every file
- * named and made first, then all written or none (`writeNewDraftFiles`), never over a file that
- * is there. */
 function writeInto(draft: DraftTarget, carried: readonly CarriedFinding[]): Written {
   const kept: KeptFinding[] = carried.flatMap(({ id, comment, carried: outcome }) =>
     outcome.status === "gone" ? [] : [{ was: id, comment: placedAt(comment, outcome.to) }],
@@ -483,7 +444,6 @@ function writeInto(draft: DraftTarget, carried: readonly CarriedFinding[]): Writ
   };
 }
 
-/** The comment at its carried place, every other field as it was. */
 function placedAt(comment: ReviewComment, to: AnchorSpan): ReviewComment {
   return { ...comment, file: to.file, side: to.side, startLine: to.startLine, endLine: to.endLine };
 }
@@ -495,8 +455,6 @@ const GONE: { readonly [R in GoneReason]: string } = {
   fileNotChanged: "the change no longer touches this file",
 };
 
-/** The text form: one line per finding, columns padded so the reasons read down, then one line
- * naming what `--into` wrote. */
 function carryText(findings: readonly CarriedFinding[], into: Into | null): string {
   const rows = findings.map(({ id, comment, carried }) => {
     const from = placeSpelling(comment);
@@ -528,7 +486,6 @@ function carryText(findings: readonly CarriedFinding[], into: Into | null): stri
   return `${lines.join("\n")}\n`;
 }
 
-/** The longest status word, so the places start in one column. */
 const STATUS_WIDTH = "unchanged".length;
 
 function reasonOf(comment: ReviewComment, carried: Carried): string {

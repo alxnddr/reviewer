@@ -14,13 +14,8 @@ import {
 } from "./agent-command";
 import { PullRequest } from "./pull-request";
 
-// The grammar by example: what `readCommand` accepts and the argument list `argvOf` makes of it,
-// and each refusal with the text it names. Whether a shell reads an accepted line the same way is
-// `agent-command-shells.test.ts`'s claim, held against the real shells.
-
 const HOME = "/Users/reader";
 
-/** Each value as `<name>`, so an argument shows where its values went. */
 function valuesBy(valueOf: (name: CommandValueName) => string): Record<CommandValueName, string> {
   return {
     worktree: valueOf("worktree"),
@@ -118,9 +113,6 @@ describe("readCommand: what it accepts, and the arguments it makes", () => {
   });
 });
 
-// The program word is what main hands `/usr/bin/env` after `--` (`main/agent-command/shell.ts`),
-// so each of these is refused for what `env`, or the check that asks the shell about the name,
-// would make of it; `agent-command-shells.test.ts` runs the real `env` on the first.
 describe("readCommand: the program word, as env reads it", () => {
   it("holds no =, because env sets NAME=value as a variable even after --", () => {
     expect(refusals("A=b review")).toEqual([{ kind: "assignment", text: "A=b" }]);
@@ -185,7 +177,6 @@ describe("readCommand: what it refuses, by name", () => {
     ["x ~root", { kind: "special", construct: "tilde", text: "~" }],
     ['x ""~/a', { kind: "special", construct: "tilde", text: "~" }],
     ["x {a,b}", { kind: "special", construct: "braces", text: "{" }],
-    // zsh's rc_quotes and magic_equal_subst: see readCommand.
     ["x 'it''s'", { kind: "special", construct: "doubledQuote", text: "''" }],
     [`x ''''`, { kind: "special", construct: "doubledQuote", text: "''" }],
     ["x a==ls", { kind: "equals", word: "a==ls", at: "again" }],
@@ -208,13 +199,9 @@ describe("readCommand: what it refuses, by name", () => {
     ["x 'a", { kind: "unclosed", quote: "'" }],
     ['x "a', { kind: "unclosed", quote: '"' }],
   ])("%s", (line, refusal) => {
-    // The first refusal; a pair such as `(` and `)` names both.
     expect(refusals(line)[0]).toEqual(refusal);
   });
 
-  // The fourth verifier's lines, each accepted at e54084d and handed differently by zsh with
-  // magic_equal_subst set (`x=a:=ls` is `x=a:/bin/ls` there): 28 from its 5,000-line run and the
-  // 5 of its targeted one. Each holds a second unquoted =, so each is refused now.
   it.each([
     "rec  {pr}'a'a=b:=ls",
     "rec \"b\"日'='=日:=ls%",
@@ -278,9 +265,6 @@ describe("readCommand: what it refuses, by name", () => {
   });
 });
 
-// The kernel follows each component of the path env is handed, a link before a `..`, so the
-// program word is the home and the text joined and nothing else: taking `..` or `.` off as text
-// would name another file than the one a terminal starts (`~/lnk/../t` through a link).
 describe("programOf", () => {
   it.each(["~/lnk/../t", "~/./t", "~//t", "~/t/"])(
     "hands env %s with only the home put in",
@@ -361,7 +345,6 @@ describe("commandLabel", () => {
     const pr = PullRequest.parse({ host: "github.com", owner: "acme", repo, number });
     expect(commandLabel(pr)).toBe(label);
     expect(label.length).toBeLessThanOrEqual(32);
-    // herdr's agent-name rule, which the label exists to fit.
     expect(label).toMatch(/^[a-z][a-z0-9_-]{0,31}$/u);
   });
 });

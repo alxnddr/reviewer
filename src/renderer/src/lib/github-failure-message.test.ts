@@ -11,9 +11,6 @@ import {
 import type { GitHubReader } from "./github-connection";
 import type { StopTally } from "./github-posting";
 
-// Every code has a sentence and a clause, and neither ever claims a pull request does not exist
-// — a repository gh's sign-in cannot reach answers the same as one that is gone.
-
 const GH: GitHubReader = { kind: "gh", login: "sam" };
 
 const EVERY_FAILURE: GitHubFailure[] = [
@@ -126,7 +123,6 @@ describe("settingsLinkParts", () => {
 describe("the line for a post that stopped", () => {
   const SIGN_IN_LOST: GitHubPostFailure = { code: "unauthorized" };
   const WAY_OUT = "Run gh auth login in Terminal.";
-  /** Where the comments a stopped post was asked about stand. */
   const tally = (onGitHub: number, notPosted: number, neverTried: number): StopTally => ({
     onGitHub,
     notPosted,
@@ -152,7 +148,6 @@ describe("the line for a post that stopped", () => {
     expect(postStoppedMessage(SIGN_IN_LOST, tally(2, 1, 0), GH)).toBe(
       `2 of 3 comments are on GitHub. The other one is not. gh's sign-in stopped working. ${WAY_OUT}`,
     );
-    // A comment GitHub's diff refused earlier is one of the others too.
     expect(postStoppedMessage(SIGN_IN_LOST, tally(2, 2, 0), GH)).toBe(
       `2 of 4 comments are on GitHub. The other 2 are not. gh's sign-in stopped working. ${WAY_OUT}`,
     );

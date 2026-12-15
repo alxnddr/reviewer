@@ -5,27 +5,17 @@ import { POPOVER_SURFACE } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
 import { useArchiveUndoStore } from "@/stores/archive-undo";
 
-// Archiving on the start screen and in the reviews picker (`shared/archive.ts` says what it is):
-// the hover action a row carries, the Undo offered after it, and the Archived entry at a column's
-// foot that lists what was put away, each with Unarchive.
-
-/** A row that carries the archive action is this group; what the action covers while it shows
- * takes `UNDER_ARCHIVE`. */
 export const ARCHIVABLE = "group/archivable";
 
-/** Hidden while the archive action shows over it: on hover, and while the action has focus. */
 export const UNDER_ARCHIVE =
   "group-hover/archivable:opacity-0 group-has-[[data-archive]:focus-visible]/archivable:opacity-0";
 
 type ArchiveButtonProps = {
   onArchive: () => void;
   className?: string;
-  /** False where focus stays elsewhere by design (the picker keeps it in its field). */
   focusable?: boolean;
 };
 
-/** The row's archive action: a quiet icon shown on hover and on focus, laid over the row's age by
- * the caller (`className`) so nothing moves when it appears. */
 export function ArchiveButton({
   onArchive,
   className,
@@ -38,10 +28,8 @@ export function ArchiveButton({
         data-archive
         aria-label="Archive"
         tabIndex={focusable ? undefined : -1}
-        // Not focusable: a press must not take focus out of the field that holds it either.
         onMouseDown={focusable ? undefined : (event) => event.preventDefault()}
         onClick={(event) => {
-          // Inside a row that opens on click: archiving must not also open it.
           event.stopPropagation();
           onArchive();
         }}
@@ -56,8 +44,6 @@ export function ArchiveButton({
   );
 }
 
-/** The Undo for the latest archive, for `UNDO_MS`: a bar floating at the foot of the start screen,
- * or a line in the picker's footer. Nothing while there is no offer. */
 export function ArchiveUndo({
   placement,
 }: {
@@ -95,8 +81,6 @@ export function ArchiveUndo({
   );
 }
 
-/** A column's Archived entry: the count, opening the archived rows beneath it. Nothing when none
- * is archived. */
 export function ArchivedEntry({
   count,
   className,
@@ -128,7 +112,6 @@ export function ArchivedEntry({
   );
 }
 
-/** The action on an archived row. */
 export function UnarchiveButton({
   onUnarchive,
   className,

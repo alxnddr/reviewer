@@ -20,28 +20,17 @@ import {
   type CliResult,
 } from "./fixtures";
 
-// `rvw show`, `rvw brief` and `rvw carry` end to end, in process, against one real temp repository:
-// a draft written by `rvw init`, emitted as a sealed folder and a zip (each read by all three
-// verbs), then commits on top that move, edit and delete the lines the findings
-// stand on, and `carry` over each written form. Every run's home is a temp directory, so nothing
-// here touches the real `~/.rvw`.
-
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS });
 
 const lines = (...values: readonly string[]): string => `${values.join("\n")}\n`;
 
-/** The base: `l1` to `l12`. */
 const BASE_A = lines("l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10", "l11", "l12");
-/** The change: `l3` and `l9` shouted, `l6` deleted, `l13` added; and a new file `b.txt`. */
 const HEAD_A = lines("l1", "l2", "L3", "l4", "l5", "l7", "l8", "L9", "l10", "l11", "l12", "l13");
 const HEAD_B = lines("b1", "b2");
-/** After the review: `l0` written on top, `l4` and `l5` deleted, `L9` edited; `b.txt` deleted. */
 const FIXED_A = lines("l0", "l1", "l2", "L3", "l7", "l8", "L9!", "l10", "l11", "l12", "l13");
 
 const OVERVIEW = "---\ntitle: Shout two lines\nverdict: ready\n---\nThree and nine are shouted.\n";
 
-/** Each finding's file, by name: on a shouted line, two lines with an edit to come, the deleted
- * line, two lines to be deleted, and the new file. */
 const FINDINGS: { readonly [name: string]: string } = {
   "010-three.md":
     "---\nat: a.txt:3\nseverity: important\ntag: bug\n---\n**Three is shouted**\n\nWhy.\n",
@@ -79,7 +68,6 @@ function put(root: string, path: string, text: string): void {
   writeFileSync(file, text);
 }
 
-/** The repository with the change committed on `feature`, and a draft of its review. */
 async function drafted(): Promise<Bench> {
   const repo = tempDir("rvw-read-");
   const home = tempDir("rvw-home-");
@@ -114,7 +102,6 @@ async function drafted(): Promise<Bench> {
   return bench;
 }
 
-/** The draft emitted as each written form, with `--out` so each path is known. */
 async function emitted(bench: Bench): Promise<{ folder: string; zip: string }> {
   const folder = join(bench.reviews, "x.reviewer");
   const zip = join(bench.reviews, "x.reviewer.zip");
@@ -126,7 +113,6 @@ async function emitted(bench: Bench): Promise<{ folder: string; zip: string }> {
   return { folder, zip };
 }
 
-/** The commit on top of the reviewed one that moves, edits and deletes the findings' lines. */
 function fix(bench: Bench): void {
   put(bench.repo, "a.txt", FIXED_A);
   fixtureGit(bench.repo, "rm", "-q", "b.txt");
@@ -246,7 +232,6 @@ describe("rvw show", () => {
   it("reads a sealed folder holding a file it has no place for, as the app opens it", async () => {
     const bench = await drafted();
     const forms = await emitted(bench);
-    // What Finder leaves in a folder given a custom icon.
     writeFileSync(join(forms.folder, "Icon\r"), "");
     const warning = "warning: left out what this rvw does not read: Icon\n";
 
@@ -438,7 +423,6 @@ describe("rvw brief", () => {
   });
 });
 
-/** What `carry` says of the five findings after `fix`. */
 const CARRIED = [
   "010 unchanged  a.txt:3 → a.txt:4      lines untouched, moved down 1",
   "020 changed    a.txt:8-9 → a.txt:7-8  lines edited since: re-examine",
@@ -521,9 +505,6 @@ describe("rvw carry", () => {
   });
 
   it("--into names a carried finding exactly as rvw add finding names it, after a halfway id", async () => {
-    // `055` is what `rvw add layer --after` style insertion leaves: halfway between two tens. The
-    // next id after it is `060` for both writers, and a slug the draft already holds is numbered
-    // on by both, so an agent switching between them never sees two answers for one draft.
     const bench = await drafted();
     const forms = await emitted(bench);
     fix(bench);

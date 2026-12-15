@@ -18,8 +18,6 @@ import {
   type ReadFiles,
 } from "./read-progress";
 
-// Two files, parsed by the real parser so the signatures below are the ones git's own
-// `index` lines produce rather than a hand-made stand-in.
 const PATCH = [
   "diff --git a/src/foo.ts b/src/foo.ts",
   "index 1111111..2222222 100644",
@@ -39,8 +37,6 @@ const PATCH = [
   "",
 ].join("\n");
 
-/** The same two files with foo.ts rewritten — a new blob on one side, which is exactly
- * what a re-derived diff hands the app after the branch moved. */
 const PATCH_FOO_CHANGED = PATCH.replace("index 1111111..2222222", "index 1111111..5555555");
 
 function parse(patch: string): PatchFile[] {
@@ -110,8 +106,6 @@ describe("fileSignatures", () => {
 
   it("caches on the files array's identity, so a per-header lookup never rescans it", () => {
     const files = parse(PATCH);
-    // Same array, called from two "selectors": the same Map instance comes back, which is
-    // what lets a consumer that runs on every store write skip recomputing the join.
     expect(fileSignatures(files)).toBe(fileSignatures(files));
   });
 
@@ -119,7 +113,6 @@ describe("fileSignatures", () => {
     const first = parse(PATCH);
     const second = parse(PATCH);
     expect(fileSignatures(first)).not.toBe(fileSignatures(second));
-    // Different Map instances, same content — the cache key is identity, not equality.
     expect(fileSignatures(first).get("src/foo.ts")).toBe(fileSignatures(second).get("src/foo.ts"));
   });
 });
@@ -139,9 +132,7 @@ describe("marks against content", () => {
   it("keeps a mark for a file the diff dropped, so widening back restores it", () => {
     const files = parse(PATCH);
     const marks = markFilesRead(NO_READ_FILES, files, true);
-    // A narrowed diff carrying only bar.ts: foo.ts is not counted…
     expect(tallyRead([fileAt(files, "src/bar.ts")], marks)).toEqual({ read: 1, total: 1 });
-    // …and is read again the moment it is back.
     expect(tallyRead(files, marks)).toEqual({ read: 2, total: 2 });
   });
 
@@ -234,8 +225,6 @@ describe("nextUnreadFile", () => {
   });
 
   it("stays put rather than wrapping back to a file behind the reader", () => {
-    // foo is unread and *before* bar: a wrap would answer it, which is the surface sending
-    // a reader who just finished the last file back to the top of the review.
     expect(nextUnreadFile(files, NO_READ_FILES, "src/bar.ts")).toBeNull();
   });
 
@@ -248,8 +237,6 @@ describe("nextUnreadFile", () => {
   });
 
   it("reads honestly unread again once a file's content moved under its mark", () => {
-    // The mark was made against the old blob, so the re-derived file is unread and ⇧R
-    // offers it — the same rule `isFileRead` applies everywhere else.
     const marks = markFilesRead(NO_READ_FILES, [foo], true);
     expect(nextUnreadFile(parse(PATCH_FOO_CHANGED), marks, null)).toBe("src/foo.ts");
   });

@@ -19,8 +19,6 @@ import {
   type AutoPressOutcome,
 } from "./auto-review";
 
-// Review automatically's shell: a start is one press made by main, recorded and told once.
-
 const NOW = new Date(2026, 11, 14, 15, 0);
 const API = (number: number) => githubPullRequestOf({ owner: "acme", repo: "api" }, number);
 

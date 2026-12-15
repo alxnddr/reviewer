@@ -1,29 +1,8 @@
-// A stand-in for GitHub's `gh`, for the tests and for driving the dev app with no gh installed.
-// It is not gh: it answers the three things Reviewer asks (`--version`, `auth status --json
-// hosts`, `api … --include`) the way gh 2.106.1 does — the `--include` head with its mixed line
-// endings, exit 1 for any status above 299, the GraphQL body on stdin — from a table, and refuses
-// any flag or subcommand Reviewer must never use, the way gh refuses an unknown one. It records
-// every run: the argv, the environment and the stdin it was given.
-//
-// Run through a launcher `gh-fixture.ts` writes (`#!/bin/sh` exec of this file under node). Its
-// state lives in `GH_CONFIG_DIR` — where gh keeps its own sign-in, and a variable Reviewer passes
-// through from the reader's shell — or beside the launcher when that is unset:
-//
-//   - `rvw-stand-in.json`: the table (`gh-fixture.ts`'s `StandInTable`). Absent, gh 2.106.1
-//     signed in nowhere.
-//   - `rvw-stand-in-calls.jsonl`: one record per run, appended.
-//   - `rvw-stand-in-used/`: which answer each key has reached (`claimUse`).
-//
-// An `api` answer is looked up by `METHOD endpoint` (a GET's path with its query) or by `POST
-// graphql <OperationName>`, and each key's answers are used in order, the last one repeating.
-
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-/** Where each key's uses are claimed (`claimUse`). Removing it starts every answer list again;
- * `gh-fixture.ts`'s and the driver's `setTable` do. */
 const USED_DIR = "rvw-stand-in-used";
 
 const here = process.env["RVW_STAND_IN_HOME"] ?? dirname(process.argv[1] ?? ".");
@@ -58,7 +37,6 @@ function fail(message, code = 1) {
   process.exit(code);
 }
 
-/** Never returns: a gh stuck on the network, with a child of its own in its process group. */
 function hang() {
   const sleeper = spawn("/bin/sleep", ["600"], { stdio: "ignore" });
   appendFileSync(callsPath, `${JSON.stringify({ hanging: process.pid, sleeper: sleeper.pid })}\n`);
@@ -76,7 +54,6 @@ const REASONS = {
   502: "Bad Gateway",
 };
 
-/** Go's canonical header name: `x-ratelimit-remaining` → `X-Ratelimit-Remaining`. */
 function canonical(name) {
   return name
     .split("-")
@@ -121,7 +98,6 @@ function writeAnswer(answer) {
   });
 }
 
-/** `api`'s flags, as gh 2.106.1 reads the ones Reviewer uses. Anything else is refused. */
 function parseApi(args) {
   const parsed = {
     headers: [],
@@ -173,13 +149,6 @@ function parseApi(args) {
   return parsed;
 }
 
-/** Which use of `key` this run is, counting from 0, claimed so that two runs at once never claim
- * the same one: each use is an empty file `<key digest>.<n>` under `rvw-stand-in-used/`, created
- * with `wx`, which fails for every run but one. The app runs gh concurrently (a focus refresh asks
- * the pull request and its activity together, then the compare while the activity is still out);
- * one shared JSON of counts, read, bumped and rewritten, let a run read it while another had it
- * truncated, die on the empty parse with nothing on stdout, and so stand in for a network failure
- * the app then drew (`focus-refresh`, one run in three). */
 function claimUse(key) {
   const usedDir = join(dir, USED_DIR);
   mkdirSync(usedDir, { recursive: true });

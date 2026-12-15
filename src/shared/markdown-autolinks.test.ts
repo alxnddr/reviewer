@@ -14,8 +14,6 @@ function references(text: string): GitHubReference[] {
   return findGitHubReferences(text).map((match) => match.reference);
 }
 
-/** A stand-in URL builder that spells the reference back, so the test can read which reference
- * each link was made for without restating `lib/github-links.ts`. */
 function spell(reference: GitHubReference): string {
   switch (reference.kind) {
     case "issue":
@@ -27,7 +25,6 @@ function spell(reference: GitHubReference): string {
   }
 }
 
-/** The tree after the transform, run as the renderer runs it: the app's grammar, then this. */
 function transformed(markdown: string): Root {
   return unified()
     .use(remarkParse)
@@ -36,7 +33,6 @@ function transformed(markdown: string): Root {
     .runSync(parseMarkdown(markdown));
 }
 
-/** Every link in `markdown` after the transform, as `[label, url]`. */
 function linked(markdown: string): [string, string][] {
   const links: [string, string][] = [];
   visit(transformed(markdown), "link", (node) => {

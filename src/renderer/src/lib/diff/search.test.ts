@@ -5,7 +5,6 @@ import { buildSearchIndex, findMatches, partialSignature } from "./search";
 
 const files = parsePatch(MULTI_STATUS_PATCH, "search-test");
 
-/** `text` plus its precomputed lowercase form, for `toEqual` against a real index entry. */
 function line(fileId: string, side: "additions" | "deletions", lineNumber: number, text: string) {
   return { fileId, side, lineNumber, text, lowerText: text.toLowerCase() };
 }
@@ -13,9 +12,6 @@ function line(fileId: string, side: "additions" | "deletions", lineNumber: numbe
 describe("buildSearchIndex", () => {
   it("addresses each hunk line by file, side, and 1-based number", () => {
     const index = buildSearchIndex(files);
-    // greet.ts: @@ -1,3 +1,7 @@ — one context line, then a change (1 deletion,
-    // 5 additions), then a trailing context line. Numbering walks from 1 on both
-    // sides; deletions render before additions within the change block.
     const greet = index.filter((entry) => entry.fileId === "greet.ts");
     expect(greet).toEqual([
       line("greet.ts", "additions", 1, "export function greet(name: string): string {"),
@@ -48,7 +44,6 @@ describe("buildSearchIndex", () => {
 
   it("numbers a deletion hunk from its old-file start", () => {
     const index = buildSearchIndex(files);
-    // doomed.txt: @@ -1,2 +0,0 @@ — two deletions, no additions.
     expect(index.filter((entry) => entry.fileId === "doomed.txt")).toEqual([
       line("doomed.txt", "deletions", 1, "to be deleted"),
       line("doomed.txt", "deletions", 2, "line2"),
@@ -84,7 +79,6 @@ describe("findMatches", () => {
   });
 
   it("honors the case-sensitive flag", () => {
-    // notes.txt turns `b` into `B`: only the deletion carries a lowercase b.
     const lower = findMatches(index, { text: "b", caseSensitive: true }).filter(
       (match) => match.fileId === "notes.txt",
     );
@@ -96,7 +90,6 @@ describe("findMatches", () => {
   });
 
   it("counts a line once even when it contains the query twice", () => {
-    // `name` appears three times on greet.ts new line 1, but the line is one result.
     const matches = findMatches(index, { text: "name", caseSensitive: false });
     const line1 = matches.filter(
       (match) =>
@@ -108,13 +101,10 @@ describe("findMatches", () => {
   it("preserves top-to-bottom, cross-file order", () => {
     const matches = findMatches(index, { text: "e", caseSensitive: false });
     const fileOrder = matches.map((match) => match.fileId);
-    // Files appear in patch order and never interleave.
     expect(fileOrder).toEqual([...fileOrder].toSorted(stableByFirstAppearance(fileOrder)));
   });
 });
 
-/** A comparator that keeps ids in their first-seen order — asserts the match list
- * groups each file's hits contiguously in patch order rather than shuffling them. */
 function stableByFirstAppearance(order: readonly string[]): (a: string, b: string) => number {
   const firstIndex = new Map<string, number>();
   order.forEach((id, index) => {

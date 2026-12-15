@@ -28,40 +28,6 @@ import {
 } from "./app-drive-lib.mjs";
 import { closeTabFromMenu, queueSection } from "./app-drive-github.mjs";
 
-// The reader's own branches (`src/main/local-branches/`), driven in the built app by
-// `app-drive.mjs`, whose header has the rules every launch keeps (scratch HOME, userData and
-// RVW_HOME; the stand-in gh; nothing reaches GitHub; never on screen).
-//
-//   branches-folders  Settings ▸ Branches: Add Folder… asks main's own folder dialog (replaced by a
-//                     recorder, answered with a scratch projects folder), the folder is listed and
-//                     kept in settings.json, its remove button takes it away, a cancelled dialog
-//                     adds nothing. Then the start screen: "Your branches" in the right column,
-//                     under Reviews, lists the two recent branches of the reader's own in a repo
-//                     of that folder and none of: the default branch, a branch 60 days old, a
-//                     branch merged into main, a branch whose tip someone else wrote. The left
-//                     column is the pull requests (the stand-in's queue) and names no branch.
-//   branches-command  With review-slow (the command rig's recorder, then a sleep) saved as the
-//                     reader's command: Review on the branch checked out in the reader's checkout
-//                     runs it there; Review on the branch checked out nowhere runs it in main's
-//                     worktree at userData/worktrees/local/…, detached at the tip. The prompt names
-//                     the branch, the base, the checkout and a history file that exists, and says
-//                     no postable; the row reads as the agent working while the run is out. Then
-//                     the built rvw writes a review in the reader's checkout and hands it to the
-//                     app as `rvw emit` would (a second instance's argv): the row turns to Read,
-//                     Read opens it. A commit more and a relaunch (the rescan): the row offers
-//                     Re-review, whose run is a re-review since the reviewed tip, and whose history
-//                     file lists the earlier review. A second rvw init there replaces the emitted
-//                     draft and names that review.
-//   branches-copy     No command: Review on the branch checked out nowhere copies the prompt (the
-//                     clipboard holds it), the row says so and reads as the agent working.
-//   branches-archive  At 800×500: a branch archived from its row's hover action and undone, then
-//                     archived for good, the section's Archived entry opened, a relaunch that
-//                     keeps it, Unarchive, and a new commit on the archived branch bringing it
-//                     back on its own and out of the archive.
-//   branches-paste    gh signed in, the queue holding another pull request: acme/widget#42's link
-//                     pasted into the start search draws a row for it, with Review, from GitHub's
-//                     answer about it, and not the queue's row.
-
 const RVW = join(ROOT, "dist", "rvw.js");
 const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
 
@@ -69,18 +35,13 @@ const ME = "me@example.invalid";
 const SOMEONE = "someone@example.invalid";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The branches the scan must list, and those it must not. */
 const HERE = "retry-backoff";
 const AWAY = "cache-layer";
 const EXCLUDED = ["old-spike", "merged-fix", "their-branch"];
 
-/** The command: the rig's recorder, then a sleep, so the row is seen while the run is out. */
 const SLOW = "review-slow";
 const SLOW_S = 6;
 
-// --- fixtures -----------------------------------------------------------------------------------
-
-/** git with the commit's author and dates given, and none of the reader's config. */
 function gitAs(cwd, { email = ME, ageDays = 0 } = {}, ...args) {
   const date = new Date(Date.now() - ageDays * DAY_MS).toISOString();
   const result = spawnSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
@@ -107,8 +68,6 @@ function commitFile(repo, file, text, who = {}) {
   return gitAs(repo, who, "rev-parse", "HEAD");
 }
 
-/** `<scratch>/<name>/projects/shop`: main, two recent branches of the reader's own (one checked
- * out in the main working tree, one nowhere), and three the scan must leave out. */
 function makeProjects(scratch, name) {
   const root = join(scratch, name);
   const projects = join(root, "projects");
@@ -159,8 +118,6 @@ function projectsOf(fixtures, key) {
   return made;
 }
 
-/** The command rig's scratch machine, its login files in `appHome`, with `review-slow` beside
- * its recorder. */
 async function installRig(fixtures, appHome, key) {
   const { createCommandRig } = await import(FIXTURE);
   const rig = createCommandRig();
@@ -184,8 +141,6 @@ function recordings(appHome) {
     .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
 }
 
-/** The built rvw in `cwd`, its reviews directory `rvwHome`, a scratch HOME. Answers the exit code,
- * stdout and stderr. */
 function rvw(cwd, rvwHome, args, input = "") {
   const home = join(rvwHome, "home");
   mkdirSync(home, { recursive: true });
@@ -198,7 +153,6 @@ function rvw(cwd, rvwHome, args, input = "") {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
-/** A review of `branch` written in `checkout` as the branch prompt asks: init, overview, emit. */
 function writeBranchReview(run, checkout, rvwHome, branch, title) {
   const steps = [
     rvw(checkout, rvwHome, ["init", "--base", "main", "--head", branch, "--json"]),
@@ -213,10 +167,6 @@ function writeBranchReview(run, checkout, rvwHome, branch, title) {
   return JSON.parse(steps[2].stdout).out;
 }
 
-// --- the app ------------------------------------------------------------------------------------
-
-/** Main's folder dialog replaced by a recorder: each call recorded, answered from `answers` in
- * order, else cancelled. Nothing is ever drawn. */
 function recordFolderDialog(app, answers) {
   return app.evaluate(({ dialog }, queued) => {
     const rig = globalThis.rig;
@@ -246,14 +196,12 @@ function branchesSection(page) {
   return page.locator('section[aria-labelledby="branches-heading"]');
 }
 
-/** A branch's row: the two-line grid holding its name. */
 function branchRow(page, name) {
   return branchesSection(page)
     .locator("div.grid")
     .filter({ has: page.getByText(name, { exact: true }) });
 }
 
-/** The row's text once `predicate` holds of it, or null. */
 function rowWhen(page, name, predicate, timeoutMs = 30_000) {
   return until(async () => {
     const row = branchRow(page, name);
@@ -265,8 +213,6 @@ function rowWhen(page, name, predicate, timeoutMs = 30_000) {
   }, timeoutMs);
 }
 
-/** Which grid column of the start screen holds `selector`'s element (0 left, 1 right), the
- * column's text, and the element's top. */
 function columnOf(page, selector) {
   return page.evaluate((sel) => {
     const element = document.querySelector(sel);
@@ -286,7 +232,6 @@ function columnOf(page, selector) {
   }, selector);
 }
 
-/** Settings opened from the menu on its Branches tab: the projects folders' section. */
 async function openBranchesSettings(run) {
   run.observe("settingsOpened", await clickMenu(run.app, ["Reviewer", "Settings…"]));
   await run.page.getByRole("tab", { name: "Branches" }).click();
@@ -302,7 +247,6 @@ async function closeSettings(page) {
   }
 }
 
-/** The start screen with "Your branches" listing `names`, or null. */
 function branchesListed(page, names, timeoutMs = 30_000) {
   return until(async () => {
     const section = branchesSection(page);
@@ -314,7 +258,6 @@ function branchesListed(page, names, timeoutMs = 30_000) {
   }, timeoutMs);
 }
 
-/** A file under `dir` whose path ends in `suffix`, or null. */
 function findUnder(dir, suffix) {
   if (!existsSync(dir)) {
     return null;
@@ -328,8 +271,6 @@ function findUnder(dir, suffix) {
   return null;
 }
 
-/** What a branch's press handed the agent, checked: the prompt names the branch, the base, the
- * checkout and an existing history file, and asks for no postable. */
 function checkPrompt(run, label, prompt, { branch, checkout, history }) {
   run.check(
     `${label}: the prompt names the branch, the base main and the checkout`,
@@ -354,12 +295,8 @@ function checkPrompt(run, label, prompt, { branch, checkout, history }) {
   );
 }
 
-// --- the scenarios ------------------------------------------------------------------------------
-
 const OTHER_PR = 7;
 
-/** A stand-in gh signed in nowhere, first on the login shell's PATH, so main never finds a real
- * gh on this machine for a scenario that needs none. */
 const signedOut = () => ({ ...signedInTable({}), auth: { hosts: {} } });
 
 export const BRANCH_SCENARIOS = {
@@ -505,7 +442,6 @@ export const BRANCH_SCENARIOS = {
       await page.getByText(START_PAGE_MARK).first().waitFor();
       run.observe("yourBranches", await branchesListed(page, [HERE, AWAY]));
 
-      // Review on the branch checked out in the reader's checkout.
       await focusWindow(run);
       await branchRow(page, HERE).getByRole("button", { name: "Review", exact: true }).click();
       const working = await rowWhen(page, HERE, (text) => text.includes("Reviewing"));
@@ -547,7 +483,6 @@ export const BRANCH_SCENARIOS = {
       const ended = await rowWhen(page, HERE, (text) => text.includes(`${SLOW} finished`), 30_000);
       run.observe("hereAfterRun", ended ?? (await branchRow(page, HERE).first().innerText()));
 
-      // Review on the branch checked out nowhere: main's own worktree at the tip.
       await branchRow(page, AWAY).getByRole("button", { name: "Review", exact: true }).click();
       const second = await until(() => recordings(run.appHome)[1] ?? null, 30_000);
       const appWorktree = second?.cwd ?? null;
@@ -586,7 +521,6 @@ export const BRANCH_SCENARIOS = {
       });
       await rowWhen(page, AWAY, (text) => text.includes(`${SLOW} finished`), 30_000);
 
-      // A review arrives from the reader's checkout, handed over as `rvw emit` opens one.
       const review = writeBranchReview(run, made.repo, made.rvwHome, HERE, "First look");
       run.observe("review", review);
       await run.app.evaluate(
@@ -626,7 +560,6 @@ export const BRANCH_SCENARIOS = {
       await closeTabFromMenu(run, "closeRead");
       await page.getByText(START_PAGE_MARK).first().waitFor();
 
-      // A commit more on the branch, in the reader's checkout.
       const newTip = commitFile(made.repo, "retry.ts", "export const tries = 5;\n");
       await page.waitForTimeout(3000);
       run.observe("hereRightAfterCommit", await branchRow(page, HERE).first().innerText());
@@ -683,7 +616,6 @@ export const BRANCH_SCENARIOS = {
       await rowWhen(page, HERE, (text) => text.includes(`${SLOW} finished`), 30_000);
       await run.shot("rereview");
 
-      // The agent's second rvw init in that checkout.
       const again = rvw(made.repo, made.rvwHome, [
         "init",
         "--base",
@@ -768,7 +700,6 @@ export const BRANCH_SCENARIOS = {
       const undo = (page) => page.locator('[role="status"]').filter({ hasText: "Archived “" });
       const archivedEntry = (page) =>
         branchesSection(page).getByRole("button", { name: /^Archived/u });
-      /** Whether HERE is in the section's own list, not the Archived one. */
       const listed = async (page) =>
         (await branchRow(page, HERE)
           .filter({ has: page.getByRole("button", { name: "Archive", exact: true }) })
@@ -861,7 +792,6 @@ export const BRANCH_SCENARIOS = {
       );
       await run.shot("unarchived");
 
-      // Archived again, then a commit on it: the rescan of a relaunch brings it back for good.
       await branchRow(run.page, HERE).hover();
       await branchRow(run.page, HERE).getByRole("button", { name: "Archive", exact: true }).click();
       await until(async () => ((await listed(run.page)) ? null : true));
@@ -881,8 +811,6 @@ export const BRANCH_SCENARIOS = {
   },
 
   "branches-paste": {
-    // Reviews dir of its own: the shared one holds a review of acme/widget#42, which makes the
-    // pasted row a Re-review.
     rvwHome: (fixtures) => {
       const home = join(fixtures.scratch, "branches-paste-rvw-home");
       mkdirSync(join(home, "reviews"), { recursive: true });

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asksSeen, startStopFor, type SeenMoment } from "./queue-watch-visit";
 
-// When the window says the reader has seen the queue, and where a click on the notification goes.
-
 const LOOKING: SeenMoment = {
   watching: true,
   queueShown: true,

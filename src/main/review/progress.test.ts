@@ -15,11 +15,6 @@ import type { GitHubPostRecord } from "../../shared/github-posting";
 import { NO_PROGRESS, type ReadProgress } from "../../shared/review-progress";
 import { createProgressStore, pendingDraftCount, progressFileName } from "./progress";
 
-// The artifact-scoped progress store, against real directories — which is where all of its
-// interesting behaviour lives. The store's whole promise is that a record it cannot
-// understand costs one review's ring and nothing else, and the only way to prove that is to
-// put a broken record on a disk next to a good one and read both.
-
 let tempDirs: string[] = [];
 
 function makeDir(): string {
@@ -50,22 +45,14 @@ function progress(overrides: Partial<ReadProgress> = {}): ReadProgress {
   };
 }
 
-/** A real artifact file on a disk of its own, outside any progress directory. The sweep no
- * longer asks the directory it was handed whether a record is an orphan — it goes and looks
- * for the artifact the record names — so proving that needs a file that is actually there. */
 function makeArtifact(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), "reviewer-artifact-"));
   tempDirs.push(dir);
   const file = join(dir, name);
   writeFileSync(file, "{}", "utf8");
-  // By its real path, as the guard answers it and a session holds it: the temp directory is
-  // reached through a link on macOS (`/var` is `/private/var`), and the store names a record by
-  // the real path whatever it is handed, so a test reading the file by name must use that one.
   return realpathSync(file);
 }
 
-/** Put arbitrary bytes where a given review's record belongs — the only way to stage the
- * damaged, hand-edited, and from-the-future records the store has to survive. */
 function writeRaw(dir: string, artifactPath: string, bytes: string): string {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, progressFileName(artifactPath));
@@ -81,11 +68,6 @@ describe("createProgressStore", () => {
   });
 
   it("reads a record written before comment marks and fold seeding existed", async () => {
-    // The version envelope's whole job, exercised at the two fields that have crossed it: a
-    // v1 record from the build before `resolvedComments` and `foldsSeeded` still parses (both
-    // keys default), and the reader loses nothing they had. `foldsSeeded` defaults to false
-    // on purpose — an old record has genuinely never been seeded, so the review it belongs to
-    // folds its lockfiles once, the next time it loads a diff.
     const dir = makeDir();
     writeRaw(
       dir,
@@ -110,9 +92,6 @@ describe("createProgressStore", () => {
   });
 
   it("writes a mark into its own record and never into the artifact it is about", async () => {
-    // The rule this store exists for, at the one field a reader might expect on the wire
-    // instead: `rvw emit` owns every byte of an artifact, so marking a comment must leave
-    // that file bit-identical. Asserted against real bytes rather than argued about.
     const dir = makeDir();
     const artifactDir = mkdtempSync(join(tmpdir(), "reviewer-artifact-"));
     tempDirs.push(artifactDir);
@@ -155,8 +134,6 @@ describe("createProgressStore", () => {
   });
 
   it("finds one record for a review whichever path through a link it is asked by", async () => {
-    // A session holds the guard's real path and the listing the path through `RVW_HOME`; both
-    // must reach the record either one wrote.
     const real = makeArtifact("linked.reviewer.zip");
     const link = join(mkdtempSync(join(tmpdir(), "reviewer-link-")), "rvw");
     tempDirs.push(dirname(link));
@@ -176,9 +153,6 @@ describe("createProgressStore", () => {
   });
 
   it("lands writes in the order they were asked, however long each takes to name its record", async () => {
-    // Naming a record is a realpath. Here the first write's is held back until the second's has
-    // answered: a write that joined its record's queue when its realpath finished would let the
-    // older marks land over the newer ones.
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -219,8 +193,6 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
 
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
-    // Never deleted on a failed read: it is the only copy, and the build that can read it may
-    // be the next one. Only a reader generating real progress may overwrite it.
     expect(readFileSync(file, "utf8")).toBe("{ this is not json");
   });
 
@@ -243,7 +215,6 @@ describe("createProgressStore", () => {
     await store.write(OTHER, progress({ readTotal: 4 }));
     writeRaw(dir, REVIEW, "corrupt");
 
-    // The whole reason for one file per review: separate records fail separately.
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
     expect((await store.read(OTHER)).readTotal).toBe(4);
   });
@@ -254,13 +225,9 @@ describe("createProgressStore", () => {
     await store.write(REVIEW, progress());
     const first = readFileSync(join(dir, progressFileName(REVIEW)), "utf8");
 
-    // Every session mutation — a scroll, a file selection — comes through the same write-back
-    // that carries progress. Rewriting the record for each of those would have a reader
-    // scrolling a long diff rewrite this file continuously.
     await store.write(REVIEW, progress());
     expect(readFileSync(join(dir, progressFileName(REVIEW)), "utf8")).toBe(first);
 
-    // A real change still lands.
     await store.write(REVIEW, progress({ readTotal: 9 }));
     expect((await store.read(REVIEW)).readTotal).toBe(9);
   });
@@ -270,26 +237,18 @@ describe("createProgressStore", () => {
     await store.write(REVIEW, progress());
 
     const summaries = await store.summaries([REVIEW, OTHER]);
-    // `read` is counted from the marks rather than stored beside them, so the ratio and the
-    // marks can never disagree; only the denominator is remembered.
     expect(summaries.get(REVIEW)).toEqual({ tally: { read: 2, total: 7 }, pendingDrafts: 0 });
-    // A review with no record still gets an entry — an empty one, which the caller reads as
-    // "not started" and renders as nothing.
     expect(summaries.get(OTHER)).toEqual({ tally: { read: 0, total: 0 }, pendingDrafts: 0 });
   });
 
   it("prunes records whose review is gone, and keeps the ones whose review is not", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
-    // A real file deleted out of a real directory: "gone" is only provable where the
-    // directory is still there to say so, so an invented path no longer stages an orphan.
     const gone = makeArtifact("gone.reviewer.zip");
     await store.write(REVIEW, progress());
     await store.write(gone, progress());
     rmSync(gone);
 
-    // REVIEW names a path that was never on this disk, so it survives on the fast path alone:
-    // a record named live is not looked for.
     await store.prune([REVIEW]);
 
     expect(await store.read(REVIEW)).toEqual(progress());
@@ -304,13 +263,8 @@ describe("createProgressStore", () => {
     await store.write(review, progress());
     rmSync(review);
     await store.prune([]);
-    // Asserted, not assumed: without a sweep having happened the rest of this proves nothing —
-    // which is how this case went on passing, on an invented path, after the probe stopped
-    // believing one.
     expect(existsSync(join(dir, progressFileName(review)))).toBe(false);
 
-    // The skip-unchanged cache has to forget what it pruned, or a review whose record was
-    // swept would silently never be written again in this session.
     await store.write(review, progress());
     expect(await store.read(review)).toEqual(progress());
   });
@@ -321,9 +275,6 @@ describe("createProgressStore", () => {
     const elsewhere = makeArtifact("opened-by-path.reviewer.zip");
     await store.write(elsewhere, progress());
 
-    // What the recents listing hands over: the paths it found in ~/.rvw/reviews, which a
-    // review opened by path was never among. Sweeping on that set alone is what used to cost
-    // every `rvw emit --out`, every File ▸ Open Review… and every argv open its read marks.
     await store.prune([REVIEW]);
 
     expect(await store.read(elsewhere)).toEqual(progress());
@@ -347,11 +298,6 @@ describe("createProgressStore", () => {
     const store = createProgressStore(dir);
     const onVolume = makeArtifact("on-a-volume.reviewer.zip");
     await store.write(onVolume, progress());
-    // What ejecting a disk does on macOS: the mount point under /Volumes goes with it, so the
-    // artifact answers a plain `ENOENT` — indistinguishable from deleted by errno alone.
-    // Removing the artifact's whole directory is that shape without a disk. Only a parent that
-    // can still be listed makes an absence a proof; this one cannot, so the read marks stay
-    // for when the disk comes back.
     rmSync(dirname(onVolume), { recursive: true });
 
     await store.prune([]);
@@ -362,10 +308,6 @@ describe("createProgressStore", () => {
   it("keeps a record whose artifact could not be looked for", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
-    // A path *through* a regular file is `ENOTDIR`: a failure to look that needs no chmod and
-    // no volume to stage, standing for every other one — EACCES, EIO, ELOOP. This is the arm
-    // the safety rests on: an `artifactIsGone` reduced to `catch { return true }` sweeps this
-    // record, and until this case existed that reduction passed the whole suite.
     const unlookable = join(makeArtifact("a-file.reviewer.zip"), "child.reviewer.zip");
     await store.write(unlookable, progress());
 
@@ -381,9 +323,6 @@ describe("createProgressStore", () => {
 
     await store.prune([]);
 
-    // A record this build cannot read names no artifact it can go and check, so nothing about
-    // it is provable and the sweep must leave it alone — "never delete on failure" is the same
-    // rule that keeps a from-the-future record readable by the build that owns it.
     expect(existsSync(file)).toBe(true);
   });
 
@@ -443,8 +382,6 @@ describe("the posted record (Layer C)", () => {
       if (entry === undefined) {
         throw new Error("the fixture names one comment");
       }
-      // A copy whose record sorts after every filler below: the scan once read only the first
-      // thousand names, so this is the copy it never saw.
       const copy = Array.from(
         { length: 64 },
         (_, n) => `/Users/dev/Desktop/copy-${n}.reviewer`,
@@ -481,8 +418,6 @@ describe("the posted record (Layer C)", () => {
     if (entry === undefined) {
       throw new Error("the fixture names one comment");
     }
-    // Finder's flow: post all from the zip, submit on GitHub, let Archive Utility make the folder,
-    // trash the zip; the next Recent Reviews listing sweeps.
     const zip = makeArtifact("change.reviewer.zip");
     const folder = join(dirname(zip), "change.reviewer");
     mkdirSync(folder);
@@ -549,7 +484,6 @@ describe("the posted record (Layer C)", () => {
     await store.write(REVIEW, progress());
     expect(await store.writePosted(REVIEW, POSTED)).toBe(true);
     expect(await store.read(REVIEW)).toEqual(progress());
-    // A write-back that moved the marks, from a renderer that knows nothing of what was posted.
     await store.write(REVIEW, progress({ readTotal: 9 }));
     expect(await store.readPosted(REVIEW)).toEqual({ ok: true, record: POSTED });
     expect((await store.read(REVIEW)).readTotal).toBe(9);
@@ -634,7 +568,6 @@ describe("the posted record (Layer C)", () => {
     expect(await store.readPosted(REVIEW)).toEqual({ ok: false });
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await store.writePosted(REVIEW, POSTED)).toBe(false);
-    // The session mirror carries the damaged value through untouched, too.
     await store.write(REVIEW, progress({ readTotal: 11 }));
     const onDisk = JSON.parse(readFileSync(file, "utf8")) as { github: unknown; readTotal: number };
     expect(onDisk.github).toEqual(damaged);
@@ -653,5 +586,4 @@ describe("the posted record (Layer C)", () => {
   });
 });
 
-/** Writing 1,500 records and scanning them: 1.3 s inside a full run, against the default 5 s. */
 const THOUSANDS_MS = 30_000;

@@ -4,9 +4,6 @@ import { SETTINGS_DEFAULTS } from "../../../shared/settings";
 import { stubBridge } from "./__fixtures__/bridge";
 import { createSettingsStore } from "./settings";
 
-// The store around a recording `apply`, so what would have reached the document is a list of
-// records to assert on rather than a DOM to inspect.
-
 function makeStore(systemDark = false) {
   const apply = vi.fn<(next: ResolvedSettings, previous: ResolvedSettings | null) => void>();
   const store = createSettingsStore({ apply, systemPrefersDark: () => systemDark });
@@ -24,7 +21,6 @@ describe("init", () => {
     const { store, apply } = makeStore(true);
 
     const pending = store.getState().init();
-    // Synchronously, before the bridge answers: the window is painting already.
     expect(apply).toHaveBeenCalledTimes(1);
     expect(apply.mock.calls[0]?.[0].theme).toBe("pierre-dark");
     expect(store.getState().settings).toBeNull();

@@ -4,9 +4,6 @@ import type { QueueWatchStatus } from "../../../shared/queue-watch-ipc";
 import { QUEUE_WATCH_OFF, stubBridge } from "./__fixtures__/bridge";
 import { createQueueWatchStore } from "./queue-watch";
 
-// The background check's store under the store rules (one ask at a time, an answer a newer ask
-// replaced dropped), and the marks: what was unseen when the reader looked, kept for the visit.
-
 const API = githubPullRequestOf({ owner: "acme", repo: "api" }, 91);
 const WIDGET = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const ON: QueueWatchStatus = {

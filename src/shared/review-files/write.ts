@@ -18,24 +18,6 @@ import {
 import { REVIEW_FORMAT, type SealedReviewJson } from "./review-json";
 import { encodeText, markdownFile, wholeTextFile } from "./text";
 
-// A review → the files of its folder: the inverse of `reviewFromFiles`, and the one writer behind
-// `rvw emit`, `rvw unpack` and the app's Export.
-//
-// Deterministic and byte-stable: the same review always gives the same paths and the same bytes,
-// in the same order, so a folder can be compared, zipped to identical bytes and hashed. Names come
-// from `numberedNames`; front matter from `yamlLines` and `rangesYaml`, which write only what the
-// reader reads back as the same strings; texts from `markdownFile` and `wholeTextFile`, which add
-// the one final newline the reader takes off.
-//
-// `review.json` is written sealed and without a digest: the digest is sha256 over `digestInput`,
-// and hashing belongs to the node shells, which add it.
-//
-// What reads back: every review the schema admits, except where the folder refuses rather than
-// guesses. A text holding a carriage return or a lone surrogate, a text starting with a byte order
-// mark, or layers nested past `MAX_LAYER_DEPTH` are written as they are, and `reviewFromFiles`
-// refuses the folder with a located problem; it never reads back a different review. The one
-// exception is a range path holding `:<lines> | ` (`markdown.ts`'s `readRangeItem` says why).
-
 export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
   const files = new Map<string, Uint8Array>();
   const put = (path: string, text: string): void => {
@@ -77,16 +59,10 @@ export function filesOfArtifact(artifact: ReviewArtifact): ReviewFiles {
   return files;
 }
 
-/** What `addedFindingFiles` gives: the files and the stem each comment was written under, in
- * order; or the last finding no prefix can follow. */
 export type AddedFindings =
   | { ok: true; files: ReviewFiles; stems: string[] }
   | { ok: false; after: string };
 
-/** `comments` as new finding files of a folder whose findings are `stems` (`findingStems`): named
- * by `appendedNames`, as `rvw add finding` names one, the texts `filesOfArtifact` would write.
- * The folder's own files are never among them, so a caller that writes these without replacing
- * anything adds to a draft and changes nothing in it. */
 export function addedFindingFiles(
   comments: readonly ReviewComment[],
   stems: readonly string[],
@@ -110,10 +86,6 @@ export function addedFindingFiles(
 
 type Put = (path: string, text: string) => void;
 
-/** A sealed `review.json`, keys in one order, the digest last. `pr`'s keys are sorted, so two
- * equal pull requests built in a different key order write the same bytes. The one writer of the
- * file: `filesOfArtifact` writes it without a digest, and the node shell that seals a folder
- * (`shared/node/review-store/write.ts`) writes it again with one. */
 export function sealedReviewJsonText(json: SealedReviewJson): string {
   const { repo, base, head, reviewedHead, pr, digest } = json;
   const ordered = {

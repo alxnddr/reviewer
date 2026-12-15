@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lookUp, type ExecAnswer } from "./program-lookup";
 
-/** An `answer` over a table, every other candidate absent; records what was asked, in order. */
 function disk(table: Record<string, ExecAnswer>): {
   answer: (candidate: string) => Promise<ExecAnswer>;
   asked: string[];

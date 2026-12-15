@@ -1,38 +1,10 @@
 import { MULTI_STATUS_PATCH } from "../../../shared/diff/fixtures";
 import type { Comment, ReviewOverview } from "../../../shared/review";
 
-// The component gallery: one overview body that draws every tag in the catalog
-// (`shared/document-components.ts`), every kind of fence the document tier treats specially, a
-// reference to a file outside the diff, and the two fallbacks a tag the app cannot draw gets — so
-// the whole vocabulary can be looked at on one screen (`dev/preview.ts`, `?state=overview-components`)
-// instead of assembled by hand from an agent's review.
-//
-// Each diagram engine appears twice: once small, drawn at its natural size, and once wider than
-// the overview's column (`GALLERY_WIDE_MERMAID`, `GALLERY_WIDE_RELADRAW`), because a wide diagram
-// is the case the fit (`lib/diagram-view.ts`'s `inlineBox`) and the zoom-and-pan viewer
-// (`components/DiagramViewer.tsx`) exist for, and the one an agent's review produced that
-// overflowed the column before either did.
-//
-// A titled `<Diff>` and a titled `<Compare>` name the two deep files `GALLERY_LONG_PLACES` holds,
-// and a titled `<Code>` the file outside the diff `GALLERY_HEAD_PLACE` names, because a caption
-// whose places do not fit (`components/document/FigureCaption.tsx`) is the case an agent's review
-// produced that drew one path over the other, and the `<Code>`'s is the place drawn as a label.
-//
-// Written over `GALLERY_PATCH`, whose `greet.ts` hunk is the change every figure here but the
-// long ones cuts from, beside a layer labelled `GALLERY_CHAPTER`, which the
-// `<Chapter>` opens, and with the one comment `galleryComments` holds, which the `<Finding>`
-// opens. Kept out of `preview.ts` so `component-gallery.test.ts` can hold it to the gate under
-// node: everything here but the two deliberate fallbacks is a body `rvw` would write, so the
-// gallery shows what an agent can actually produce rather than what the app happens to tolerate.
-
-/** The label of the layer the gallery's `<Chapter>` names. */
 export const GALLERY_CHAPTER = "Add greeting API";
 
-/** The two tags in the gallery that are there to be refused — the fallbacks' preview. */
 export const GALLERY_FALLBACKS = ["Timeline", "Callout"] as const;
 
-/** A mermaid flowchart run left to right, ten nodes long: wider than the column at any font size,
- * so it is drawn shrunk to fit and is the one to open in the viewer. */
 export const GALLERY_WIDE_MERMAID = [
   "flowchart LR",
   "  draft[Draft JSON] -->|stdin| emit[rvw emit]",
@@ -46,8 +18,6 @@ export const GALLERY_WIDE_MERMAID = [
   "  place --> tour[Tour the layers in order]",
 ].join("\n");
 
-/** A reladraw row of seven boxes with room left for each line's label, and one box below the
- * gate: drawn clean (no finding, no crossing) and about 1,360 px wide, near twice the column. */
 export const GALLERY_WIDE_RELADRAW = [
   'node draft "Draft"',
   'node emit "rvw emit" right of draft (gap: wide)',
@@ -66,22 +36,13 @@ export const GALLERY_WIDE_RELADRAW = [
   'edge gate -> problems "refused"',
 ].join("\n");
 
-/** Two files in one deep directory of `GALLERY_PATCH`, which a titled `<Diff>` and a titled
- * `<Compare>` name: too long for a figure's caption at any window width, and alike in all but
- * their names, so a caption that cuts a place anywhere but its directory shows the same stub
- * twice. */
 export const GALLERY_LONG_PLACES = {
   styled: "packages/reader/src/features/overview/document/figures/caption/FigureCaption.styled.tsx",
   component: "packages/reader/src/features/overview/document/figures/caption/FigureCaption.tsx",
 } as const;
 
-/** A file outside the diff, which a titled `<Code>` reads at the head: a place drawn as a label,
- * not a door, since the diff pane has no such file to open. Its directory starts with a dot, the
- * one character of a path that `direction: rtl` would move to the far end if the text were left
- * to the bidi algorithm; long enough to be cut at 800 px and short enough to fit at 1280. */
 export const GALLERY_HEAD_PLACE = ".github/workflows/package-and-check-the-app.yml";
 
-/** A git patch's lines for a file added with `lines`. */
 function newFile(path: string, lines: readonly string[]): string[] {
   return [
     `diff --git a/${path} b/${path}`,
@@ -94,10 +55,6 @@ function newFile(path: string, lines: readonly string[]): string[] {
   ];
 }
 
-/** The diff the gallery's figures cut from: `MULTI_STATUS_PATCH`, whose `greet.ts` hunk every
- * figure but the long ones names, and after it the two files of `GALLERY_LONG_PLACES`. Added
- * here rather than to the shared fixture, which two dozen suites and every other preview scene
- * read, so the case costs nothing outside the gallery. */
 export const GALLERY_PATCH = [
   MULTI_STATUS_PATCH.trimEnd(),
   ...newFile(GALLERY_LONG_PLACES.styled, [
@@ -113,8 +70,6 @@ export const GALLERY_PATCH = [
   "",
 ].join("\n");
 
-/** The comments the gallery's `<Finding>` names — with the app's ids, since the preview seeds
- * them straight into a session; the gate reads the same objects as wire comments. */
 export function galleryComments(): Comment[] {
   return [
     {

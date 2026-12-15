@@ -6,10 +6,6 @@ import { checkReladraw } from "../shared/reladraw";
 import { componentCatalog, componentCatalogText } from "./review-components";
 import { RELADRAW_GUIDE, RELADRAW_GUIDE_VERSION } from "./reladraw-guide";
 
-// The cheat sheet cannot rot quietly (`reladraw-guide.ts`'s header): it names the reladraw it was
-// written for, which must be the one installed, and every example in it is drawn by the gate's
-// own check — crossings on, colours and links looked for — and must say nothing at all.
-
 describe("the reladraw cheat sheet", () => {
   it("is written for the reladraw that is installed — a bump fails here until it is re-read", () => {
     const manifest: unknown = JSON.parse(
@@ -37,7 +33,6 @@ describe("the reladraw cheat sheet", () => {
     const start = text.findIndex((line) => line.startsWith("reladraw on one screen"));
     const end = text.indexOf("Rules", start);
     expect(start).toBeGreaterThan(-1);
-    // One screen of a tall terminal: the notes wrap, but the sheet is a page, not a manual.
     expect(end - start).toBeLessThan(80);
   });
 

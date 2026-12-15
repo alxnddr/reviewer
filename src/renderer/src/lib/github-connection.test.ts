@@ -12,9 +12,6 @@ import {
   readerFor,
 } from "./github-connection";
 
-// Settings ▸ GitHub's Account for every state main reports, and the smaller questions other
-// surfaces ask of the same status.
-
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 7);
 
 describe("accountView", () => {
@@ -100,8 +97,6 @@ describe("blockedSaysMore", () => {
   it("says why Post went under a failure that does not say it, and not twice under one about the credential", () => {
     expect(blockedSaysMore("connect", null)).toBe(true);
     expect(blockedSaysMore("connect", { code: "network" })).toBe(true);
-    // gh's sign-in refused or gone: the failure's sentence already says what to do, so the foot
-    // says one sentence, not two.
     expect(blockedSaysMore("connect", { code: "unauthorized" })).toBe(false);
     expect(blockedSaysMore("connect", { code: "noToken" })).toBe(false);
     expect(blockedSaysMore("exposed", { code: "unauthorized" })).toBe(true);

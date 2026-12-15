@@ -4,8 +4,6 @@ import type { QueueWatchStatus } from "../../../shared/queue-watch-ipc";
 import { QUEUE_WATCH_OFF } from "../stores/__fixtures__/bridge";
 import { deliveryOf, queueWatchRowState } from "./queue-watch-row";
 
-// One test per state of the background check's Settings row, and per way the reader is told.
-
 const ON: QueueWatchStatus = {
   ...QUEUE_WATCH_OFF,
   every: "10m",

@@ -8,9 +8,6 @@ import { Textarea } from "@/components/ui/textarea";
 
 const inputGroupVariants = cva("", {
   variants: {
-    // `search` is the mock-up's soft field: an ink wash, no border, a faint glyph and placeholder.
-    // Focused, the wash deepens, the glyph and placeholder step up and a hairline appears — no
-    // accent ring, the start screen's search field's own recipe.
     variant: {
       field: "rounded-md border-border bg-background",
       search:

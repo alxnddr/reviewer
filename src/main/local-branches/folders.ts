@@ -1,14 +1,8 @@
 import { ProjectFolders } from "../../shared/local-branches-ipc";
 import { appStore } from "../store";
 
-// The projects folders the branch scan walks: one more top-level key in the shared app store,
-// owned here as `pull-request/checkouts.ts` owns its key. Not a `Settings` key, for
-// `agentCommand`'s reason: Review runs the reader's command in a repository found under these,
-// so only main's own dialog adds one (`handlers.ts`), never a value the window writes.
-
 export type ProjectFolderMemory = {
   list: () => ProjectFolders;
-  /** Adds the folders not already kept, after the ones that are; answers the new list. */
   add: (folders: readonly string[]) => ProjectFolders;
   remove: (folder: string) => ProjectFolders;
 };

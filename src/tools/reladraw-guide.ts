@@ -1,23 +1,5 @@
-// The reladraw cheat sheet `rvw components` prints under its diagrams: the language on one screen,
-// for an author about to write a ```reladraw fence in a review. reladraw's own reference
-// (`SYNTAX.md`, ~2000 lines) is complete and is not what an agent mid-review reads; the friction
-// the first agents to write reviews with reladraw reported was a handful of things — which words
-// place a box, what a gap is worth, how a label sits on a line, which colours follow the reader's
-// theme — and every one of them is here, with the rules that refused or warned them most.
-//
-// **Written for one version, and held to it.** reladraw is pinned exactly (`package.json`), and
-// `reladraw-guide.test.ts` holds this sheet to that pin twice over: `RELADRAW_GUIDE_VERSION` must
-// equal the installed package's version, so a bump fails until someone re-reads the sheet against
-// the new `SYNTAX.md`; and every example is drawn by the gate's own check (`checkReladraw`, crossings
-// on) and must come back with no finding at all, so an example that stops drawing — or starts
-// drawing badly — fails a test rather than teaching an author a refusal.
-//
-// Pure data, like the rest of `src/tools/`: `review-components.ts` prints it.
-
-/** The reladraw this sheet was written against. */
 export const RELADRAW_GUIDE_VERSION = "0.37.0";
 
-/** One topic: a few lines of rule, and an example that draws clean. */
 export type GuideSection = {
   readonly title: string;
   readonly notes: readonly string[];

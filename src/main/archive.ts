@@ -14,27 +14,13 @@ import type { RecentReviewsResponse } from "../shared/review-ipc";
 import { reviewIdentity } from "./review/guard";
 import { appStore } from "./store";
 
-// The reader's archive (`shared/archive.ts`), one more top-level key in the shared app store
-// (`store.ts`), owned here the way `repoRelocations` is owned by `review/relocations.ts`. Not a
-// `Settings` key: it is what the reader put away, not a preference, and a value the window can
-// write as a setting is one anything that gets script into the window can write; here the window
-// can only ask for one row at a time.
-
-/** The one key this module owns in the shared app store. */
 const STORE_KEY = "archive";
 
 export type Archive = {
-  /** `queue` as `login` is told it: each row still archived carries when, and an archived pull
-   * request GitHub asked the reader about again since leaves the archive for good. */
   markQueue: (login: string, queue: GitHubQueue) => GitHubQueue;
-  /** Whether `login` archived `item`'s pull request and GitHub has not asked them about it since. */
   pullRequestArchived: (login: string, item: GitHubQueueItem) => boolean;
-  /** The listing with each archived review marked, by its real path. */
   markRecents: (listing: RecentReviewsResponse) => Promise<RecentReviewsResponse>;
-  /** The scan with each archived branch marked; one whose tip moved since leaves the archive for
-   * good. */
   markBranches: (scan: LocalBranchesResponse) => LocalBranchesResponse;
-  /** Archive or unarchive one row; a pull request goes in the archive of `login()`. */
   set: (
     request: ArchiveSetRequest,
     login: () => Promise<string | null>,
@@ -44,7 +30,6 @@ export type Archive = {
 export type ArchiveDeps = {
   read: () => ArchiveRecord;
   write: (record: ArchiveRecord) => boolean;
-  /** A review's real path (`reviewIdentity`). */
   identify: (path: string) => Promise<string>;
   now: () => Date;
 };
@@ -58,7 +43,6 @@ function readStored(): ArchiveRecord {
   }
 }
 
-/** `set` of the one key, so the keys other owners hold ride through untouched. */
 function writeStored(record: ArchiveRecord): boolean {
   try {
     appStore().set(STORE_KEY, record);
@@ -69,7 +53,6 @@ function writeStored(record: ArchiveRecord): boolean {
   }
 }
 
-/** `record` with `login`'s entry for `key` set to `entry`, or removed when it is null. */
 function withPullRequest(
   record: ArchiveRecord,
   login: string,
@@ -152,7 +135,6 @@ export function createArchive(deps: ArchiveDeps): Archive {
     },
     set: async (request, login) => {
       const archivedAt = deps.now().toISOString();
-      // Read after each await, so a row archived meanwhile is not written over.
       switch (request.kind) {
         case "pullRequest": {
           const whose = await login();
@@ -193,7 +175,6 @@ export function createArchive(deps: ArchiveDeps): Archive {
   };
 }
 
-/** The app's archive, in the shared app store. */
 export function storeArchive(): Archive {
   return createArchive({
     read: readStored,

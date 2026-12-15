@@ -65,25 +65,13 @@ import { useReviewStore } from "@/stores/review";
 import { outcomesFor, useReviewQueueStore, type RowOutcome } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
-// The start tab's left column: the reader's pull requests in three bands by what they do next
-// (`shared/review-queue.ts`'s stage, `lib/review-queue.ts`'s words), or, while gh is not
-// connected, the way in. One button per row. Review and Re-review fetch with no dialog and hand
-// the agent a prompt (`lib/review-press.ts`); a repository with no known checkout asks one
-// question first (`CheckoutSheet`). With the reader's command saved the press runs it, and a
-// faint line under the heading says so.
-
-/** How many rows of "Waiting on others" show before the fold. */
 const WAITING_SHOWN = 2;
 
 type PullRequestsColumnProps = {
   view: AccountView;
-  /** The signed-in login's queue as asked, or null before the first ask. */
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null;
-  /** The queue's rows, or a search's matches among them. */
   rows: readonly QueueRow[];
-  /** The rows the reader archived, listed under the Archived entry at the column's foot. */
   archived: readonly QueueRow[];
-  /** A pasted address the queue does not list, drawn in place of the rows. */
   pasted: PastedEntry | null;
   searching: boolean;
   now: Date;
@@ -101,7 +89,6 @@ export function PullRequestsColumn({
   compact,
 }: PullRequestsColumnProps): ReactElement | null {
   if (view.kind === "detecting") {
-    // Held blank until main says how gh stands, so the page never rearranges under the reader.
     return null;
   }
   return (
@@ -193,7 +180,6 @@ function ConnectedQueue({
         inStack={false}
         pastedState={state}
         onPress={(action, focus) => {
-          // The press is recorded at the head it fetched, so the row asks GitHub's head again.
           void press(row, action, { focus: focus ?? "" }).then(() => refreshFacts(pr, null));
         }}
       />
@@ -311,7 +297,6 @@ function ConnectedQueue({
   );
 }
 
-/** The heading's bell: main's background check on (every ten minutes) or off. */
 function WatchBell(): ReactElement {
   const every = useSettingsStore((state) => state.resolved.queueWatch);
   const update = useSettingsStore((state) => state.update);
@@ -356,14 +341,10 @@ function NothingNeedsYou(): ReactElement {
   );
 }
 
-/** The element id of a queue row, for the reveal. The key is data (it holds `:` and `/`), so it is
- * looked up with `getElementById`, never a selector. */
 function queueRowId(key: string): string {
   return `queue-row:${key}`;
 }
 
-/** Scrolls the first row marked New into view when a click on the notification asked for it and
- * that row is drawn; the ask stays until then, since the marks arrive a moment after the page. */
 function useRevealMarked(rows: readonly QueueRow[], marked: ReadonlySet<string>): void {
   const pending = useQueueWatchStore((state) => state.revealPending);
   const revealDone = useQueueWatchStore((state) => state.revealDone);
@@ -377,9 +358,6 @@ function useRevealMarked(rows: readonly QueueRow[], marked: ReadonlySet<string>)
   }, [pending, first, revealDone]);
 }
 
-/** What stands under the heading when there are no rows to draw: the first ask on its way, why
- * there is no answer, or that the answer holds nothing for the reader. Nothing once there are
- * rows: a failed refresh keeps the last rows and says nothing over them. */
 function QueueBody({
   queue,
   rows,
@@ -413,8 +391,6 @@ function QueueBody({
   );
 }
 
-/** What a press adds beyond its row: the reader's focus, and for a whole stack reviewed as one,
- * the trunk as its base and the top layer's place in the stack. */
 type PressOptions = Pick<PressInput, "focus" | "stack" | "copies"> & { base?: string };
 
 type RowPress = (row: QueueRow, action: QueueAction, options?: PressOptions) => Promise<void>;
@@ -423,14 +399,9 @@ type StackLayersPress = (
   focus: string,
 ) => Promise<void>;
 
-/** A row's press, a stack's presses one layer after another, and the checkout sheet either opens
- * when main knows no checkout of the repository. What each press came to is kept in the store
- * under `login`'s row's key. */
 function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] {
   const setOutcome = useReviewQueueStore((state) => state.setOutcome);
   const [asking, setAsking] = useState<{ pr: PullRequest; retry: () => void } | null>(null);
-  // Whether the start tab is still up when a fetch answers: a prompt that lands after the reader
-  // left must not overwrite what they copied since.
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -439,7 +410,6 @@ function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] 
     };
   }, []);
 
-  /** One press; answers whether it stopped for a checkout main does not know. */
   const run = async (
     row: QueueRow,
     action: QueueAction,
@@ -498,9 +468,6 @@ function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] 
     }
   };
 
-  // One after another, because main fetches one pull request at a time; each command, once
-  // started, runs on its own, so the reviews themselves run side by side. With no command, each
-  // prompt stays on its row to copy: copying them in turn would leave only the last.
   const pressLayers: StackLayersPress = async (layers, focus) => {
     const copies = layers.length === 1;
     for (const [index, { row, action }] of layers.entries()) {
@@ -529,7 +496,6 @@ function useRowPress(login: string): [RowPress, StackLayersPress, ReactElement] 
   return [press, pressLayers, sheet];
 }
 
-/** One stack's pull requests together under a header that offers Review stack. */
 function StackGroupView({
   group,
   drawRow,
@@ -562,8 +528,6 @@ function StackGroupView({
   );
 }
 
-/** Review Pull Request… on `pr`: the address filled in and looked up, for the one case a row
- * cannot decide, a pull request GitHub named no usable base branch for. */
 function openInDialog(pr: PullRequest): void {
   const dialog = usePullRequestStore.getState();
   dialog.openDialog();
@@ -571,8 +535,6 @@ function openInDialog(pr: PullRequest): void {
   void dialog.locate(pr);
 }
 
-/** A pasted address the queue does not list: GitHub's answer as a row, or the address while it is
- * asked, why it did not answer, or the way to Review Pull Request… while gh is not connected. */
 function PastedView({
   pasted,
   drawRow,
@@ -613,7 +575,6 @@ function UnconnectedRow({ pr }: { pr: PullRequest }): ReactElement {
   );
 }
 
-/** A pasted pull request known only by its address: the address, the link to it, and one line. */
 function AddressRow({ pr, children }: { pr: PullRequest; children: ReactNode }): ReactElement {
   const hint = openPullRequestHint(pr);
   return (
@@ -637,19 +598,13 @@ type QueueRowViewProps = {
   row: QueueRow;
   now: Date;
   outcome: RowOutcome | null;
-  /** Told about by main's background check and not seen before this visit. */
   marked: boolean;
-  /** Drawn inside its stack's group, which says what the stack is: the row shows its layer. */
   inStack: boolean;
-  /** For a pasted pull request the queue does not list, its state on GitHub; null for a queue row. */
   pastedState?: PullRequestState | null;
   onPress: (action: QueueAction, focus?: string) => void;
-  /** Archives the row; absent for a pasted pull request, which is in no list to leave. */
   onArchive?: () => void;
 };
 
-/** One pull request: title and age, then its name (the link to it), author and stage, and its one
- * button. */
 function QueueRowView({
   row,
   now,
@@ -740,7 +695,6 @@ function QueueRowView({
       <div className="col-span-2">
         <RowOutcomeView outcome={outcome} pr={pr} />
       </div>
-      {/* Last, so Tab meets it after the row's own button; drawn over the age. */}
       {onArchive !== undefined && (
         <ArchiveButton onArchive={onArchive} className="absolute top-1.5 right-1.5" />
       )}
@@ -748,8 +702,6 @@ function QueueRowView({
   );
 }
 
-/** An archived pull request under the column's Archived entry: its title and name, and the way
- * back. */
 function ArchivedQueueRow({
   row,
   onUnarchive,
@@ -864,8 +816,6 @@ function PressButton({
   );
   const preparing = outcome?.kind === "preparing";
   const busy = fetching || preparing;
-  // The status is selected and the plan derived here: a selector that builds an object would hand
-  // React a new snapshot on every read, which loops.
   const plan = pressPlan(useAgentCommandStore((state) => state.status));
   const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
   const holds = waitsFor ?? (running && plan.kind === "run" ? stillRunningHint(plan.name) : null);
@@ -874,8 +824,6 @@ function PressButton({
       <Button
         size="sm"
         variant={button.quiet ? "ghost" : "outline"}
-        // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
-        // events, and the tooltip that says what it waits for would never open.
         className={cn(
           holds !== null && !busy && "cursor-default opacity-50",
           !button.quiet && "rounded-r-none",
@@ -913,8 +861,6 @@ function PressButton({
   );
 }
 
-/** What a busy row's button says: the fetch, then the prompt being made, then the reader's
- * command running. Null when it is not busy and says its action. */
 function busyLabel(fetching: boolean, preparing: boolean, running: boolean): string | null {
   if (fetching) {
     return "Fetching…";
@@ -937,9 +883,6 @@ function pressHint(action: QueueAction, plan: PressPlan): string {
   }
 }
 
-/** Under a row: the prompt copied, as before a command existed; the line about the command when
- * the press ran it or fell back from it; or, with no press here, the pull request's run started
- * from elsewhere, which `CommandRunLine` finds by itself. */
 function RowOutcomeView({
   outcome,
   pr,
@@ -971,8 +914,6 @@ function RowOutcomeView({
   );
 }
 
-/** What the row's press came to: the prompt on the clipboard (or ready to copy, when the
- * clipboard refused), or why it did not run. */
 function RowOutcomeLine({
   outcome,
   pr,

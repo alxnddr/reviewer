@@ -5,10 +5,6 @@ import { toHast } from "mdast-util-to-hast";
 import { documentTags, parseDocument } from "../../../shared/document";
 import { TAG_MARK, readTagMark, remarkTagMarks, tagFallback } from "./document-tags";
 
-// The renderer's half of a component tag, short of React: how a tag is marked in the tree, and
-// how the mark is read back. No DOM here, so the components themselves are not rendered; what
-// they are handed is.
-
 function marked(text: string): Root {
   const parsed = parseDocument(text);
   if (!parsed.ok) {
@@ -37,12 +33,6 @@ describe("remarkTagMarks", () => {
   });
 });
 
-// The one step between a mark and its component that nothing above sees: `mdast-util-to-hast`
-// (the copy `remark-rehype` runs inside react-markdown) honouring `data.hName`/`hProperties` on a
-// node type it does not know, and keeping the property under the name `Markdown`'s `div`/`span`
-// renderers read off `node.properties`. If an upgrade changed either — unknown-node handling or
-// property naming — every tag would silently draw as a bare, unmarked div or span, no chip and no
-// failing test anywhere else. No React is rendered: the hast is what react-markdown hands over.
 describe("a mark through mdast-util-to-hast", () => {
   function markedElements(node: HastRoot | HastContent): Element[] {
     const own = node.type === "element" && TAG_MARK in node.properties ? [node] : [];

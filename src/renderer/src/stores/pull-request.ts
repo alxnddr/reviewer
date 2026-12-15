@@ -20,129 +20,56 @@ import {
   type PullRequestOperation,
   type PullRequestWorktree,
 } from "../../../shared/pull-request-ipc";
-// Relative, not `@/`, like every unit-tested store (`recent-reviews.ts` says why).
 import { promptHistory, type PromptHistory } from "../../../shared/prompt-history";
 
-// Review Pull Request…'s state: the dialog, the pull request it is about, the checkout found for
-// it, the worktree made for it, and the list of worktrees made before. Kept out of the review
-// store for the reason the recents and onboarding stores are: nothing here belongs to a
-// session — this is what happens before the reader's agent has written the review that will
-// become one.
-//
-// The steps are explicit actions rather than one "go" because each is a decision the reader
-// may want to see before the next one runs: which checkout the pull request will be fetched
-// into (and which remote), and which base it is compared against — the one guess on this
-// machine (`BaseSuggestion`). Finding the checkout touches only the disk; the fetch is the
-// step that goes to the network, so it is the one behind a button.
-//
-// What leaves the dialog is the prompt, and it is built here (`expandPrompt`) from the
-// template the caller passes — the settings store's — so this store reads no other store and
-// its tests need none. The clipboard write is the component's, like every copy in the app
-// (`lib/copy-feedback.ts`). Which prompt the dialog's fetch ends in arrives the same way (`DialogPrompt`): a first review's, or the
-// re-review the start screen's queue offers for the same pull request, which the dialog decides
-// from the queue's store and this one never reads.
-//
-// **Every prompt for a pull request names its history**, written the moment the prompt is built
-// (`promptHistoryFor`): the dialog's after its fetch, and, through the same function, the start
-// screen queue's and the overview's. Here because this store is already the renderer's one door
-// to main's pull request flow, and the queue and the callout reach it without reading each other.
-//
-// **A fetch with no dialog** (`fetchNewCommits`) runs the same locate and prepare for one pull
-// request, from two places: the overview's Fetch new commits, for the pull request a review is
-// open on once GitHub says its head moved past the reviewed commit (`lib/pull-request-moved.ts`),
-// and the start screen queue's Review and Re-review, which build a prompt from what it answers.
-// One implementation, so the two cannot differ in what they fetch or how they refuse. Its state is
-// `refetch`, beside the dialog's, never in it. The two keep out of each other's way: a fetch with
-// no dialog waits while the dialog runs anything, the dialog starts nothing for the pull request
-// being fetched (`refetchRunsFor`), and each fetch or clone carries its own operation id, so the
-// dialog's Cancel stops only the dialog's (`main/pull-request/cancellation.ts`).
-//
-// **GitHub's answers ride beside git's, never in front of them** (`next-features.md`, B3 step 2
-// and B5). Looking a pull request up also asks GitHub for its title, state and base (`info`) —
-// as the reader's gh, when it is signed in: the answer prefills the base — it is the branch the pull request targets, not a
-// guess, so it outranks the checkout's (`suggestedBase`) — and the dialog shows the title and
-// state. Without it (a private repository, a spent limit, no network) the flow is B3's exactly:
-// the local guess stands and a quiet line says why GitHub did not answer. The pull requests
-// waiting on the reader are the start screen's queue, not this dialog's.
-
-/** Where the dialog stands on the checkout for `target`. */
 export type CheckoutState =
   | { kind: "none" }
   | { kind: "found"; checkout: PullRequestCheckout; suggested: BaseSuggestion | null }
   | { kind: "notFound" };
 
-/** What the dialog is waiting on, if anything. One at a time: every button that starts one is
- * disabled while another runs. */
 export type PullRequestBusy = "locating" | "picking" | "cloning" | "preparing" | null;
 
-/** How the dialog's prompt is written once the worktree is made and the history written
- * (`historyValue`: what `{history}` becomes, `PromptHistory`'s `value`): the dialog decides which
- * prompt (`lib/review-queue.ts`'s `queueActionFor`, from what it reads of the
- * queue and the reviews here), so this store reads no other store. */
 export type DialogPrompt = (
   pr: PullRequest,
   prepared: PreparedPullRequest,
   historyValue: string,
 ) => string;
 
-/** The worktree made, the prompt built for it, and the sentence to show about the prompt's
- * history file, or null when there is nothing to say (`shared/prompt-history.ts`). */
 export type PreparedState = {
   result: PreparedPullRequest;
   prompt: string;
   historyNotice: string | null;
 };
 
-/** GitHub's account of the pull request in hand: not asked yet, on its way, or its answer. */
 export type PullRequestInfoState =
   | { phase: "idle" }
   | { phase: "loading" }
   | { phase: "loaded"; info: GitHubPullRequestInfo }
   | { phase: "failed"; failure: GitHubFailure };
 
-/** Why the overview's Fetch new commits did not fetch: the flow's own failure, no checkout main
- * remembers for the pull request — the fetch never shows a picker from the overview, since the
- * worktree being read was made from a checkout main kept, and one it lost is the dialog's to find
- * again — or `unexpected`, an IPC call that rejected instead of answering (main threw past its
- * guard, or its answer did not parse), so the line settles rather than saying "Fetching…" for the
- * rest of the launch and refusing every later fetch. */
 export type RefetchFailure =
   | { code: "flow"; failure: PullRequestFailure }
   | { code: "noCheckout" }
   | { code: "unexpected" };
 
-/** What a fetch with no dialog answers: the worktree it made or moved, what stopped it (kept in
- * `refetch` too, for the surface that draws it), or `waits` when it did not start because the
- * dialog or another such fetch is running (`fetchWaitsFor` says which, before the click). */
 export type RefetchAnswer =
   | { kind: "fetched"; prepared: PreparedPullRequest }
   | { kind: "failed"; failure: RefetchFailure }
   | { kind: "waits" };
 
-/** A fetch with no dialog, for the pull request it names (`refetchKey`): running, or what stopped
- * it. Null when nothing ran, or the last one fetched. */
 export type RefetchState =
   | { phase: "fetching"; about: string }
   | { phase: "failed"; about: string; failure: RefetchFailure }
   | null;
 
-/** A pull request as `RefetchState` names it: its key (`shared/pull-request.ts`), the address
- * folded the way GitHub folds it. */
 export function refetchKey(pr: PullRequest): PullRequestKey {
   return pullRequestKey(pr);
 }
 
-/** Whether the overview's Fetch new commits is running for `pr`. The dialog starts nothing for
- * that pull request meanwhile: its fetch would queue in main behind the overview's on the same
- * worktree, and its Look up would redraw the dialog around a checkout being fetched into. */
 export function refetchRunsFor(refetch: RefetchState, pr: PullRequest | null): boolean {
   return pr !== null && refetch?.phase === "fetching" && refetch.about === refetchKey(pr);
 }
 
-/** What stands for a dialog step whose IPC call rejected instead of answering (main threw past
- * its guard, or its answer did not parse): main's own answer for an unexpected throw
- * (`settled` in `main/pull-request/handlers.ts`), so the dialog settles on a failure line instead
- * of a spinner that stays for the rest of the launch and disables every button. */
 const UNEXPECTED: PullRequestFailure = { code: "git", failure: { code: "unexpected" } };
 
 type Refused = { ok: false; failure: PullRequestFailure };
@@ -156,11 +83,6 @@ export async function answered<Answer>(ask: () => Promise<Answer>): Promise<Answ
   }
 }
 
-/** Writes `pr`'s history file for a prompt about to be built, and answers what `{history}` is and
- * what to say about it. Asked at the moment the prompt is built and never earlier: the file holds
- * the reviews made here and GitHub's conversation as they are now. An IPC call that rejects
- * (main threw past its guard, or its answer did not parse) is main's `unexpected`, so the prompt
- * is still built and the review is not held up by a file that only helps it. */
 export async function promptHistoryFor(pr: PullRequest): Promise<PromptHistory> {
   const bridge = window.reviewer;
   if (!bridge) {
@@ -174,85 +96,48 @@ export async function promptHistoryFor(pr: PullRequest): Promise<PromptHistory> 
   }
 }
 
-/** A name for one fetch or clone, which a Cancel of it carries (`PullRequestOperation`). */
 function newOperation(): PullRequestOperation {
   return crypto.randomUUID();
 }
 
 type PullRequestState = {
   open: boolean;
-  /** The field's text, as typed or pasted. Read by `readPullRequestInput` on every render. */
   input: string;
-  /** The pull request the panels below the field are about: the one last looked up. */
   target: PullRequest | null;
   checkout: CheckoutState;
-  /** The base the fetch will use — prefilled from the suggestion, the reader's to correct. */
   base: string;
-  /** Whether the reader has typed in the base field since the checkout was found: a GitHub answer
-   * arriving after that never overwrites what they typed. */
   baseEdited: boolean;
-  /** GitHub's title, state and base for `target`. */
   info: PullRequestInfoState;
   busy: PullRequestBusy;
-  /** Cancel was pressed and the operation has not answered yet. It answers at once from a
-   * fetch or clone; a checkout already under way is never stopped halfway (a truncated tree is
-   * worse than a late one — `addDetachedWorktree` in main), so the dialog says it is finishing. */
   cancelling: boolean;
   failure: PullRequestFailure | null;
   prepared: PreparedState | null;
-  /** The fetch with no dialog (`fetchNewCommits`). Apart from `busy`, which is the dialog's: this
-   * fetch is about a pull request the overview or the start screen names, not the one the dialog
-   * holds, and must not be drawn there as the dialog's own. */
   refetch: RefetchState;
-  /** Fetch a pull request into the worktree the flow keeps for it, with no dialog: the overview's
-   * Fetch new commits, and the start screen queue's Review and Re-review. The same two steps as
-   * the dialog's, locate then prepare, under all of the flow's rules: the worktree moves to the
-   * new head only if it holds no work. Answers the worktree, or why not. Never while the dialog
-   * runs an operation of its own, and one at a time: each surface disables its button with the
-   * reason while another runs (`lib/pull-request-moved.ts`'s `fetchWaitsFor`) rather than queueing
-   * a second, because a queued fetch would run on a worktree the reader may have changed in the
-   * meantime, unasked. */
   fetchNewCommits: (pr: PullRequest, base: PullRequestBase) => Promise<RefetchAnswer>;
   worktrees: { phase: "idle" | "loading" | "loaded"; rows: PullRequestWorktree[] };
-  /** The worktree a Remove is running on, so its row alone shows it. */
   removing: string | null;
-  /** The worktree whose Remove is asking to be confirmed, or null. Removing deletes a directory
-   * — ignored files and all — so the first press asks and the second does it. */
   confirmingRemoval: string | null;
-  /** The last refused removal and why, shown on that row. */
   removeFailure: { path: string; failure: PullRequestFailure } | null;
   openDialog: () => void;
   close: () => void;
   toggle: () => void;
   setInput: (input: string) => void;
   setBase: (base: string) => void;
-  /** Step 1: a checkout among the ones the app knows. */
   locate: (pr: PullRequest) => Promise<void>;
-  /** Locate Repository…: the reader names the checkout. */
   pickCheckout: () => Promise<void>;
-  /** The no-checkout fallback: a partial clone into a folder the reader picks. */
   cloneCheckout: () => Promise<void>;
-  /** Steps 2–4: fetch, worktree, and the prompt with its history written — answered so the caller
-   * can copy it. */
   prepare: (prompt: DialogPrompt) => Promise<PreparedState | null>;
   refreshWorktrees: () => Promise<void>;
-  /** Stops the dialog's own fetch or clone in flight, by the name it was started under; it
-   * answers `cancelled`. The overview's Fetch new commits runs on. */
   cancel: () => Promise<void>;
   askRemove: (path: string) => void;
   cancelRemove: () => void;
   removeWorktree: (path: string) => Promise<void>;
 };
 
-/** The base the field starts from once a checkout is found. The one place a suggestion becomes
- * the field's text; which suggestion that is, is `suggestedBase`'s. */
 export function initialBase(suggested: BaseSuggestion | null): string {
   return suggested?.name ?? "";
 }
 
-/** The suggestion that stands: GitHub's `base.ref` when it answered with one — the branch the
- * pull request targets, which outranks anything this machine can guess — else the checkout's
- * own (`remoteHead` / `localDefault`). */
 export function suggestedBase(
   local: BaseSuggestion | null,
   info: PullRequestInfoState,
@@ -262,9 +147,6 @@ export function suggestedBase(
     : local;
 }
 
-/** A GitHub channel's answer, or — when the IPC call itself rejects (main threw past its guard,
- * or its answer did not parse) — the typed failure that stands for it, so the pull request's
- * summary settles instead of staying "loading" for the rest of the session. */
 async function guarded<Answer extends GitHubResult<unknown>>(
   ask: () => Promise<Answer>,
 ): Promise<Answer | { ok: false; failure: { code: "unexpected" } }> {
@@ -276,15 +158,11 @@ async function guarded<Answer extends GitHubResult<unknown>>(
   }
 }
 
-/** The base as a branch name, or null while the field holds something git would refuse — by
- * git's own rules (`PullRequestBase`, the schema the prepare request is parsed with), so `a/.b`
- * is a field error here and never a refusal from the far end of a fetch. */
 export function validBase(base: string): PullRequestBase | null {
   const parsed = PullRequestBase.safeParse(base.trim());
   return parsed.success ? parsed.data : null;
 }
 
-/** Everything about the pull request in hand, back to "nothing asked yet". */
 const NO_TARGET = {
   target: null,
   checkout: { kind: "none" },
@@ -296,13 +174,8 @@ const NO_TARGET = {
 } as const satisfies Partial<PullRequestState>;
 
 export const usePullRequestStore = create<PullRequestState>((set, get) => {
-  /** The dialog's fetch or clone in flight, by the name its Cancel carries. Not state: nothing
-   * draws it, and `busy` already says what is running. */
   let dialogOperation: PullRequestOperation | null = null;
 
-  /** A locate-shaped answer landed for `pr`: a checkout to show, the dialog's "none known", a
-   * dismissed picker (which changes nothing), or a failure. Ignored when the reader has moved
-   * on to another pull request while it was in flight. */
   const settleLocate = (pr: PullRequest, response: PullRequestLocateResponse): void => {
     if (get().target !== pr) {
       return;
@@ -335,9 +208,6 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
     }
   };
 
-  /** GitHub's answer about `pr`, beside the checkout lookup and independent of it: whichever
-   * lands second finds the other in place, and the base follows `suggestedBase` either way —
-   * unless the reader has already typed one. */
   const loadInfo = async (pr: PullRequest): Promise<void> => {
     const bridge = window.reviewer;
     if (!bridge) {
@@ -375,10 +245,6 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       set({ open: true, removeFailure: null, confirmingRemoval: null });
       void get().refreshWorktrees();
     },
-    // The pull request in hand survives a close: a reader who closes the dialog to paste the
-    // prompt and comes back finds the worktree and the prompt where they left them. So does an
-    // operation in flight — closing is not cancelling (`handlers.ts` in main says why): it runs
-    // on, `busy` stays set, and the reopened dialog shows it running with its Cancel.
     close: () => set({ open: false, confirmingRemoval: null }),
     toggle: () => {
       if (get().open) {
@@ -463,15 +329,11 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       if (get().target !== target) {
         return null;
       }
-      // The list changes whatever happened: a created worktree is a new row, and a failure
-      // after the fetch (a dirty worktree left alone) still moved what its row shows.
       void get().refreshWorktrees();
       if (!response.ok) {
         set({ busy: null, cancelling: false, failure: response.failure });
         return null;
       }
-      // Still "preparing" while the history is written: the prompt is the step's result, and a
-      // button enabled before it exists would start a second fetch under the first's prompt.
       const history = await promptHistoryFor(target);
       if (get().target !== target) {
         set({ busy: null, cancelling: false });
@@ -506,16 +368,12 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
           return fail({ code: "noCheckout" });
         }
         const { checkout } = located.value;
-        // Its own name, which no Cancel carries: neither surface offers one, and the dialog's
-        // names only the dialog's operation.
         const response = await bridge.preparePullRequest({
           pullRequest: pr,
           checkout: { repoPath: checkout.repo.path, remote: checkout.remote },
           base,
           operation: newOperation(),
         });
-        // The list is what says the worktree now stands on the new head, and a failure after the
-        // fetch (a worktree holding work, left alone) still moved what its row shows.
         await get().refreshWorktrees();
         if (!response.ok) {
           return fail({ code: "flow", failure: response.failure });
@@ -542,7 +400,6 @@ export const usePullRequestStore = create<PullRequestState>((set, get) => {
       const bridge = window.reviewer;
       const { busy } = get();
       const operation = dialogOperation;
-      // Only what a Cancel can stop: a picker is the OS's to dismiss, and a locate is quick.
       if (!bridge || operation === null || (busy !== "preparing" && busy !== "cloning")) {
         return;
       }

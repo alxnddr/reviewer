@@ -19,21 +19,11 @@ import type { GhVersion } from "../../../shared/github-posting";
 import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor } from "./call";
 import { REVERIFY_MS, stateFromAuthStatus, type Gh, type GhDeps } from "./gh";
 
-// The real spawn path — `createGh` running a `gh` with argv, an environment, a process group and a
-// stdin — against `gh-fixture.ts`'s stand-in, which answers like gh 2.106.1. A proxy for the real
-// binary: what it proves is what Reviewer asks and how it reads the answer, not gh itself. Runs
-// are made the only way the app can make them, through `Gh.transport`.
-//
-// Each test writes and starts a fresh executable, and macOS scans a newly written executable the
-// first time it runs — measured at up to 38s under load (`cli/fixtures.ts`'s
-// `SPAWN_SUITE_TIMEOUT_MS` holds the measurements). This file sets the same budget for itself,
-// rather than raising the global default, so a hang in an in-process suite still fails in 5s.
 vi.setConfig({ testTimeout: 120_000 });
 
 const HOME = realpathSync(tmpdir());
 const GH: GitHubAuth = { kind: "gh", login: "octocat" };
 
-/** A token, host and debug switch the reader's shell exports, and the app's launch too. */
 const PLANTED = {
   GH_TOKEN: "ghp_PLANTEDfromTheShell",
   GITHUB_TOKEN: "ghp_PLANTEDfromTheShellToo",
@@ -57,7 +47,6 @@ function standIn(table?: StandInTable): StandIn {
   return made;
 }
 
-/** `ghOf`, with the planted variables in both the shell's answer and the process basics. */
 function ghFor(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
   return ghOf(made, {
     shellEnv: () =>
@@ -73,11 +62,9 @@ function ghFor(made: StandIn, overrides: Partial<GhDeps> = {}): Gh {
 const V2_106: GhVersion = { major: 2, minor: 106, patch: 1 };
 const JSON_ACCEPT = "application/vnd.github+json";
 
-/** `GET /user` as `client.ts` would hand it to the transport. */
 const getUser = (gh: Gh): Promise<Response> =>
   gh.transport("https://api.github.com/user", { method: "GET", headers: { Accept: JSON_ACCEPT } });
 
-/** The argv a GET of `path` is run with — made by `ghCallFor`, the one way to make a call. */
 function getArgv(path: string, etag: string | null = null): readonly string[] {
   const made = ghCallFor(
     `https://api.github.com${path}`,
@@ -93,7 +80,6 @@ function getArgv(path: string, etag: string | null = null): readonly string[] {
   return ghArgv(made.call);
 }
 
-/** The argv every GraphQL call is run with. */
 function graphqlArgv(): readonly string[] {
   const made = ghCallFor(
     "https://api.github.com/graphql",
@@ -106,7 +92,6 @@ function graphqlArgv(): readonly string[] {
   return ghArgv(made.call);
 }
 
-/** Polls until `check` holds or `ms` pass: a killed process takes a moment to be reaped. */
 async function eventually(check: () => boolean, ms = 5_000): Promise<boolean> {
   const until = Date.now() + ms;
   while (Date.now() < until) {
@@ -254,7 +239,6 @@ describe("the environment gh runs with", () => {
         GH_PAGER: "cat",
         NO_COLOR: "1",
       });
-      // What /bin/sh adds on its own as it execs the stand-in, and nothing else.
       const extra = Object.keys(call.env).filter(
         (name) =>
           ![
@@ -329,7 +313,6 @@ describe("running gh", () => {
       ),
     );
     expect(await eventually(() => made.hanging().length === 2)).toBe(true);
-    // The third is waiting for a slot, not running.
     await delay(500);
     expect(made.hanging()).toHaveLength(2);
     gh.terminateAll();
@@ -340,11 +323,6 @@ describe("running gh", () => {
     expect(made.hanging()).toHaveLength(2);
   });
 
-  // The app runs gh concurrently: a focus refresh asks a pull request and its activity together,
-  // then the compare while the activity is still out. The stand-in once kept each key's place in
-  // its answer list in one JSON file it read and rewrote, so a run that read it mid-rewrite died
-  // with nothing on stdout, which the client reads as a network failure (`focus-refresh` drew the
-  // failed-compare sentence one run in three), and two runs could be handed the same answer.
   it("hands each of many runs at once an answer of its own, each key's list in order, and fails none", async () => {
     const perKey = 16;
     const list = (key: string) =>
@@ -442,8 +420,6 @@ describe("keeping the state true", () => {
     });
     let chosen = slow.path;
     const gh = ghFor(slow, {
-      // No GH_CONFIG_DIR from the shell: each stand-in keeps its table beside itself, so which
-      // one ran is which one answered. The shell's answer is kept, so its gh is read live.
       shellEnv: () =>
         Promise.resolve({
           env: {},

@@ -1,12 +1,6 @@
 import { parsePullRequestArg, type PullRequest } from "../../../shared/pull-request";
 import type { PullRequestInputProblem } from "./pull-request-failure-message";
 
-// What the Review Pull Request… field holds, read the moment it changes: nothing yet, a pull
-// request, or a problem the dialog names under the field. One parser for the dialog and
-// `rvw emit --pr` (`shared/pull-request.ts`), so the two cannot disagree about whether an
-// address names a pull request; the dialog adds only the refusal of a bare number, which the
-// CLI can complete from its checkout and the dialog cannot (`pullRequestInputMessage`).
-
 export type PullRequestInput =
   | { kind: "empty" }
   | { kind: "pullRequest"; pullRequest: PullRequest }

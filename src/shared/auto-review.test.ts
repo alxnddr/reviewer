@@ -17,8 +17,6 @@ import { A, HEAD, item, review } from "./queue-fixtures";
 import type { NeedsReviewReason, ToldPullRequest } from "./queue-watch";
 import { SETTINGS_DEFAULTS, type AutoReviewFrom, type AutoReviewSettings } from "./settings";
 
-// Review automatically's decision, one test per limit the reader sets, and the burst it exists for.
-
 const NOW = new Date(2026, 11, 14, 15, 0);
 const ON: AutoReviewSettings = { ...SETTINGS_DEFAULTS.autoReview, on: true };
 const REQUESTED: NeedsReviewReason = { kind: "requested" };
@@ -27,7 +25,6 @@ function pr(number: number): PullRequest {
   return githubPullRequestOf({ owner: "acme", repo: "api" }, number);
 }
 
-/** A first request for `number`, small, from sam. */
 function asked(number: number, overrides: Partial<GitHubQueueItem> = {}): GitHubQueueItem {
   return item({ pullRequest: pr(number), requested: true, changedLines: 120, ...overrides });
 }
@@ -86,7 +83,6 @@ describe("autoReviewStep", () => {
     );
     expect(working.start).toBeNull();
     expect(working.skipped).toEqual([{ kind: "oneAtATime", pullRequest: pr(2) }]);
-    // Its review arrived: the next request starts.
     const arrived = {
       ...review("/r/1.reviewer", HEAD, "main", pr(1)),
       modified: NOW.toISOString(),
@@ -95,7 +91,6 @@ describe("autoReviewStep", () => {
       input([first, second], { record: after, told: [toldOf(second)], recents: [arrived] }),
     );
     expect(startedNumber(done)).toBe(2);
-    // Archived while its agent works, it leaves the queue but still holds the slot.
     const archived = autoReviewStep(input([second], { record: after, told: [toldOf(second)] }));
     expect(archived.start).toBeNull();
   });

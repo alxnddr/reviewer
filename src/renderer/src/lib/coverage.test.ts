@@ -8,9 +8,6 @@ import {
 } from "./coverage";
 import { parsePatch, type PatchFile } from "../../../shared/diff/patch";
 
-// A two-file diff measured by the real parser, so the changed-line universe the summary
-// scores against is the genuine one. foo.ts: additions {11,12,13}, deletion {11} — four
-// coverable lines. bar.ts: additions {2,3} — two coverable lines. Six coverable in all.
 const PATCH = [
   "diff --git a/src/foo.ts b/src/foo.ts",
   "index 1111111..2222222 100644",
@@ -40,12 +37,10 @@ function layer(id: string, ranges: ReviewLayer["ranges"]): ReviewLayer {
   return { id, label: id, summary: id, ranges };
 }
 
-// Covers only foo's three additions — leaves foo's deletion 11 and bar's additions 2..3.
 const FOO_ADDS = layer("foo-adds", [
   { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 },
 ]);
 
-// Covers everything coverable across both files.
 const ALL = [
   layer("foo-all", [
     { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 },
@@ -60,11 +55,8 @@ describe("coverageSummary", () => {
     expect(summary.coveredLines).toBe(3);
     expect(summary.coverableLines).toBe(6);
     expect(summary.linePct).toBe(50);
-    // foo is only partially covered, bar not at all — neither is a fully-covered file.
     expect(summary.coveredFiles).toBe(0);
     expect(summary.coverableFiles).toBe(2);
-    // But only bar is *unwalked*: foo's deletion 11 is line-uncovered, yet FOO_ADDS walks
-    // the file, so foo is not part of the remainder.
     expect(summary.uncoveredFiles).toBe(1);
   });
 
@@ -79,8 +71,6 @@ describe("coverageSummary", () => {
   });
 
   it("omits a partially-walked file from the remainder", () => {
-    // FOO_ADDS leaves foo's deletion 11 uncovered; the file must still not surface here,
-    // or it would show under both its own layer's solo and this one.
     const { uncoveredLayer } = coverageSummary(FILES, [FOO_ADDS]);
     expect(uncoveredLayer?.ranges.some((range) => range.file === "src/foo.ts")).toBe(false);
   });
@@ -95,12 +85,10 @@ describe("coverageSummary", () => {
 
   it("treats a layer-less diff as entirely uncovered", () => {
     const summary = coverageSummary(FILES, []);
-    // No layers at all: every coverable file is a gap, so the remainder is the whole diff.
     expect(summary.linePct).toBe(0);
     expect(summary.uncoveredFiles).toBe(2);
     expect(summary.uncoveredLayer?.summary).toBe("2 files that no layer covers.");
     expect(summary.uncoveredLayer?.ranges).toEqual([
-      // deletions first, then additions (the report's fixed side order); files in diff order.
       { file: "src/foo.ts", side: "deletions", startLine: 11, endLine: 11 },
       { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 },
       { file: "src/bar.ts", side: "additions", startLine: 2, endLine: 3 },
@@ -122,8 +110,6 @@ describe("effectiveLayers", () => {
   });
 
   it("reads a precomputed summary instead of walking the diff again", () => {
-    // The shortcut has to answer the same question the walk does — including the
-    // fully-covered case, where "no inferred layer" is a real answer and not a missing one.
     for (const layers of [[FOO_ADDS], ALL, []]) {
       expect(effectiveLayers(FILES, layers, coverageSummary(FILES, layers))).toEqual(
         effectiveLayers(FILES, layers),

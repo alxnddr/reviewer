@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ghEnv } from "./env";
 
-// The child environment is built, never copied: what the reader's shell sets for gh's sign-in
-// and network passes through, the app's own switches are set over it, and everything else —
-// a token, a host, debug output, an agent marker — is simply never there.
-
 const SWITCHES = {
   GH_PROMPT_DISABLED: "1",
   GH_NO_UPDATE_NOTIFIER: "1",

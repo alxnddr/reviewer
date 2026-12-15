@@ -5,14 +5,6 @@ import type { Loadable } from "../stores/pull-request-facts";
 import { useQueueWatchStore } from "../stores/queue-watch";
 import { asksSeen, type SeenMoment } from "./queue-watch-visit";
 
-// The start page's half of "seen" (`queue-watch:seen`): the effect that tells main the reader is
-// looking at the queue, at the moments `lib/queue-watch-visit.ts`'s `asksSeen` decides, and the
-// window's focus and visibility it reads. The decision has its tests there; this is the wiring,
-// and the focus tracking is DOM-only, so it is left untested rather than tested against a stub.
-
-/** Whether the window is in front of the reader: focused, and not hidden (minimised, another
- * Space). A blur is taken at its word, because `document.hasFocus()` read inside the blur handler
- * can still answer for the element that is losing focus. */
 function useWindowLooked(): boolean {
   const [looked, setLooked] = useState(
     () => document.hasFocus() && document.visibilityState === "visible",
@@ -34,8 +26,6 @@ function useWindowLooked(): boolean {
   return looked;
 }
 
-/** Tells main the reader has seen the queue while it is drawn (`shown`: the start page in front
- * and no search hiding it) and the window is in front of them. */
 export function useQueueSeen(
   queue: Loadable<GitHubQueue, GitHubQueueFailure> | null,
   shown: boolean,
@@ -43,8 +33,6 @@ export function useQueueSeen(
   const watching = useQueueWatchStore(
     (state) => state.status !== null && state.status.every !== "off",
   );
-  // One string, so the selector's answer compares by value and a status with the same pull
-  // requests unseen renders nothing.
   const unseen = useQueueWatchStore((state) =>
     (state.status?.unseen ?? []).map((pr) => pullRequestKey(pr)).join(" "),
   );

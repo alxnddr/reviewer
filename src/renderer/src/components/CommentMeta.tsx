@@ -4,26 +4,6 @@ import { SeverityGlyph } from "@/components/StatusGlyph";
 import { cn } from "@/lib/utils";
 import { groupTitle } from "@/lib/summary";
 
-// The authored vocabulary a comment can carry, drawn once for every surface that shows a
-// comment: the card in the diff and the row in the rail. One module rather than a pill per
-// surface, because the two are read against each other — a reader scans the rail for the
-// blocking findings and then looks at the card for one of them, and a tone that meant
-// "blocking" in the column has to mean it on the card.
-//
-// Two fields, two different kinds of thing, and the split is the whole point:
-//
-// - `severity` is a closed enum (`shared/review.ts`), so the app may draw it: a glyph whose shape
-//   says the level (`StatusGlyph.tsx`), coloured only when it blocks, and its word in muted ink.
-// - `tag` is free text, so it gets exactly one style whatever it says. Colouring a label by
-//   what it appears to mean would be the app claiming to understand a vocabulary it has
-//   never seen; the README's promise is that `rvw` has no opinion about what a bug is.
-//
-// The one exception is the three reserved words (`reservedTag`), and it is a stance, not a
-// weight: `pre-existing`, `decision` and `question` say where a comment came from rather
-// than how much it matters, so they are drawn *quieter* than a label the author invented.
-// That is the entire extent of the app's opinion, and it lives in one `reservedTag` call.
-
-/** The severity's glyph and its word, the Summary's group heading in small. */
 function SeverityWord({ severity }: { severity: CommentSeverity }): ReactElement {
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -33,8 +13,6 @@ function SeverityWord({ severity }: { severity: CommentSeverity }): ReactElement
   );
 }
 
-/** A tag, as the author wrote it, in plain ink: a reserved word one step quieter, because stance
- * is the quietest thing a comment can say. */
 export function TagWord({ tag }: { tag: string }): ReactElement {
   return (
     <span
@@ -48,10 +26,6 @@ export function TagWord({ tag }: { tag: string }): ReactElement {
   );
 }
 
-/** Both words, in the fixed order severity-then-tag: the axis before the label, the same
- * order both exports write them in. Null when the comment carries neither — a review that
- * uses no vocabulary renders exactly as it did before this existed, with no empty pill and
- * no reserved space. */
 export function CommentMeta({
   comment,
   className,
@@ -70,9 +44,6 @@ export function CommentMeta({
   );
 }
 
-/** The same two values as a sentence, for a place with no room to draw them — the rail
- * row's hover hint, which already carries the body in full. Null on a comment with
- * neither, so the hint gains no empty line. */
 export function commentMetaLabel(comment: Pick<Comment, "severity" | "tag">): string | null {
   const parts = [comment.severity, comment.tag].filter((part) => part !== undefined);
   return parts.length === 0 ? null : parts.join(", ");

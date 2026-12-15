@@ -12,14 +12,6 @@ import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { readReviewSource } from "./read";
 
-// A folder swapped while it is being read. A race cannot be timed from outside, so `node:fs/promises`
-// is wrapped and a hook runs once, inside the call named, before the real one: the swap lands
-// exactly between the walk and the read, or between a folder's `lstat` and its listing. This is
-// the mock the repository allows, a dependency standing in for another process writing the disk,
-// with the whole read still exercised. Each swap puts a link to a folder outside the review in
-// place of one inside, holding a file of the same name and no larger, so only the identity check
-// can tell.
-
 type Hook = { call: "open" | "readdir"; suffix: string; run: () => void };
 
 const hooks = vi.hoisted(() => {
@@ -49,8 +41,6 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 
-// One directory for the file's scratch and one `rm` at the end, as `review-store.test.ts` does
-// and says why.
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "rvw-race-")));
 let scratches = 0;
 
@@ -65,8 +55,6 @@ afterAll(() => {
   spawnSync("rm", ["-rf", ROOT]);
 });
 
-/** A review folder holding `files`, and beside it a folder outside the review holding
- * `001-a.md`. */
 function reviewAndOutside(): { review: string; outside: string } {
   const root = scratch();
   const review = join(root, "a.reviewer");
@@ -84,7 +72,6 @@ function reviewAndOutside(): { review: string; outside: string } {
   return { review, outside };
 }
 
-/** Moves `findings/` out of the review and links the outside folder in its place. */
 function swapFindings(review: string, outside: string): void {
   renameSync(join(review, "findings"), join(review, "..", "moved"));
   symlinkSync(outside, join(review, "findings"));

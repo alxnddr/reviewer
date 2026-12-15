@@ -11,10 +11,6 @@ import {
 import { THEMES } from "../../../../shared/themes";
 import { ThemeId } from "../../../../shared/contracts";
 
-// One representative file per format Reviewer's own diffs surface. `.ts` leads: it is
-// the reported "no highlighting" symptom — the root cause was never that `.ts` fails to
-// resolve (it maps to a real, bundled `typescript` grammar, asserted below) but that the
-// pool booted knowing only `text`, so the warm set must actually contain what these map to.
 const APP_SURFACE_FILES = [
   { name: "src/lib/diff/patch.ts", grammar: "typescript" },
   { name: "src/components/DiffView.tsx", grammar: "tsx" },
@@ -70,9 +66,6 @@ describe("activeDiffThemePair", () => {
     }
   });
 
-  // The crux of the same-appearance switch fix: distinct themes must yield distinct pairs so
-  // CodeView's per-view options compare unequal and the mounted view re-renders. Two dark themes
-  // (identical themeType) is exactly the case Pierre's onThemeChange fails to repaint on its own.
   it("gives distinct same-appearance themes distinct pairs", () => {
     const dark = THEMES.filter((theme) => theme.appearance === "dark");
     expect(dark.length).toBeGreaterThanOrEqual(2);

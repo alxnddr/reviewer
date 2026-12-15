@@ -11,11 +11,6 @@ import {
 import { readTag } from "./document-components";
 import { treeReferences } from "./markdown";
 
-// The document tier's grammar: what the tag syntax adds to CommonMark + GFM, what it takes
-// away (indented code, HTML, `<url>` autolinks — as MDX does), where a tag ends up standing,
-// and how a parse that fails is located. The tokenizer is upstream's and not re-tested; what
-// is tested is the configuration this app chose and the reading it puts on the result.
-
 function tree(text: string): Root {
   const parsed = parseDocument(text);
   if (!parsed.ok) {
@@ -99,8 +94,6 @@ describe("parseDocument", () => {
   });
 
   it("lifts a block tag on the line after a list item's text out of that item's paragraph", () => {
-    // CommonMark reads the tag's line as the paragraph's continuation; its author meant a
-    // figure under the item, which is what the placement pass makes it.
     const parsed = tree("1. Events carry a number\n   <Callout>why</Callout>\n2. Next");
     const [list] = parsed.children;
     expect(list?.type).toBe("list");
@@ -111,8 +104,6 @@ describe("parseDocument", () => {
     });
   });
 
-  // A figure under a numbered step is how a walkthrough reads; where its indentation puts it is
-  // the whole of whether it belongs to the step or ends the list.
   describe("a block tag in a list item", () => {
     function itemChildren(text: string, item = 0): string[] {
       const [list] = tree(text).children;
@@ -154,7 +145,6 @@ describe("parseDocument", () => {
         "mdxJsxFlowElement",
         "list",
       ]);
-      // Numbered on: the second list starts at 2, so the reader still sees step 2.
       expect(parsed.children[2]).toMatchObject({ type: "list", start: 2 });
     });
 
@@ -248,7 +238,6 @@ describe("rawTagOf", () => {
 
 describe("placeTags", () => {
   it("folds an inline tag that was written alone on its lines back into a paragraph", () => {
-    // No inline tag is in the catalog yet, so the pass is driven with a placement of its own.
     const parsed = parseDocument("<Chip>\nword\n</Chip>");
     if (!parsed.ok) {
       throw new Error("expected a parse");
@@ -268,8 +257,6 @@ describe("placeTags", () => {
 });
 
 describe("nestedLinks", () => {
-  // react-markdown resolves `[words][ref]` through its definition to the same `<a>` as
-  // `[words](…)`, so a reference-style link nests exactly as an inline one does.
   it("counts a reference-style link as a link, in both directions", () => {
     const definition = "\n\n[docs]: https://example.com";
     expect(nestedLinks(tree(`[see <Chapter label='A' />][docs].${definition}`))).toEqual([
@@ -289,11 +276,6 @@ describe("nestedLinks", () => {
 });
 
 describe("attribute quoting", () => {
-  // What `rvw components` tells an author about quotes is held here against the real parser,
-  // because the gate and the renderer both read attribute values off this tree (`rawTagOf`):
-  // a value decoded here is decoded identically in both, and there is no second decoder to
-  // drift. mdast-util-mdx-jsx decodes character references in a literal value; JSX has no
-  // backslash escape, so `\'` would end the value.
   function titleOf(text: string): string | undefined {
     const reading = readTag(rawTagOf(onlyTag(text)));
     if (!reading.ok || reading.tag.name !== "Diff") {
@@ -315,7 +297,6 @@ describe("attribute quoting", () => {
       "the parser's fallback",
     );
     expect(titleOf(`<Diff at="src/a.ts:1-2" title="say &quot;hi&quot;" />`)).toBe('say "hi"');
-    // `&amp;` is a reference too; a bare `&` that starts none is kept as written.
     expect(titleOf("<Diff at='src/a.ts:1-2' title='a &amp; b & c' />")).toBe("a & b & c");
   });
 
@@ -323,7 +304,6 @@ describe("attribute quoting", () => {
     const parsed = parseDocument("<Diff at='src/a.ts:1-2' title='it\\'s' />");
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
-    // The shape the gate's quote hint (`syntaxHint` in tools/review-validator.ts) matches on.
     expect(parsed.failure.message).toMatch(
       /^Unexpected character `'` \(U\+0027\) in attribute name/u,
     );

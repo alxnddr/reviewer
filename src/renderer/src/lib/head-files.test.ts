@@ -26,7 +26,6 @@ describe("headSource", () => {
   });
 });
 
-/** A fetch whose answers the test settles by hand, recording every request. */
 function controlledFetch(): {
   fetch: HeadFetch;
   requests: FileContentsRequest[];
@@ -44,7 +43,6 @@ function controlledFetch(): {
     },
     answer: async (response) => {
       pending.shift()?.(response);
-      // Let the store's `then` run.
       await Promise.resolve();
       await Promise.resolve();
     },
@@ -127,7 +125,6 @@ describe("createHeadTexts", () => {
   it("never lets go of a read a mounted figure still holds", async () => {
     const texts = createHeadTexts(2);
     const { fetch, answer } = controlledFetch();
-    // Two figures hold a.ts; one unmounts, the other is still on screen.
     const first = texts.request(SOURCE, "a.ts", fetch);
     texts.request(SOURCE, "a.ts", fetch);
     await answer({ ok: true, value: { kind: "present", text: "a.ts" } });

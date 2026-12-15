@@ -8,10 +8,6 @@ import { stubBridge } from "./__fixtures__/bridge";
 import { pullRequestActivity, pullRequestInfo } from "./__fixtures__/github";
 import { compareKey, createPullRequestFactsStore, factsKey } from "./pull-request-facts";
 
-// GitHub's facts about a pull request, kept by pull request: each part asked once per launch
-// however many surfaces and tabs ask, one ask at a time, asked again only on purpose, a loaded
-// answer kept through a refresh that fails, and settled whatever the bridge does.
-
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 482);
 const LOADED: GitHubPullRequestResponse = { ok: true, value: pullRequestInfo() };
 const ACTIVITY: GitHubPullRequestActivityResponse = { ok: true, value: pullRequestActivity() };
@@ -55,14 +51,11 @@ describe("the pull request facts store", () => {
     await store.getState().refreshFailed();
     expect(bridge.getGitHubPullRequest).toHaveBeenLastCalledWith({ pullRequest: PR, fresh: true });
     expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
-    // Nothing failed now, so nothing is asked.
     await store.getState().refreshFailed();
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
   });
 
   it("asks once more, past main's memo, for a part that was out when a new credential came and failed", async () => {
-    // The ask went out as the old reader; `refreshFailed` ran for the new one while it was out,
-    // when it was neither failed nor answered. Its failure is the old reader's, not the new one's.
     let answer: (response: GitHubPullRequestResponse) => void = () => {};
     const bridge = stubBridge({
       getGitHubPullRequest: vi
@@ -85,7 +78,6 @@ describe("the pull request facts store", () => {
     });
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
     expect(bridge.getGitHubPullRequest).toHaveBeenLastCalledWith({ pullRequest: PR, fresh: true });
-    // Once: a part that answered, failed or not, is not marked any more.
     await store.getState().load(PR);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
   });
@@ -108,7 +100,6 @@ describe("the pull request facts store", () => {
     await store.getState().load(PR);
     clock = AT + 1000;
     const refreshing = store.getState().refresh(PR, null);
-    // A second refresh while the first is out asks nothing more.
     await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(2);
     const loaded = { phase: "loaded", value: pullRequestInfo(), fetchedAt: AT };
@@ -209,7 +200,6 @@ describe("the pull request facts store", () => {
     await store.getState().loadActivity(PR);
     clock = AT + 1000;
     const refreshing = store.getState().refresh(PR, null);
-    // A second refresh while the first is out asks nothing more of either part.
     await store.getState().refresh(PR, null);
     expect(bridge.getGitHubPullRequestActivity).toHaveBeenCalledTimes(2);
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledTimes(1);
@@ -252,7 +242,6 @@ describe("the reader's Refresh", () => {
     );
     const pressed = store.getState().refreshByReader(PR, null, alongside);
     expect(store.getState().readerRefreshes[factsKey(PR)]).toEqual({ phase: "asking" });
-    // A second press while the first is out asks nothing.
     await store.getState().refreshByReader(PR, null, alongside);
     expect(alongside).toHaveBeenCalledTimes(1);
     finishAlongside();
@@ -283,7 +272,6 @@ describe("the reader's Refresh", () => {
     expect(store.getState().facts[factsKey(PR)]?.info.phase).toBe("loaded");
     await store.getState().refreshByReader(PR, null, () => Promise.resolve(null));
     expect(store.getState().readerRefreshes[factsKey(PR)]).toBeUndefined();
-    // The other store's failure is the press's failure too.
     await store
       .getState()
       .refreshByReader(PR, null, () => Promise.resolve({ code: "timeout" } as const));
@@ -355,7 +343,6 @@ describe("the compares it keeps", () => {
       value: AHEAD.value,
       fetchedAt: AT,
     });
-    // Nothing failed now, so nothing is asked.
     await store.getState().refreshFailed();
     expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
   });
@@ -380,7 +367,6 @@ describe("the compares it keeps", () => {
     const store = createPullRequestFactsStore(() => AT);
     await store.getState().load(PR);
     await store.getState().loadCompare(PR, REVIEWED, HEAD);
-    // Two refreshes at once ask the compare once between them.
     const refreshing = Promise.all([
       store.getState().refresh(PR, REVIEWED),
       store.getState().refresh(PR, REVIEWED),
@@ -399,7 +385,6 @@ describe("the compares it keeps", () => {
       value: AHEAD.value,
       fetchedAt: AT,
     });
-    // A loaded pair never changes, so a refresh does not ask it again.
     await store.getState().refresh(PR, REVIEWED);
     expect(bridge.compareGitHubCommits).toHaveBeenCalledTimes(2);
   });

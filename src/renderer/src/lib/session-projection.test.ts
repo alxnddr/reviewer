@@ -145,8 +145,6 @@ describe("persistedSession", () => {
   });
 
   it("keeps the restored denominator while no diff is loaded, rather than publishing a zero", () => {
-    // The start screen renders this as "N files"; a session persisting mid-load would
-    // otherwise wipe the last honest answer with one nothing measured.
     for (const diff of [
       { phase: "idle" } as const,
       { phase: "loading" } as const,

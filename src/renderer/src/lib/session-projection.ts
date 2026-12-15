@@ -8,15 +8,6 @@ import {
   type CommentDiscards,
 } from "../../../shared/comment-discard";
 
-// A session slice projected back out: what main persists, and the session HEAD.
-//
-// Both are pure — the write-back's scheduling and the bridge call stay in the store, and only
-// the shape they carry is decided here. `persistedSession` is the
-// one seam where the app's `Map`/`Set` progress becomes the record and array JSON can hold.
-
-/** The session HEAD: the newest committed log entry's sha (the working-tree
- * pseudo-entry rides on top and carries no sha), or null on an unborn repo whose
- * log holds no commit. */
 export function headShaOf(log: LogState | null): CommitSha | null {
   if (log === null || log.phase !== "loaded") {
     return null;
@@ -29,16 +20,6 @@ export function headShaOf(log: LogState | null): CommitSha | null {
   return null;
 }
 
-/** The slice fields the write-back carries, stated as the wire shape minus the four fields
- * the slice holds differently: `repo` (the slice keeps the repo, `Session` wraps it in a
- * source), and the three progress collections the app works in as `Map`s and a `Set`. Plus
- * `diff`, which is never persisted and is read only for the file count below.
- *
- * Derived from `Session` rather than written out, so the drift this could have runs the safe
- * way: a field added to the persisted schema becomes a field this projection must be handed,
- * which is a typecheck failure at the call site rather than a value quietly dropped from
- * every write-back. `SessionSlice` satisfies it structurally, so nothing here imports the
- * store. */
 export type PersistedSlice = Omit<
   Session,
   "source" | "readFiles" | "collapsedFiles" | "resolvedComments"
@@ -50,7 +31,6 @@ export type PersistedSlice = Omit<
   diff: DiffState;
 };
 
-/** Inputs only — log/branches/diff are re-derived on load and never cross IPC. */
 export function persistedSession(slice: PersistedSlice): Session {
   return {
     id: slice.id,
@@ -67,24 +47,10 @@ export function persistedSession(slice: PersistedSlice): Session {
     reviewSubrange: slice.reviewSubrange,
     reviewOrigin: slice.reviewOrigin,
     reviewPath: slice.reviewPath,
-    // Map and Set are what the app reads progress as; a record and an array are what JSON
-    // and the schema can carry. The conversion lives here, at the one seam, so nothing
-    // downstream has to know the wire shape.
     readFiles: Object.fromEntries(slice.readFiles),
     collapsedFiles: [...slice.collapsedFiles],
     foldsSeeded: slice.foldsSeeded,
-    // Pruned on the way out, at the one seam that has both the marks and the comments in
-    // hand. A mark is keyed by what its comment *says* (`commentFingerprint`), so editing a
-    // body drops the mark — and without this the dropped mark would sit in the record
-    // forever, invisible, ready to come back the moment a body was edited back to what it
-    // said before. Persisting only the live keys is what makes that consequence real rather
-    // than merely unobservable. `pruneDiscards` answers its input when every key is still
-    // live, so the common write-back allocates nothing.
     resolvedComments: discardRecords(pruneDiscards(slice.discards, slice.comments)),
-    // Refreshed from the diff on screen whenever there is one, so the cached denominator
-    // tracks the review as it is now; a session persisting before its diff has loaded keeps
-    // the count it was restored with rather than publishing a zero the start screen would
-    // render as "0 files".
     readTotal: slice.diff.phase === "loaded" ? slice.diff.files.length : slice.readTotal,
   };
 }

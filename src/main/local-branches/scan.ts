@@ -19,25 +19,13 @@ import type { GitRunner } from "../git/runner";
 import { realPath } from "../pull-request/worktrees";
 import { branchLocation } from "./locations";
 
-// The reader's own branches, found under the projects folders main keeps. Electron-free, its git
-// and clock handed in, so it runs under plain node against temp repositories (`scan.test.ts`).
-//
-// The walk is bounded three ways (depth, folders visited, repositories found) and follows no
-// link, so a link back up the tree cannot loop it. Every git read here is a read that runs no
-// hook and asks no fsmonitor (no `status`): these are the reader's repositories, but a scan runs
-// whenever the start screen asks, and should cost them nothing they did not choose.
-
-/** How far below a projects folder a repository is looked for: `folder/a/b/repo`. */
 export const SCAN_DEPTH = 3;
 export const MAX_DIRECTORIES = 2000;
 export const MAX_REPOS = 100;
 export const BRANCHES_PER_REPO = 5;
 export const BRANCHES_MAX = 40;
-/** A branch whose tip was committed longer ago than this is not one the reader is working on. */
 export const RECENT_MS = 30 * 24 * 60 * 60 * 1000;
-/** Repositories read at once: each read is a handful of git spawns. */
 export const GIT_CONCURRENCY = 4;
-/** How long a scan answers again without asking git, unless forced. */
 export const SCAN_MEMO_MS = 60_000;
 
 const SKIPPED_DIRECTORIES = new Set(["node_modules"]);
@@ -78,7 +66,6 @@ async function childFolders(dir: string): Promise<string[]> {
   }
 }
 
-/** Breadth first under every folder, stopping at a repository, until a cap is reached. */
 export async function findRepositories(folders: readonly string[]): Promise<FoundRepos> {
   const candidates: string[] = [];
   const unreadable: string[] = [];
@@ -107,7 +94,6 @@ export async function findRepositories(folders: readonly string[]): Promise<Foun
   return { candidates, unreadable };
 }
 
-/** origin's HEAD when it names a local branch, else `main`, else `master`, else none. */
 async function defaultBranchOf(
   runner: GitRunner,
   repoPath: string,
@@ -121,8 +107,6 @@ async function defaultBranchOf(
 
 type RepoRead = { repo: LocalRepo; branches: LocalBranch[] };
 
-/** One repository: its main working tree, default branch, worktrees and the branches kept. Null
- * for a bare repository, which has no branch checked out to work on. */
 export async function readRepository(
   runner: GitRunner,
   path: string,
@@ -205,14 +189,12 @@ export async function readRepository(
   return { ok: true, value: { repo, branches } };
 }
 
-/** `fn` over `items`, at most `limit` at a time, answers in the items' order. */
 async function mapLimited<T, R>(
   items: readonly T[],
   limit: number,
   fn: (item: T) => Promise<R>,
 ): Promise<R[]> {
   const results: R[] = [];
-  // One iterator shared by every worker, so each item is taken once.
   const entries = items.entries();
   const worker = async (): Promise<void> => {
     for (const [index, item] of entries) {
@@ -260,16 +242,12 @@ export type LocalBranchScannerDeps = {
   runner: GitRunner;
   folders: () => readonly string[];
   now: () => Date;
-  /** The worktrees directory, made and resolved (`LocalBranchDeps.worktreesRoot`). */
   worktreesRoot: () => Promise<string>;
 };
 
 export type LocalBranchScanner = {
-  /** The last scan while it is younger than `SCAN_MEMO_MS`, else a new one; `force` always asks. */
   scan: (force: boolean) => Promise<LocalBranchesResponse>;
-  /** The last scan whatever its age, or a new one when there is none. */
   current: () => Promise<LocalBranchesResponse>;
-  /** Drops the memo: the folders changed. */
   forget: () => void;
 };
 

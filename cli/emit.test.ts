@@ -27,15 +27,6 @@ import {
 } from "./fixtures";
 import { loadReview } from "../src/shared/node/review-store/read";
 
-// `rvw emit` driven against a real git fixture — the only honest proof of the contract: bytes
-// reach disk only on a clean gate pass, exit 0/1/2 hold, the written artifact is byte-identical
-// to what the pure `emitReviewArtifact` core assembles for the same inputs. Each draft is a folder
-// pinned to the fixture's range, written from the parts a test names. Fixture construction is
-// isolated from the developer's git config.
-//
-// Every run here passes `--no-open`. Opening is the default and is proven separately, on the
-// one path that reaches the launcher without a window: a platform Reviewer does not ship for.
-
 let root: string;
 let repo: string;
 let baseSha: string;
@@ -48,17 +39,12 @@ beforeAll(() => {
   fixtureGit(repo, "init", "-b", "main");
 
   writeFileSync(join(repo, "alpha.ts"), "a1\na2\na3\n");
-  // Never touched by the head commit, so it is outside the diff: the file a reference or a
-  // `<Code>` reads at the head.
   writeFileSync(join(repo, "gamma.ts"), "g1\ng2\ng3\n");
   fixtureGit(repo, "add", ".");
   fixtureGit(repo, "commit", "-m", "base");
   baseSha = fixtureGit(repo, "rev-parse", "HEAD").trim();
 
-  // The head lands on its own branch, so `main` stays behind: a defaulted `--base` has a real
-  // fork point to find, and a defaulted `--head` has a wrong answer available to it.
   fixtureGit(repo, "checkout", "-b", "feature");
-  // alpha.ts line 2 rewritten (addition 2), line 4 appended; beta.ts added whole.
   writeFileSync(join(repo, "alpha.ts"), "a1\na2 changed\na3\na4\n");
   writeFileSync(join(repo, "beta.ts"), "b1\nb2\n");
   fixtureGit(repo, "add", ".");
@@ -72,7 +58,6 @@ afterAll(() => {
 
 type Draft = DraftParts;
 
-/** A draft every anchor of which places against the range's diff — the clean-pass input. */
 const VALID_DRAFT: Draft = {
   comments: [
     { file: "alpha.ts", side: "additions", startLine: 2, endLine: 2, body: "line 2 rewritten" },
@@ -89,8 +74,6 @@ const VALID_DRAFT: Draft = {
   ],
 };
 
-/** A draft whose comment anchors a line no hunk of the diff contains — the gate must
- * refuse it and write nothing. */
 const MIS_ANCHORED_DRAFT: Draft = {
   comments: [
     { file: "alpha.ts", side: "additions", startLine: 999, endLine: 999, body: "nowhere" },
@@ -98,7 +81,6 @@ const MIS_ANCHORED_DRAFT: Draft = {
   layers: [],
 };
 
-/** `draft` as a draft folder pinned to `range`, the fixture's unless a test names its own repo. */
 function draftFolder(draft: Draft, range?: ForeignRepo): string {
   return draftFolderOf(range ?? { path: repo, base: baseSha, head: headSha }, draft);
 }
@@ -107,12 +89,10 @@ function outPath(name: string): string {
   return join(mkdtempSync(join(tmpdir(), "reviewer-emit-out-")), name);
 }
 
-/** The draft folder an `explicit` or `emitPr` call names. */
 function draftArg(args: readonly string[]): string {
   return args[1] ?? "";
 }
 
-/** An emit of `draft` over the fixture's range. `--no-open` everywhere: see the file header. */
 function explicit(draft: Draft, ...extra: readonly string[]): string[] {
   return ["emit", draftFolder(draft), "--no-open", ...extra];
 }
@@ -132,15 +112,10 @@ describe("rvw emit", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("written");
     expect(existsSync(out)).toBe(true);
-    // Refs-only: the written artifact carries no embedded patch — the app re-derives
-    // the diff from the recorded repo/refs on open.
     expect(await readArtifact(out)).not.toHaveProperty("patch");
   });
 
   it("carries the diff into the file under --embed-patch, and says it did", async () => {
-    // The CI handoff: the artifact has to be readable on a machine that has neither this
-    // checkout path nor these refs, so the diff rides inside it. Proven against the same
-    // capture the gate used, through the real `git` the fixture repo answers with.
     const out = outPath("portable.reviewer");
     const result = await runCli(explicit(VALID_DRAFT, "--out", out, "--embed-patch"));
     expect(result.code).toBe(0);
@@ -150,8 +125,6 @@ describe("rvw emit", () => {
     if (!captured.ok) return;
     expect((await readArtifact(out)).patch).toBe(captured.patch);
 
-    // Reported, not silent: which of the two forms was written changes what the app can do
-    // with it, so a caller must never have to open the file to find out which one they got.
     expect(result.stdout).toContain("opens without the repo");
     const asJson = await runCli(
       explicit(VALID_DRAFT, "--out", outPath("p.reviewer"), "--embed-patch", "--json"),
@@ -186,8 +159,6 @@ describe("rvw emit", () => {
     expect(result.code).toBe(0);
     expect((await readArtifact(out)).overview).toEqual(withTour.overview);
 
-    // A link to a path outside the diff is refused exactly like one in a layer
-    // description — and nothing reaches disk.
     const dead = outPath("dead.reviewer");
     const refused = await runCli(
       explicit(
@@ -223,8 +194,6 @@ describe("rvw emit", () => {
   });
 
   it("places a <Diff> slice against the real diff: writes one that places, refuses one that does not", async () => {
-    // alpha.ts line 2 is the rewritten line (VALID_DRAFT's own anchor), so a slice of it
-    // places; line 999 is in no hunk.
     const slice = (at: string): Draft => ({
       ...VALID_DRAFT,
       overview: { title: "T", body: `The rewrite.\n\n<Diff at='${at}' title='Line 2' />` },
@@ -242,7 +211,6 @@ describe("rvw emit", () => {
   });
 
   it("reads code outside the diff at the head: writes what is there, refuses what is not", async () => {
-    // gamma.ts is unchanged — not in the diff — and has three lines at the head.
     const outside = (body: string): Draft => ({ ...VALID_DRAFT, overview: { title: "T", body } });
     const out = outPath("outside.reviewer");
     const args = explicit(
@@ -265,7 +233,6 @@ describe("rvw emit", () => {
     expect(refused.stderr).toContain("overview body 3:1 <Code> at is read at the head");
     expect(existsSync(beyond)).toBe(false);
 
-    // The written review checks clean where its repository is — the same head, read again.
     const checked = await runCli(["check", out]);
     expect(checked.code).toBe(0);
   });
@@ -277,7 +244,6 @@ describe("rvw emit", () => {
       overview: { title: "T", body: "Leans on [the helper](gamma.ts:2)." },
     };
     expect((await runCli(explicit(draft, "--out", out))).code).toBe(0);
-    // Hand-edit the recorded head to a commit this repository does not have.
     const reviewJson = join(out, REVIEW_JSON);
     const sealed = JSON.parse(readFileSync(reviewJson, "utf8")) as Record<string, unknown>;
     writeFileSync(reviewJson, JSON.stringify({ ...sealed, reviewedHead: "0".repeat(40) }));
@@ -295,7 +261,6 @@ describe("rvw emit", () => {
       overview: { title: "T", body: `How it flows.\n\n\`\`\`reladraw\n${source}\n\`\`\`` },
     });
     const dead = outPath("reladraw-dead.reviewer");
-    // The fence opens on the body's line 3, so reladraw's line 2 is the body's line 5.
     const refused = await runCli(
       explicit(fenced('node a "A"\nnode b "B" right of nowhere'), "--out", dead),
     );
@@ -304,7 +269,6 @@ describe("rvw emit", () => {
     expect(refused.stderr).toContain('"nowhere"');
     expect(existsSync(dead)).toBe(false);
 
-    // A colour written by hand draws, so it is written — and said, as a warning, in both forms.
     const out = outPath("reladraw.reviewer");
     const colored = fenced('node a "A" fill: #ff00ff\nnode b "B" right of a\nedge a -> b');
     const written = await runCli(explicit(colored, "--out", out));
@@ -346,8 +310,6 @@ describe("rvw emit", () => {
     expect(result.code).toBe(0);
     expect((await readArtifact(out)).comments[0]?.postable).toBe(postable);
 
-    // Posted, a dead reference is a broken link in front of the change's author, so the gate
-    // refuses it in `postable` as it does in the overview — and nothing reaches disk.
     const dead = outPath("dead-postable.reviewer");
     const refused = await runCli(
       explicit(
@@ -367,15 +329,12 @@ describe("rvw emit", () => {
     const out = outPath("parity.reviewer");
     await runCli(explicit(VALID_DRAFT, "--out", out));
 
-    // The review `rvw emit` wrote must be the pure core's for the same repo/refs/patch/draft.
     const patch = capturePatch(FIXTURE_ENV, repo, baseSha, headSha);
     if (!patch.ok) throw new Error(patch.message);
     const expected = emitReviewArtifact({
       repo,
       base: baseSha,
       head: headSha,
-      // The range resolves `--head <sha>` to itself, so the provenance the shell threads in
-      // is that same sha — and the bytes only match if the shell actually threads it.
       reviewedHead: headSha,
       patch: patch.patch,
       comments: VALID_DRAFT.comments,
@@ -390,19 +349,14 @@ describe("rvw emit", () => {
     const draft = draftFolder(MIS_ANCHORED_DRAFT);
     const result = await runCli(["emit", draft, "--no-open", "--out", out]);
     expect(result.code).toBe(1);
-    // Nothing written on failure — the whole reason the gate lives in the return value.
     expect(existsSync(out)).toBe(false);
     expect(result.stderr).toContain("nothing written");
     expect(result.stderr).toContain("alpha.ts");
-    // The refusal names the *draft*, the thing the agent can edit. It used to name the derived
-    // output path — a timestamped file that was never a candidate and never existed.
     expect(result.stderr).toContain(`draft ${draft} refused`);
     expect(result.stderr).not.toContain(out);
   });
 
   it("leaves an existing --out untouched when the gate refuses", async () => {
-    // "Nothing written" is about the bytes on disk, not just about creating a file: a refused
-    // emit aimed at a file that already exists must not truncate or clobber it.
     const out = outPath("existing.reviewer");
     const sentinel = '{"kept":"the previous artifact"}';
     writeFileSync(out, sentinel);
@@ -412,9 +366,6 @@ describe("rvw emit", () => {
   });
 
   it("writes to the managed reviews dir when --out is omitted, never into the repo", async () => {
-    // RVW_HOME points the store at a throwaway dir so the test never writes to the real home —
-    // handed to the run through its context rather than set on the real environment. The managed
-    // dir need not pre-exist — emit creates it — so this also proves the mkdir.
     const store = realpathSync(mkdtempSync(join(tmpdir(), "reviewer-rvw-home-")));
     try {
       const result = await runCli(explicit(VALID_DRAFT), {
@@ -427,13 +378,9 @@ describe("rvw emit", () => {
       const written = readdirSync(reviewsDir);
       expect(written).toHaveLength(1);
       const only = written[0] ?? "";
-      // A folder, the default form, whatever form the draft came in.
       expect(only.endsWith(".reviewer")).toBe(true);
-      // The printed path is the managed dir's, so an agent can hand it straight to `rvw open`.
       expect(result.stdout).toContain(join(reviewsDir, only));
-      // Nothing was written into the reviewed repo — the whole point of the managed dir.
       expect(existsSync(join(repo, only))).toBe(false);
-      // Refs-only whichever path chose the destination.
       const loaded = await loadReview(join(reviewsDir, only), "strict");
       expect(loaded.ok && loaded.artifact).not.toHaveProperty("patch");
       expect(loaded).toMatchObject({ ok: true, digest: "matches" });
@@ -467,9 +414,6 @@ describe("rvw emit", () => {
 
 describe("rvw emit --dry-run", () => {
   it("gates and reports as emit does, writes nothing to the managed dir, and opens nothing", async () => {
-    // Agents iterate on a draft; every iteration used to be a new file in ~/.rvw/reviews and
-    // a new row in Recent Reviews. RVW_HOME points the store at a throwaway dir, and no
-    // `--no-open` is passed: a dry run must not need it.
     const store = realpathSync(mkdtempSync(join(tmpdir(), "reviewer-rvw-dry-")));
     try {
       const args = explicit(VALID_DRAFT, "--dry-run").filter((arg) => arg !== "--no-open");
@@ -546,8 +490,6 @@ describe("rvw emit — the overview word count", () => {
   });
 });
 
-/** A draft folder holding `layers`, each a layer file's path and text as written by hand: the
- * whole-file range is a bare path in `ranges:`, which no artifact holds. */
 function draftWithLayerFiles(layers: Readonly<Record<string, string>>): string {
   const folder = draftFolder({});
   for (const [path, text] of Object.entries(layers)) {
@@ -566,7 +508,6 @@ describe("rvw emit — whole-file ranges", () => {
     });
     const result = await runCli(["emit", draft, "--no-open", "--out", out, "--json"]);
     expect(result.code).toBe(0);
-    // Every changed line is in a layer: the expansion covers the whole file on both sides.
     expect(JSON.parse(result.stdout)).toMatchObject({
       coverage: expect.objectContaining({ complete: true, files: [] }),
     });
@@ -595,8 +536,6 @@ describe("rvw emit — whole-file ranges", () => {
 
 describe("rvw emit — the draft", () => {
   it("presents a comments-only draft, and a layers-only one", async () => {
-    // Layers are the product's differentiator, not the price of entry: an agent arriving with
-    // six findings from its own review command must be able to show them.
     const commentsOnly = outPath("comments.reviewer");
     const withComments = await runCli(
       explicit({ comments: VALID_DRAFT.comments }, "--out", commentsOnly),
@@ -613,9 +552,6 @@ describe("rvw emit — the draft", () => {
 
 describe("rvw emit — layer coverage", () => {
   it("says which changed lines no layer covers, by file and side, without moving the exit", async () => {
-    // VALID_DRAFT's layer covers alpha.ts addition 2 and beta.ts whole, and nothing on the
-    // deletions side: the removed line 2 and the appended line 4 are the gap. That shape — an
-    // additions-only range beside a rewrite — is the one authors miss.
     const result = await runCli(explicit(VALID_DRAFT, "--out", outPath("cov.reviewer")));
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("1 added and 1 removed line(s) are in no layer");
@@ -674,10 +610,6 @@ describe("rvw emit — presenting it", () => {
   });
 
   it("opens by default, and a launch that fails still exits 0 with the artifact on disk", async () => {
-    // Opening is the default — presenting a review is meant to be one call. Driving that
-    // without a window means driving it on a platform Reviewer does not ship for, which is the
-    // same code path a missing install takes: the launcher declines, the file is still real,
-    // and the exit code says so.
     const out = outPath("presented.reviewer");
     const result = await runCli(explicitOpen(VALID_DRAFT, "--out", out), { platform: "linux" });
     expect(result.code).toBe(0);
@@ -695,15 +627,11 @@ describe("rvw emit — presenting it", () => {
   });
 });
 
-/** `explicit`, minus the `--no-open`: the default-on launch is the thing under test. */
 function explicitOpen(draft: Draft, ...extra: readonly string[]): string[] {
   return explicit(draft, ...extra).filter((arg) => arg !== "--no-open");
 }
 
 describe("rvw emit --pr", () => {
-  // Each case gets a repo of its own, because what is under test is the `origin` remote a bare
-  // number is completed from, and a remote added to the shared fixture would leak into every
-  // other case in the file.
   const repos: string[] = [];
   afterAll(() => {
     for (const path of repos) {
@@ -744,7 +672,6 @@ describe("rvw emit --pr", () => {
       repo: "widgets",
       number: 42,
     });
-    // Echoed like the range: the owner and repo were worked out, not typed.
     expect(result.stdout).toContain("pull request: https://github.com/acme/widgets/pull/42\n");
   });
 
@@ -771,7 +698,6 @@ describe("rvw emit --pr", () => {
     expect(result.stdout).toContain("2 of 3 comments have no postable text\n");
     expect(result.stderr).toBe(`${draftLine(draftArg(args))}\n`);
 
-    // Under --json it is a field of the success document, never a line beside it.
     const asJson = await runCli(
       emitPr(target, "42", POSTED, "--out", outPath("gap-json.reviewer"), "--json"),
     );
@@ -792,7 +718,6 @@ describe("rvw emit --pr", () => {
     expect(posted.code).toBe(0);
     expect(posted.stdout).not.toContain("postable");
 
-    // A review of one's own branch posts nothing, so its missing postables are not news.
     const own = await runCli(explicit(VALID_DRAFT, "--out", outPath("own.reviewer"), "--json"));
     expect(JSON.parse(own.stdout)).toMatchObject({
       ok: true,
@@ -804,8 +729,6 @@ describe("rvw emit --pr", () => {
   });
 
   it("says when comments carry postable text but no --pr names the pull request", async () => {
-    // The turn-round of the gap above: text written for an author on a review that records
-    // no pull request, which the app can copy but not link or post — said, never refused.
     const target = repoWithOrigin("https://github.com/acme/widgets");
     const args = emitPr(target, "42", POSTED, "--out", outPath("unlinked.reviewer"));
     const withoutPr = args.slice(0, args.indexOf("--pr"));
@@ -828,7 +751,6 @@ describe("rvw emit --pr", () => {
       postableWithoutPr: 1,
     });
 
-    // With --pr the field is null: `withoutPostable` tells that story instead.
     const linked = await runCli(
       emitPr(target, "42", POSTED, "--out", outPath("linked.reviewer"), "--json"),
     );
@@ -862,8 +784,6 @@ describe("rvw emit --pr", () => {
   });
 
   it("asks ssh about an aliased ssh origin, and refuses it when ssh does not map it to github.com", async () => {
-    // `.invalid` is reserved, so no reader's ssh configuration maps it anywhere: ssh -G answers
-    // with the alias itself (or cannot run at all), and either way it is not GitHub.
     const target = repoWithOrigin("git@rvw-alias.invalid:acme/widgets.git");
     const result = await runCli(emitPr(target, "42", POSTED, "--json"));
     expect(result.code).toBe(2);
@@ -917,7 +837,6 @@ describe("rvw emit --pr", () => {
         "--json",
       ]);
       expect(result.code, pr).toBe(2);
-      // The flag is refused, not the draft that was never read.
       expect(JSON.parse(result.stdout), pr).toMatchObject({
         ok: false,
         error: { code: "badPullRequest" },

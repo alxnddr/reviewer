@@ -19,11 +19,6 @@ import {
   remarkFileReferences,
 } from "./markdown";
 
-// remark owns the grammar and is tested upstream — nothing here re-checks what a `-`
-// or a fence means. What is tested is the reading this app puts on top of it: which
-// links are file references, where inside a file one points, which code spans become
-// them, and how a body flattens for a surface too narrow to render it.
-
 describe("INLINE_MARKDOWN_PLUGINS", () => {
   const inline = unified().use(remarkParse).use(INLINE_MARKDOWN_PLUGINS);
   const blocks = (text: string): string[] => inline.parse(text).children.map((block) => block.type);
@@ -105,9 +100,6 @@ describe("readLinkTarget", () => {
     });
   });
 
-  // The order the span parse and the scheme test run in, from the outside: `index.ts` is a
-  // legal scheme name, so a reference to a top-level file is the case a web-first reading
-  // gets wrong — and gets wrong silently, as a link with no href.
   it("reads a line reference to a top-level file, whose path looks like a scheme", () => {
     expect(readLinkTarget("index.ts:12")).toEqual({
       kind: "reference",
@@ -130,8 +122,6 @@ describe("readLinkTarget", () => {
     expect(readLinkTarget("src/a.ts:12@both")).toEqual({ kind: "malformed" });
   });
 
-  // The same three rules the anchor schema enforces, so a reference cannot ask
-  // `resolveAnchor` to place a range no anchor could ever have been authored as.
   it("refuses a range that is not a line range at all", () => {
     expect(readLinkTarget("src/a.ts:0")).toEqual({ kind: "malformed" });
     expect(readLinkTarget("src/a.ts:20-10")).toEqual({ kind: "malformed" });
@@ -160,7 +150,6 @@ describe("readPlace", () => {
   });
 });
 
-/** What a linear read of a crafted item below gets; it measured a few milliseconds. */
 const LINEAR_BUDGET_MS = 1000;
 
 describe("readRangeItem", () => {
@@ -199,11 +188,6 @@ describe("readRangeItem", () => {
     expect(readRangeItem("v/a.ts:1x")).toBeNull();
   });
 
-  // A range item is untrusted text read in the app's main process, so each of these is a crafted
-  // item at a size the quadratic reading needed seconds for (4.7 s for the first, 13 s for the
-  // second at half this size), held to a fixed budget the linear reading meets in milliseconds.
-  // A timing test because the cost was string scans no counter here can see; the gap is three
-  // orders of magnitude, so the budget does not flake.
   it.each([
     [
       "a million characters of ' | '",
@@ -292,8 +276,6 @@ describe("proseReferences", () => {
   });
 
   it("refuses a path behind a reference-style definition in every use, and leaves a web one alone", () => {
-    // Full, collapsed and shortcut uses all resolve through a definition, which is the node
-    // read: the form is refused once per definition however many times it is used.
     const text = [
       "See [x][r], [src/a.ts][] and [lbl].",
       "",
@@ -352,7 +334,6 @@ describe("placedReferences", () => {
 });
 
 describe("remarkFileReferences", () => {
-  /** Every link the plugin leaves in the tree, run as the renderer runs it. */
   const promote = (text: string, files: string[]): string[] => {
     const processor = unified()
       .use(remarkParse)
@@ -377,8 +358,6 @@ describe("remarkFileReferences", () => {
     expect(promote("call `doThing()`", ["src/a.ts"])).toEqual([]);
   });
 
-  // The quoted output an `evidence` field is full of: it has a colon in it, and the thing
-  // before the colon is not a file in the diff, so nothing about it is a reference.
   it("leaves a quoted tool line as code", () => {
     expect(promote("`Error: nope` and `src/b.ts:12:5: warning`", ["src/a.ts"])).toEqual([]);
   });
@@ -421,9 +400,6 @@ describe("flattenMarkdown", () => {
     expect(plain("see [the entry](src/a.ts)")).toBe("see the entry");
   });
 
-  // A rail row is 14px and one line long: the label is the words: the line suffix is a
-  // navigation target, and spending characters of a preview on `:40-44` would cost the
-  // claim the room it needs.
   it("reads a line reference as its label too, suffix and all left behind", () => {
     expect(plain("the [caller](src/b.ts:40-44) never awaits it")).toBe(
       "the caller never awaits it",

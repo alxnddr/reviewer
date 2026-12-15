@@ -22,13 +22,6 @@ import { readReviewSource } from "./read";
 import { sealedFiles, writeReviewFolder } from "./write";
 import { crc32, readZip } from "./zip";
 
-// Every refusal a hostile folder or zip meets, each by its code, before the core sees a byte. The
-// zips are written byte by byte (`rawZip`), because what is being refused is exactly what a zip
-// library will not write: a name with `..`, two entries of one name, a declared size that lies, an
-// encrypted flag with no encryption behind it.
-
-// One directory for the file's scratch and one `rm` at the end, as `review-store.test.ts` does
-// and says why.
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "rvw-hostile-")));
 let scratches = 0;
 
@@ -45,14 +38,11 @@ afterAll(() => {
 
 const UNIX_HOST = 3 << 8;
 
-/** External attributes holding a Unix mode in their high half, unsigned as the zip stores them. */
 function unixMode(mode: number): number {
   return mode * 2 ** 16;
 }
 const encoder = new TextEncoder();
 
-/** One entry of a zip written by hand. `data` is what is stored; every other field defaults to
- * what an honest zip of `content` holds, and a test overrides the one it lies about. */
 type RawEntry = {
   name: string | Uint8Array;
   content?: Uint8Array;
@@ -64,31 +54,22 @@ type RawEntry = {
   crc?: number;
   size?: number;
   localName?: string;
-  /** Local header fields that differ from the directory record's. */
   local?: LocalLie;
-  /** A data descriptor after the data (flag bit 3 is set for it): with or without its signature,
-   * holding `descriptorSize` as the size when given. The local header then holds zeros. */
   descriptor?: "signed" | "bare";
   descriptorSize?: number;
-  /** Where the directory record says the local header is, when it lies about that. */
   at?: number;
-  /** Write the directory record only, for a record pointing into another entry's region. */
   noLocal?: boolean;
-  /** Bytes no record accounts for, written after this entry's region. */
   padAfter?: number;
 };
 
 type LocalLie = { flags?: number; crc?: number; compressedSize?: number; size?: number };
 
-/** `prefix`: bytes before the first local header, every offset moved past them as a
- * self-extractor's are. `beforeEnd`: bytes between the central directory and the end record. */
 type RawEnd = { disk?: number; total?: number; prefix?: number; beforeEnd?: number };
 
 function bytesOf(name: string | Uint8Array): Uint8Array {
   return typeof name === "string" ? encoder.encode(name) : name;
 }
 
-/** A zip of `entries`: local headers and data, the central directory, the end record. */
 function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
   const parts: Uint8Array[] = [new Uint8Array(end.prefix ?? 0)];
   const central: Uint8Array[] = [];
@@ -163,7 +144,6 @@ function rawZip(entries: readonly RawEntry[], end: RawEnd = {}): Uint8Array {
   return out;
 }
 
-/** A data descriptor holding `sums` (CRC, compressed size, size), empty when there is none. */
 function descriptorOf(form: RawEntry["descriptor"], sums: readonly number[]): Uint8Array {
   if (form === undefined) {
     return new Uint8Array();
@@ -331,7 +311,6 @@ describe("a hostile zip", () => {
   });
 });
 
-/** A little-endian field of `bytes` bytes. */
 function field(value: number, bytes: 2 | 4): Uint8Array {
   const view = new DataView(new ArrayBuffer(bytes));
   if (bytes === 2) {
@@ -352,11 +331,6 @@ function joined(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/** David Fifield's overlapping zip bomb, cut down: `count` entries with their own names and local
- * headers, where each entry's deflate data quotes the next entry's local header in a stored block
- * and then runs on into the next entry's data, so every entry ends in one shared kernel of
- * `kernelBytes`. The kernel is empty stored blocks, so every declared size is honest and small and
- * no size cap fires; read naively, the kernel is inflated once per entry. */
 function overlappingBomb(count: number, kernelBytes: number): Uint8Array {
   const emptyBlock = [0x00, 0x00, 0x00, 0xff, 0xff];
   const finalBlock = [0x01, 0x00, 0x00, 0xff, 0xff];
@@ -368,7 +342,6 @@ function overlappingBomb(count: number, kernelBytes: number): Uint8Array {
   const names = Array.from({ length: count }, (_, index) => encoder.encode(`f${index}.md`));
   const headers: Uint8Array[] = [];
   const records: Uint8Array[] = [];
-  // Built from the last entry back: entry i inflates to every header after it.
   let compressed = kernel.length;
   let content: Uint8Array<ArrayBuffer> = new Uint8Array();
   for (let index = count - 1; index >= 0; index -= 1) {
@@ -407,8 +380,6 @@ function overlappingBomb(count: number, kernelBytes: number): Uint8Array {
     compressed += 5 + header.length;
     content = joined([header, content]);
   }
-  // Each record's local offset (its last four bytes before the name) is written once the headers
-  // are laid out: header, then the stored block quoting the next header, then that header.
   const local: Uint8Array[] = [];
   let offset = 0;
   headers.forEach((header, index) => {
@@ -624,9 +595,6 @@ describe("an entry's mode", () => {
   });
 });
 
-/** Code point ranges where case and compatibility mappings crowd: Latin, Greek, Cyrillic,
- * Armenian, Latin Extended Additional, Greek Extended, letterlike symbols and number forms,
- * alphabetic presentation forms, and the halfwidth and fullwidth forms. */
 const FOLDING_RANGES: readonly [number, number][] = [
   [0x00_20, 0x05_ff],
   [0x1e_00, 0x1f_ff],
@@ -741,8 +709,6 @@ async function writtenFolder(): Promise<string> {
   return folder;
 }
 
-/** Whether the scratch volume stores `a` and `A` as two files: a case-sensitive volume (Linux, or
- * a case-sensitive APFS) is the only kind that can hold two folders one Mac volume would merge. */
 function caseSensitiveScratch(): boolean {
   const folder = scratch();
   closeSync(openSync(join(folder, "a"), "wx"));
@@ -847,12 +813,8 @@ describe("a hostile folder", () => {
   });
 });
 
-/** Deflating 33 MiB of zeros to build the bomb: 1.1 s beside a second full run (p75-stability). */
 const BOMB_MS = 30_000;
 
-/** Creating a file per code point of the folding ranges: 1.0 s beside a second full run. */
 const FOLDING_MS = 30_000;
 
-/** Writing ten thousand and one files, which the cap needs: 1.4 s inside a full run and 2.7 s
- * beside a second one, against the default 5 s that it once ran past. */
 const CROWD_MS = 30_000;

@@ -8,10 +8,6 @@ import type { RecentReview } from "../../shared/review-ipc";
 import { QueueLogin, type QueueCheck } from "../github/queue";
 import { createQueueWatch, intervalMs, WAKE_DELAY_MS, type WatchDeps } from "./watch";
 
-// The background check's timing and memory (`watch.ts`), on a fake clock and a fake scheduler: no
-// timer runs, no GitHub is asked, no notification is shown. The queue is a list of answers the
-// test hands out one ask at a time, so a slow answer is one the test has not handed out yet.
-
 const SAM = QueueLogin.parse("sam");
 const KIM = QueueLogin.parse("kim");
 const TEN_MINUTES = intervalMs("10m");
@@ -22,7 +18,6 @@ function queueOf(...items: GitHubQueueItem[]): GitHubQueue {
   return { items, total: items.length };
 }
 
-/** One answer to the queue: GitHub's, for `login`. */
 function answered(queue: GitHubQueue, login = SAM): QueueCheck {
   return { kind: "asked", login, answer: { ok: true, value: queue } };
 }
@@ -34,7 +29,6 @@ function failed(): QueueCheck {
 
 type Pending = { at: number; run: () => void; live: boolean };
 
-/** A clock and a scheduler that run nothing until the test moves time. */
 function fakeTime() {
   let now = 1_000_000;
   const pending: Pending[] = [];
@@ -47,14 +41,11 @@ function fakeTime() {
         entry.live = false;
       };
     },
-    /** How many wakes are armed and not cancelled. */
     armed: () => pending.filter((entry) => entry.live).length,
-    /** When the one armed wake is due, from now. */
     dueIn: () => {
       const live = pending.filter((entry) => entry.live);
       return live.length === 1 && live[0] !== undefined ? live[0].at - now : null;
     },
-    /** Moves the clock `ms` on, running each wake that comes due on the way, in order. */
     advance: async (ms: number) => {
       const end = now + ms;
       for (;;) {
@@ -74,14 +65,12 @@ function fakeTime() {
   };
 }
 
-/** Lets every promise the watcher is waiting on run. */
 async function settle(): Promise<void> {
   for (let turn = 0; turn < 10; turn += 1) {
     await Promise.resolve();
   }
 }
 
-/** A queue that answers each ask with the next answer the test hands out, recording `fresh`. */
 function queueDouble() {
   const asks: boolean[] = [];
   const waiting: ((check: QueueCheck) => void)[] = [];
@@ -97,7 +86,6 @@ function queueDouble() {
       },
       peek: () => peeked,
     },
-    /** Answers the oldest ask still out. */
     answer: async (check: QueueCheck) => {
       const next = waiting.shift();
       if (next === undefined) {
@@ -148,7 +136,6 @@ function setup(options: { exposed?: boolean; recents?: RecentReview[] | null } =
     setRecents: (next: RecentReview[] | null) => {
       recents = next;
     },
-    /** The pull requests each check told about, as `owner/repo#n`. */
     toldNames: () =>
       told.map((entry) =>
         entry.told.map(
@@ -158,7 +145,6 @@ function setup(options: { exposed?: boolean; recents?: RecentReview[] | null } =
   };
 }
 
-/** Starts the watch at ten minutes and answers its first check (the baseline) with `queue`. */
 async function started(queue: GitHubQueue, options: Parameters<typeof setup>[0] = {}) {
   const rig = setup(options);
   rig.watch.start("10m");
@@ -194,7 +180,6 @@ describe("the cadence", () => {
     const rig = await started(queueOf(ASKED));
     await rig.time.advance(TEN_MINUTES);
     expect(rig.queue.out()).toBe(1);
-    // An hour passes with the answer still out: no wake is armed, so nothing more is asked.
     await rig.time.advance(6 * TEN_MINUTES);
     expect(rig.queue.asks).toHaveLength(2);
     expect(rig.time.armed()).toBe(0);
@@ -258,7 +243,6 @@ describe("sleep and lock", () => {
     rig.watch.asleep("suspend");
     await rig.time.advance(6 * TEN_MINUTES);
     rig.watch.awake("suspend");
-    // Woken, still locked: nothing armed until the reader unlocks.
     expect(rig.time.armed()).toBe(0);
     await rig.time.advance(3_000);
     rig.watch.awake("lock");
@@ -296,7 +280,6 @@ describe("who is asked about", () => {
 
   it("pauses while there is nobody to ask as, keeps the baseline, and says so", async () => {
     const rig = await started(queueOf(ASKED));
-    // The baseline's own `changed` (a first answer) is not what this is about.
     rig.changed.mockClear();
     await rig.time.advance(TEN_MINUTES);
     await rig.queue.answer({ kind: "nobody" });
@@ -354,7 +337,6 @@ describe("on and off", () => {
       lastCheck: null,
       unseen: [],
     });
-    // On again: a new baseline, so what arrived while it was off is not news.
     rig.watch.configure("10m");
     await rig.queue.answer(answered(queueOf(ASKED, ASKED_OTHER)));
     expect(rig.toldNames()).toEqual([[], []]);
@@ -365,7 +347,6 @@ describe("on and off", () => {
     await rig.time.advance(TEN_MINUTES);
     rig.watch.configure("off");
     rig.watch.configure("10m");
-    // The ask from before the turn off answers first, with nobody to ask as; then the new one.
     await rig.queue.answer({ kind: "nobody" });
     expect(rig.watch.status().paused).toBeNull();
     await rig.queue.answer(answered(queueOf(ASKED)));
@@ -402,7 +383,6 @@ describe("what the window is told", () => {
 
   it("sends changed after a check that told something, and not after a quiet one", async () => {
     const rig = await started(queueOf(ASKED));
-    // The baseline: the first answer the window has not heard of.
     expect(rig.changed).toHaveBeenCalledTimes(1);
     rig.changed.mockClear();
     await rig.time.advance(TEN_MINUTES);
@@ -457,7 +437,6 @@ describe("what the window is told", () => {
     await rig.time.advance(TEN_MINUTES);
     await rig.queue.answer(answered(queueOf(ASKED, ASKED_OTHER)));
     rig.changed.mockClear();
-    // The window asked the queue after that check and drew the third pull request.
     rig.queue.setPeek({ queue: queueOf(ASKED, ASKED_OTHER, thirdItem), at: rig.time.now() + 1 });
     await rig.time.advance(1);
     const status = await rig.watch.seen();

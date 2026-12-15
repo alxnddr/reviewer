@@ -33,24 +33,6 @@ import {
 import { createKeyedQueue } from "./queue";
 import { listPullRequestWorktrees, pullRequestOfWorktree, worktreeLocation } from "./worktrees";
 
-// Review Pull Request… end to end, against real repositories and with no network. A local bare
-// repository plays GitHub: it carries `refs/pull/<n>/head` the way GitHub's does, and every
-// "github.com" remote in the fixtures is rewritten to it by `url.<base>.insteadOf` in a git
-// config the *code under test* reads (`GIT_CONFIG_GLOBAL`, which the runner passes through) —
-// so the remotes are spelled as GitHub remotes when the flow matches them, and fetch from the
-// bare repository when it fetches. `file://` rather than a bare path, so a partial clone is a
-// real one (git ignores `--filter` for a local-path clone).
-//
-// The pull request is hostile in the one way that matters here: it commits an executable
-// `.husky/post-checkout`, and the reader's checkout points `core.hooksPath` at `.husky` the way
-// husky sets it up — relative, so in a worktree of the pull request it names the pull request's
-// own file. The hook appends to `HOOK_RAN` under the fixture root; every test that checks out
-// the pull request asserts that file never appears.
-//
-// The fixtures are built with their own neutralized environment, as `git/ops.test.ts` builds
-// its own (`cli/fixtures.ts` is the CLI's and outside this project's tsconfig), and with hooks
-// off, so a fixture step inside a worktree can never be what writes the marker.
-
 const FIXTURE_ENV = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -81,7 +63,6 @@ function expectFailure<T>(result: Result<T>): unknown {
   return result.failure;
 }
 
-/** A map standing in for the app store, like `handlers.test.ts`'s relocations. */
 function memoryCheckouts(): CheckoutMemory & { entries: Map<string, string> } {
   const entries = new Map<string, string>();
   return {
@@ -98,11 +79,8 @@ function memoryCheckouts(): CheckoutMemory & { entries: Map<string, string> } {
 
 const runner = createGitRunner();
 
-/** The budget for the hook and the tests that run a dozen or more real git processes each —
- * the default 5s is what the CLI's spawning suites already trip under a loaded parallel run. */
 const SLOW_MS = 30_000;
 
-/** Pull request `number` of the fixture repository, spelled the way a reader pastes it. */
 function pr(number: number): PullRequest {
   return githubPullRequestOf({ owner: "Acme", repo: "Widget" }, number);
 }
@@ -119,7 +97,6 @@ let previousGlobalConfig: string | undefined;
 let prSha: string;
 let mainSha: string;
 
-/** Every ref of a repository outside the app's own `refs/rvw/`, with what it points at. */
 function refsOutsideRvw(repo: string): string {
   return git(repo, "for-each-ref", "--format=%(refname) %(objectname)")
     .split("\n")
@@ -127,7 +104,6 @@ function refsOutsideRvw(repo: string): string {
     .join("\n");
 }
 
-/** The reader's checkout, as the test leaves it: what must be identical after every step. */
 function userState(): Record<string, string> {
   return {
     head: git(user, "rev-parse", "HEAD"),
@@ -147,18 +123,15 @@ function depsWith(overrides: Partial<PullRequestDeps> = {}): PullRequestDeps {
     openRepoPaths: () => [],
     checkouts: memoryCheckouts(),
     worktreesRoot: () => Promise.resolve(worktrees),
-    // No ssh alias resolves unless a test says so: the suite never runs the machine's ssh.
     sshHosts: () => Promise.resolve(new Map()),
     ...overrides,
   };
 }
 
-/** Opens pull request `number` on the "GitHub" repository, at the fixture pull request's head. */
 function openPullRequest(number: number): void {
   git(hub, "update-ref", `refs/pull/${number}/head`, prSha);
 }
 
-/** Force-pushes a new head for a pull request on the "GitHub" repository. */
 function pushPullRequest(number: number, file: string): string {
   const seed = join(root, "seed");
   git(seed, "checkout", "-q", "feature");
@@ -182,8 +155,6 @@ beforeAll(() => {
   hookMarker = join(root, "HOOK_RAN");
   mkdirSync(worktrees);
 
-  // The upstream history: main, and a feature branch someone opened a pull request from — one
-  // that ships a post-checkout hook.
   const seed = join(root, "seed");
   mkdirSync(seed);
   git(seed, "init", "-q", "-b", "main");
@@ -208,8 +179,6 @@ beforeAll(() => {
   git(hub, "config", "uploadpack.allowFilter", "true");
   git(hub, "config", "uploadpack.allowAnySHA1InWant", "true");
 
-  // The config every git the code under test spawns reads: GitHub's addresses, in each
-  // spelling the fixtures use, rewritten to the bare repository.
   const config = join(root, "gitconfig");
   writeFileSync(
     config,
@@ -218,7 +187,6 @@ beforeAll(() => {
       "\tinsteadOf = git@github.com:Acme/Widget.git",
       "\tinsteadOf = https://github.com/acme/widget.git",
       "\tinsteadOf = https://github.com/Acme/Widget.git",
-      // Repository names git refuses as ref components, all served by the same repository.
       "\tinsteadOf = https://github.com/acme/.github.git",
       "\tinsteadOf = https://github.com/acme/x.lock.git",
       "\tinsteadOf = https://github.com/acme/a..b.git",
@@ -231,9 +199,6 @@ beforeAll(() => {
   previousGlobalConfig = process.env["GIT_CONFIG_GLOBAL"];
   process.env["GIT_CONFIG_GLOBAL"] = config;
 
-  // The reader's checkout: cloned from "GitHub", its origin spelled the ssh way, husky's
-  // relative hooks path, on a branch of their own with a commit, a stash, an uncommitted edit
-  // and an untracked file.
   user = join(root, "user");
   git(root, "clone", "-q", hub, user);
   git(user, "remote", "set-url", "origin", "git@github.com:Acme/Widget.git");
@@ -248,13 +213,11 @@ beforeAll(() => {
   writeFileSync(join(user, "notes.txt"), "untracked notes\n");
   mainSha = git(user, "rev-parse", "origin/main");
 
-  // A fork workflow: origin is the reader's fork, upstream the pull request's repository.
   forky = join(root, "forky");
   git(root, "clone", "-q", hub, forky);
   git(forky, "remote", "set-url", "origin", "https://github.com/someone/widget.git");
   git(forky, "remote", "add", "upstream", "https://github.com/acme/widget.git");
 
-  // A repository the app knows that has nothing to do with this pull request.
   stranger = join(root, "stranger");
   mkdirSync(stranger);
   git(stranger, "init", "-q", "-b", "main");
@@ -336,7 +299,6 @@ describe("locateCheckout", () => {
     });
     expect(asked).toEqual([["github.com-work"]]);
 
-    // ssh could not answer, or answered another machine: the alias is not GitHub.
     expect(expectOk(await locateCheckout(depsWith(known), PR_7))).toEqual({ kind: "notFound" });
     const elsewhere = depsWith({
       ...known,
@@ -360,7 +322,6 @@ describe("locateCheckout", () => {
       checkout: { repo: { path: forky } },
     });
 
-    // Wrong: a repository whose remotes do not name it, and a directory that is no repository.
     checkouts.remember(PR_7, stranger);
     expect(expectOk(await locateCheckout(deps, PR_7))).toMatchObject({
       checkout: { repo: { path: user } },
@@ -372,8 +333,6 @@ describe("locateCheckout", () => {
     expectOk(await locateCheckout(deps, PR_7));
     expect(checkouts.entries.size).toBe(0);
 
-    // Unreachable, not wrong: a directory that is not there (an unmounted volume looks the
-    // same), and git itself missing — the memory survives both, and the search still answers.
     const unmounted = join(root, "Volumes", "External", "widget");
     checkouts.remember(PR_7, unmounted);
     expect(expectOk(await locateCheckout(deps, PR_7))).toMatchObject({
@@ -422,38 +381,30 @@ describe("preparePullRequest", () => {
       });
       expect(git(path, "rev-parse", "HEAD")).toBe(prSha);
       expect(git(path, "branch", "--show-current")).toBe("");
-      // The ref is namespaced by owner and repository (`pullRequestRef`).
       expect(git(user, "rev-parse", "refs/rvw/pr/acme/widget/7")).toBe(prSha);
       expect(git(user, "rev-parse", "refs/remotes/origin/main")).toBe(mainSha);
-      // The pull request's own post-checkout, under the reader's relative hooksPath: not run.
       expect(existsSync(join(path, ".husky", "post-checkout"))).toBe(true);
       expect(existsSync(hookMarker)).toBe(false);
       expect(userState()).toEqual(before);
 
-      // The ref lives in the common git dir: the worktree, the checkout and the app all see it.
       expect(expectOk(await readPullRequestHead(runner, path, PR_7))).toBe(prSha);
       expect(expectOk(await readPullRequestHead(runner, user, PR_7))).toBe(prSha);
       expect(expectOk(await readPullRequestHead(runner, user, pr(70)))).toBeNull();
 
-      // A tab open on the worktree leads back to the checkout, not to the worktree itself.
       expect(
         expectOk(
           await locateCheckout(depsWith({ knownRepoPaths: () => Promise.resolve([path]) }), PR_7),
         ),
       ).toMatchObject({ kind: "found", checkout: { repo: { path: user } } });
 
-      // Again, with nothing new on the remote: the same worktree, not moved.
       expect(expectOk(await preparePullRequest(deps, request(7))).change).toBe("current");
 
-      // A force-push: the clean worktree follows the pull request to its new head — still
-      // without running the hook the switch would otherwise fire.
       const pushed = pushPullRequest(7, "second.txt");
       const moved = expectOk(await preparePullRequest(deps, request(7)));
       expect(moved).toMatchObject({ worktree: path, head: pushed, change: "moved" });
       expect(git(path, "rev-parse", "HEAD")).toBe(pushed);
       expect(existsSync(hookMarker)).toBe(false);
 
-      // Each kind of work in the worktree keeps it where it is, while the ref itself moves.
       const third = pushPullRequest(7, "third.txt");
       const refusesToMove = async (reason: string): Promise<void> => {
         expect(expectFailure(await preparePullRequest(deps, request(7)))).toEqual({
@@ -464,22 +415,18 @@ describe("preparePullRequest", () => {
         expect(git(path, "rev-parse", "HEAD")).toBe(pushed);
         expect(git(user, "rev-parse", "refs/rvw/pr/acme/widget/7")).toBe(third);
       };
-      // An untracked file.
       writeFileSync(join(path, "agent-notes.md"), "left by the agent\n");
       await refusesToMove("uncommitted");
       expect(readFileSync(join(path, "agent-notes.md"), "utf8")).toBe("left by the agent\n");
       rmSync(join(path, "agent-notes.md"));
-      // A tracked modification.
       writeFileSync(join(path, "feature.txt"), "edited\n");
       await refusesToMove("uncommitted");
       git(path, "checkout", "--", "feature.txt");
-      // A staged change.
       writeFileSync(join(path, "staged.txt"), "staged\n");
       git(path, "add", "staged.txt");
       await refusesToMove("uncommitted");
       git(path, "rm", "-q", "--cached", "staged.txt");
       rmSync(join(path, "staged.txt"));
-      // A commit on the detached HEAD — a clean status, and work all the same.
       writeFileSync(join(path, "fix.txt"), "fix\n");
       git(path, "add", "fix.txt");
       git(path, "commit", "-q", "-m", "agent fix");
@@ -493,7 +440,6 @@ describe("preparePullRequest", () => {
       expect(git(path, "rev-parse", "HEAD")).toBe(agentCommit);
       git(path, "switch", "-q", "--detach", pushed);
 
-      // A branch someone switched the worktree to: theirs now, so not moved off it.
       git(path, "switch", "-q", "-c", "readers-branch");
       expect(expectFailure(await preparePullRequest(deps, request(7)))).toEqual({
         code: "worktreeOnBranch",
@@ -503,7 +449,6 @@ describe("preparePullRequest", () => {
       git(path, "switch", "-q", "--detach", pushed);
       git(user, "branch", "-q", "-D", "readers-branch");
 
-      // The directory deleted by hand: the stale registration is cleared and the worktree remade.
       rmSync(path, { recursive: true, force: true });
       const remade = expectOk(await preparePullRequest(deps, request(7)));
       expect(remade).toMatchObject({ head: third, change: "created" });
@@ -550,8 +495,6 @@ describe("preparePullRequest", () => {
     expect(readFileSync(join(taken, "mine.txt"), "utf8")).toBe("someone's\n");
     rmSync(taken, { recursive: true, force: true });
 
-    // A dangling symlink, which `existsSync` would call absent: refused as taken, and said so
-    // as a local fact — never "could not talk to the remote".
     symlinkSync(join(root, "nowhere"), taken);
     expect(expectFailure(await preparePullRequest(depsWith(), request(8)))).toEqual({
       code: "worktreePathTaken",
@@ -561,8 +504,6 @@ describe("preparePullRequest", () => {
   });
 
   it("never moves the reader's own branches through a mirror-style fetch refspec", async () => {
-    // `+refs/heads/*:refs/heads/*` would have the base's fetch force-move the local `main`
-    // (git's opportunistic remote-tracking update) — unless the fetch passes `--refmap=`.
     openPullRequest(12);
     const mirror = join(root, "mirror");
     git(root, "clone", "-q", hub, mirror);
@@ -584,8 +525,6 @@ describe("preparePullRequest", () => {
   it("reports a remote that is not there as such", async () => {
     const lost = join(root, "lost");
     git(root, "clone", "-q", hub, lost);
-    // No `.git`, so none of the suite's own rewrites (all spelled with it) is a prefix of it,
-    // and this checkout's own rewrite sends it to a repository that does not exist.
     git(lost, "remote", "set-url", "origin", "https://github.com/acme/widget");
     git(
       lost,
@@ -627,7 +566,6 @@ describe("removePullRequestWorktree", () => {
         ),
       ).toEqual({ code: "worktreeOpen", path });
 
-      // Untracked, modified, staged, and committed-on-detached-HEAD: each one is kept.
       writeFileSync(join(path, "scratch.txt"), "work\n");
       await refuses({ code: "worktreeDirty", path, reason: "uncommitted" });
       rmSync(join(path, "scratch.txt"));
@@ -648,8 +586,6 @@ describe("removePullRequestWorktree", () => {
       ).toMatchObject({ changes: "commits", branch: null });
       git(path, "switch", "-q", "--detach", prSha);
 
-      // Not one of ours: the reader's checkout, and a link planted where a worktree goes that
-      // points at a clean worktree of the reader's elsewhere.
       expect(expectFailure(await removePullRequestWorktree(depsWith(), user))).toEqual({
         code: "notAWorktree",
         path: user,
@@ -681,9 +617,6 @@ describe("removePullRequestWorktree", () => {
         locked: null,
       });
 
-      // What `rvw emit --pr` writes in the worktree when the agent passes
-      // `--base <remote>/<base>`: the worktree as `repo`, and both refs as shas (`cli/range.ts`
-      // resolves a detached HEAD and a remote-tracking ref alike).
       const origin = {
         repo: { path, name: "widget-9" },
         base: mainSha,
@@ -697,8 +630,6 @@ describe("removePullRequestWorktree", () => {
       expect(expectOk(await removePullRequestWorktree(depsWith(), path))).toEqual({ path });
       expect(existsSync(path)).toBe(false);
       expect(git(user, "worktree", "list", "--porcelain")).not.toContain(path);
-      // The ref stays, so the review written in the worktree relocates to the checkout — the
-      // existing Locate Repository… check, unchanged, says it is live there.
       expect(git(user, "rev-parse", "refs/rvw/pr/acme/widget/9")).toBe(prSha);
       expect((await checkReviewSource(runner, path, origin)).kind).toBe("repoMissing");
       expect(await checkReviewSource(runner, user, origin)).toEqual({
@@ -786,16 +717,12 @@ describe("cloneCheckout", () => {
         code: "cloneTargetExists",
         path: clone,
       });
-      // A directory that was there before is never what a failed clone cleans up.
       expect(existsSync(join(clone, ".git"))).toBe(true);
     },
     SLOW_MS,
   );
 });
 
-/** Pushes a *rewritten* head for a pull request — the same tree under a different commit on
- * the old head's parent, what an amend or a rebase force-pushes — so the old head is reachable
- * from nothing on the remote. */
 function rewritePullRequest(number: number, oldHead: string): string {
   const seed = join(root, "seed");
   const rewritten = git(
@@ -811,8 +738,6 @@ function rewritePullRequest(number: number, oldHead: string): string {
   return rewritten;
 }
 
-/** The real runner, with `intercept` given each request first: it may act on it (abort a
- * signal, stand in for git) or return null to let the real git run. */
 function interceptingRunner(
   intercept: (request: GitRunRequest) => ReturnType<GitRunner["run"]> | null,
 ): GitRunner {
@@ -822,7 +747,6 @@ function interceptingRunner(
   };
 }
 
-/** A runner whose git is not installed: the real engine, launching a binary that is not there. */
 function missingGitRunner(): GitRunner {
   const engine = createProcessRunner((args, { cwd, env, detached }) =>
     spawn("/nonexistent/git", [...args], { cwd, env, detached, stdio: ["ignore", "pipe", "pipe"] }),
@@ -839,8 +763,6 @@ describe("a pull request whose history was rewritten", () => {
       const path = expectOk(await preparePullRequest(deps, request(14))).worktree;
       expect(git(user, "rev-parse", "refs/rvw/placed/acme/widget/14")).toBe(first);
 
-      // An amend force-pushed: the worktree's head is now reachable only from the placed ref,
-      // which is what keeps it from reading as "commits nobody else has".
       const amended = rewritePullRequest(14, first);
       expect(expectOk(await preparePullRequest(deps, request(14)))).toMatchObject({
         head: amended,
@@ -848,9 +770,7 @@ describe("a pull request whose history was rewritten", () => {
       });
       expect(git(path, "rev-parse", "HEAD")).toBe(amended);
 
-      // Rewritten again, then removed without being moved: Remove is not refused either.
       rewritePullRequest(14, amended);
-      // Fetched straight from the stand-in remote by path: the fixture env has no rewrites.
       git(user, "fetch", "-q", "--refmap=", hub, "+refs/pull/14/head:refs/rvw/pr/acme/widget/14");
       expect(
         (await listPullRequestWorktrees(runner, worktrees)).find((row) => row.path === path),
@@ -858,7 +778,6 @@ describe("a pull request whose history was rewritten", () => {
       expect(expectOk(await removePullRequestWorktree(deps, path))).toEqual({ path });
       expect(git(user, "for-each-ref", "refs/rvw/placed/acme/widget/14")).toBe("");
 
-      // A commit of the reader's own on top still counts — "commits" means beyond the placed one.
       const again = expectOk(await preparePullRequest(deps, request(14))).worktree;
       writeFileSync(join(again, "mine.txt"), "mine\n");
       git(again, "add", "mine.txt");
@@ -880,11 +799,9 @@ describe("a checkout that never finished", () => {
       openPullRequest(15);
       const deps = depsWith();
       const path = expectOk(await preparePullRequest(deps, request(15))).worktree;
-      // What a `worktree add` killed mid-checkout leaves behind.
       git(user, "worktree", "lock", "--reason", "initializing", path);
       const locked = { code: "worktreeLocked", path, checkout: user, reason: "initializing" };
 
-      // Same head as before: the locked tree is not "current".
       expect(expectFailure(await preparePullRequest(deps, request(15)))).toEqual(locked);
       pushPullRequest(15, "fifteen.txt");
       expect(expectFailure(await preparePullRequest(deps, request(15)))).toEqual(locked);
@@ -908,7 +825,6 @@ describe("a checkout that never finished", () => {
       let checkoutSignal: AbortSignal | undefined;
       const deps = depsWith({
         runner: interceptingRunner(({ subcommand, args, signal }) => {
-          // Cancel lands the moment the checkout starts.
           if (subcommand === "worktree" && args.includes("add")) {
             checkoutSignal = signal;
             cancel.abort();
@@ -918,7 +834,6 @@ describe("a checkout that never finished", () => {
       });
       const prepared = expectOk(await preparePullRequest(deps, request(16), cancel.signal));
       expect(prepared.change).toBe("created");
-      // The checkout was never handed the signal Cancel fires.
       expect(checkoutSignal).toBeUndefined();
       expect(git(prepared.worktree, "rev-parse", "HEAD")).toBe(prSha);
       expect(git(prepared.worktree, "status", "--porcelain")).toBe("");
@@ -938,7 +853,6 @@ describe("a checkout that never finished", () => {
           if (subcommand !== "clone") {
             return null;
           }
-          // A clone stopped partway: its directory begun, git gone.
           mkdirSync(join(target, ".git"), { recursive: true });
           writeFileSync(join(target, "partial"), "half\n");
           return Promise.resolve({ ok: false, failure: { code: "cancelled" } });
@@ -961,12 +875,9 @@ describe("two clones into one folder", () => {
     async () => {
       const parent = join(root, "racing-clones");
       mkdirSync(parent);
-      // The same repository spelled two ways: one directory on a case-insensitive volume, and
-      // one queue key either way.
       const lower = githubPullRequestOf({ owner: "acme", repo: "widget" }, 7);
       expect(cloneQueueKey(parent, lower)).toBe(cloneQueueKey(parent, PR_7));
 
-      // The second clone is the real one; it says when its git has finished.
       let secondCloned = (): void => {};
       const secondDone = new Promise<void>((resolve) => {
         secondCloned = resolve;
@@ -981,11 +892,6 @@ describe("two clones into one folder", () => {
           },
         },
       });
-      // The first gets as far as making its directory, then fails — the case whose cleanup
-      // removes `<parent>/<repo>`. It holds the failure until the second has run to the end, or
-      // long enough that it would have, so the overlap is certain rather than up to timing:
-      // unqueued, the second clones into this directory and every interleaving loses one of them;
-      // queued, the second has not started, and the deadline lets this one go first.
       const failing = depsWith({
         runner: interceptingRunner(({ subcommand }) => {
           if (subcommand !== "clone") {
@@ -1010,7 +916,6 @@ describe("two clones into one folder", () => {
       const clone = expectOk(second);
       expect(clone.kind).toBe("found");
       if (clone.kind !== "found") return;
-      // The second clone ran after the first had cleaned up, and is still there, whole.
       expect(git(clone.checkout.repo.path, "rev-parse", "--is-inside-work-tree")).toBe("true");
       expect(git(clone.checkout.repo.path, "config", "remote.origin.promisor")).toBe("true");
     },
@@ -1041,8 +946,6 @@ describe("a placed ref that could not be written", () => {
               : null,
           ),
         });
-        // The switch happened, so the answer is the switch — not a failure that would send the
-        // reader to retry it.
         expect(expectOk(await preparePullRequest(refusing, request(18)))).toMatchObject({
           worktree: path,
           head: pushed,
@@ -1055,7 +958,6 @@ describe("a placed ref that could not be written", () => {
           expect.anything(),
         );
 
-        // The next run finds the worktree current and writes the ref it missed.
         expect(expectOk(await preparePullRequest(deps, request(18))).change).toBe("current");
         expect(git(user, "rev-parse", placedRef)).toBe(pushed);
       } finally {

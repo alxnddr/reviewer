@@ -10,10 +10,6 @@ import {
   newFileLine,
 } from "./editor-target";
 
-// The deletions-side translation is the part worth pinning: it is the one place a line number
-// the reader sees (old-file) becomes a line number the editor is sent (new-file), and getting it
-// wrong lands them in the wrong function with no sign anything is off.
-
 const ONE_HUNK = parsePatch(ONE_HUNK_PATCH, "editor-target");
 const MULTI = parsePatch(MULTI_STATUS_PATCH, "editor-target-multi");
 
@@ -25,8 +21,6 @@ function named(files: readonly PatchFile[], path: string): PatchFile {
   return file;
 }
 
-// src/foo.ts: old 8..14 → new 8..16; context 8-10, `-old11` → `+new11 +new12 +new13`,
-// context old 12-14 → new 14-16.
 const FOO = named(ONE_HUNK, "src/foo.ts").fileDiff;
 
 describe("newFileLine", () => {
@@ -50,8 +44,6 @@ describe("newFileLine", () => {
   });
 
   it("lands a deletion with no additions after it one past the last new-file line", () => {
-    // notes.txt: ` a / -b / +B / c d e / +f` — old 2 sits at new 2; a deletion at the very
-    // end of a hunk has nothing after it.
     const notes = named(MULTI, "notes.txt").fileDiff;
     expect(newFileLine(notes, "deletions", 2)).toBe(2);
     expect(newFileLine(notes, "deletions", 5)).toBe(5);

@@ -23,46 +23,20 @@ import type {
 import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 import { shortPath } from "./short-path";
 
-// Every sentence the window says about the reader's command, in one place: the values a line can
-// name, what the shared reading refuses or notes in a draft, why main did not keep a line or will
-// not run a saved one, what the login shell said of its program, and what Review does about it on
-// the three surfaces that offer it. A refusal names the character or construct as the reader typed
-// it and the way out, which for anything a shell does (`&&`, a pipe, a variable) is a script named
-// here: the line is a program and its arguments, never a shell line (`shared/agent-command.ts`). Pure, so each sentence has a test, and so the Settings row, the queue, Review Pull Request…
-// and the overview's callout cannot word one thing two ways.
-//
-// The words live here, not in `shared/agent-command.ts` beside the names they explain:
-// `never-submit.test.ts` reads every string literal under `src/shared/`, and help sentences have no
-// business in that scan.
-//
-// A program's name stands in every sentence as the reader wrote it (`review-in-herdr`), so the
-// line under a press names what they will recognise. With no line saved, the sentences say "your
-// command" instead.
-
-/** Where the command row is, as a sentence names it. */
 export const PULL_REQUEST_SETTINGS_PLACE = "Settings ▸ GitHub";
 
-/** The label of the row, and of the place sentences send the reader to. */
 export const COMMAND_LABEL = "Start your agent with a command";
 
-/** The command's program as sentences name it: the line's own, or "your command". */
 export type CommandName = { program: string } | { program: null };
 
-/** The name a saved line's program goes by in sentences, read the way main reads it. */
 export function commandName(status: AgentCommandStatus): CommandName {
   const reading = status.command === null ? null : readCommand(status.command);
   return { program: reading?.kind === "accepted" ? reading.program : null };
 }
 
-/** What a press would run, as the window knows it before the press: the program's name, and what
- * the last check said is wrong with it: no program file of that name to start, or a PATH that
- * stops every run. That answer is main's latest check (after each confirmed save, and each time
- * Settings opens), never one asked for the press: the window says what it already knows and leaves
- * the run to find out. */
 export type RunTrouble = "notFound" | "unsafePath";
 export type RunTarget = { name: CommandName; trouble: RunTrouble | null };
 
-/** The saved line's run target under `status`. */
 export function runTarget(status: AgentCommandStatus): RunTarget {
   return { name: commandName(status), trouble: troubleOf(status.check) };
 }
@@ -79,18 +53,14 @@ function troubleOf(check: CommandCheck): RunTrouble | null {
   }
 }
 
-/** The program's name in the middle of a sentence. */
 export function named(name: CommandName): string {
   return name.program ?? "your command";
 }
 
-/** The program's name at the start of a sentence: "your command" is capitalised, a program's own
- * name never is, because `review-in-herdr` is what the reader typed. */
 export function namedFirst(name: CommandName): string {
   return name.program ?? "Your command";
 }
 
-/** One value's line in All values: what it is, for a reader who has never seen it. */
 export function valueMeaning(name: CommandValueName): string {
   switch (name) {
     case "worktree":
@@ -122,9 +92,6 @@ export function valueMeaning(name: CommandValueName): string {
   }
 }
 
-/** Why the shared reading refuses a line, in the reader's words: the thing, and what to type. The
- * line is the one refused: a way out that quotes text must still work beside what else the line
- * holds (`neighbourAdvice`). */
 export function refusalSentence(refusal: CommandRefusal, line: string): string {
   const advice = neighbourAdvice(quotesAdvised(refusal), line);
   const bare = bareSentence(refusal, line);
@@ -162,38 +129,26 @@ function bareSentence(refusal: CommandRefusal, line: string): string {
   }
 }
 
-/** `$HOME` or `${HOME}`, which the sentence answers with `~/`. */
 const HOME_VARIABLE = /^\$\{?HOME\}?$/u;
 
-/** A home and values that stand for the real ones, to compare what two lines mean. */
 const STAND_IN_HOME = "/home-of-the-reader";
 const STAND_IN_VALUES = Object.fromEntries(
   COMMAND_VALUES.map((name) => [name, `<${name}>`]),
 ) as Record<CommandValueName, string>;
 
-/** What a line hands its program, the home and the values standing in, or null when the reading
- * refuses it. */
 function meaningOf(line: string): string[] | null {
   const reading = readCommand(line);
   return reading.kind === "accepted" ? argvOf(reading.line, STAND_IN_VALUES, STAND_IN_HOME) : null;
 }
 
-/** A span of the reader's line, `[start, end)`, and what a sentence would tell them to write there. */
 type Replacement = { start: number; end: number; text: string };
 
-/** What a sentence tells the reader to write instead of `typed`. */
 type Rewrite = { typed: string; rewrite: string };
 
 function replaced(line: string, { start, end, text }: Replacement): string {
   return `${line.slice(0, start)}${text}${line.slice(end)}`;
 }
 
-/** The first replacement that, made in the reader's own line, leaves a line the reading takes and
- * that hands the program `meant`; null when none does, or nothing was meant (`meant` null: the line
- * holds something else the reading refuses). A sentence offers a rewrite only through this, so the
- * rewrite it names is one that works where the reader typed it: a check of the rewritten argument
- * on its own told `"a $HOME/x b"` to write `~/x`, which inside the quotes is a `~` (the sixth
- * verifier's). */
 function checkedRewrite(
   line: string,
   meant: readonly string[] | null,
@@ -210,10 +165,6 @@ function checkedRewrite(
     : { typed: line.slice(found.start, found.end), rewrite: found.text };
 }
 
-/** `$HOME` as the reading refused it, written with `~`: the argument from the opening `"` before it
- * to the closing one, or from `$HOME` to the next blank or quote, rewritten so its rest keeps its
- * meaning. Null when no such rewrite works in the reader's line, as for a `$HOME` in the middle of
- * an argument, where `~` is a `~`. */
 function homeRewrite(line: string, variable: string): Rewrite | null {
   const at = refusedAt(line, "variable", variable);
   if (at === null) {
@@ -236,20 +187,12 @@ function homeRewrite(line: string, variable: string): Rewrite | null {
   return checkedRewrite(line, meant, tries);
 }
 
-/** A value's name written with a backslash at a brace, `\{title\}`: the reader meant the text
- * `{title}`, which quotes do not give, because a value's name in braces is the value inside quotes
- * too. Quoting each brace on its own does: `'{'title'}'` is the text to the reading and to every
- * shell, outside double quotes. */
 const ESCAPED_PLACEHOLDER = /\\\{([A-Za-z_][A-Za-z0-9_]*)\\?\}|\{([A-Za-z_][A-Za-z0-9_]*)\\\}/gu;
 
-/** Text that stands for the escaped name while the meant line is read: letters only, so it is the
- * same text in any quotes. */
 const BRACES_STAND_IN = "QQbracesQQ";
 
-/** A value's name written with a backslash at a brace, at the place the reading refused it. */
 type EscapedValue = { name: CommandValueName; start: number; end: number };
 
-/** The escaped value's name holding the construct the reading refused at its place in `line`. */
 function escapedValueAt(
   line: string,
   construct: SpecialConstruct,
@@ -270,9 +213,6 @@ function escapedValueAt(
   return null;
 }
 
-/** The escaped value rewritten so it is the text `{name}` where the reader typed it: each brace in
- * single quotes, in place, or in place of the quotes around it, or outside the double quotes it
- * sits in. */
 function bracesRewrite(line: string, escaped: EscapedValue): Rewrite | null {
   const { name, start, end } = escaped;
   const meant = meaningOf(replaced(line, { start, end, text: BRACES_STAND_IN }));
@@ -290,7 +230,6 @@ function bracesRewrite(line: string, escaped: EscapedValue): Rewrite | null {
   );
 }
 
-/** How to pass a value's name as text, for a line that tried to with a backslash. */
 function bracesAsText(escaped: EscapedValue, line: string): string {
   const { name } = escaped;
   const rewrite = bracesRewrite(line, escaped);
@@ -301,14 +240,11 @@ function bracesAsText(escaped: EscapedValue, line: string): string {
   return `{${name}} in quotes is still Reviewer's value, so to pass the text {${name}}, ${how}.`;
 }
 
-/** A value's name when `text` is that value written as a shell variable, `$title` or `${title}`. */
 function valueSpelledAsVariable(text: string): CommandValueName | null {
   const name = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/u.exec(text)?.[1];
   return COMMAND_VALUES.find((value) => value === name) ?? null;
 }
 
-/** A construct a shell reads specially: what it does there, and the way out, built from the
- * reader's `line` where the plain way out would mean something else there. */
 function specialSentence(construct: SpecialConstruct, text: string, line: string): string {
   switch (construct) {
     case "and":
@@ -365,10 +301,6 @@ function specialSentence(construct: SpecialConstruct, text: string, line: string
   }
 }
 
-/** The argument rewritten so its refused `=` is quoted, or null when the reader's text holds quotes
- * already (where the rewrite would have to guess) or the rewrite would be refused for something
- * else. An `=` at the start: the whole argument in double quotes. A second one: everything after
- * the first `=`. */
 function equalsRewrite(word: string, at: EqualsPlace): string | null {
   if (word.includes("'") || word.includes('"')) {
     return null;
@@ -392,8 +324,6 @@ function equalsSentence(word: string, at: EqualsPlace): string {
   }
 }
 
-/** Which quotes a refusal's way out tells the reader to use, so `neighbourAdvice` can say what
- * those quotes cannot hold. */
 type QuotesAdvised = "single" | "double" | "either" | "none";
 
 function quotesAdvised(refusal: CommandRefusal): QuotesAdvised {
@@ -443,18 +373,11 @@ function constructQuotes(construct: SpecialConstruct): QuotesAdvised {
   }
 }
 
-/** An argument starting with `~/`, which quotes around the whole of it would turn into a literal
- * `~`. */
 const HOME_ARGUMENT = /(?:^|[ \t])~\//u;
-/** What double quotes do not keep as it is, and the grammar refuses inside them. */
 const NOT_IN_DOUBLE = /[$!`]/u;
 
 const MIXED_QUOTES = `A ' can't go inside single quotes, and a $ or ! can't go inside double quotes; quote each part on its own, side by side, as in "It's "'$5'.`;
 
-/** What a way out that quotes text must add for what else the line holds: a leading `~/` stays
- * outside the quotes, and text holding both a `'` and a `$` is quoted in parts. Without it the
- * advice worked only for the simplest line that triggers it (`"It's $5"` told to use single
- * quotes, `~/Library/Application\ Support` told to quote the text, both measured). */
 function neighbourAdvice(quotes: QuotesAdvised, line: string): string {
   if (quotes === "none") {
     return "";
@@ -470,7 +393,6 @@ function neighbourAdvice(quotes: QuotesAdvised, line: string): string {
   return [home, mixed].filter((sentence) => sentence !== "").join(" ");
 }
 
-/** What the shared reading notes in a line it accepts. */
 export function noteSentence(note: CommandNote): string {
   switch (note.kind) {
     case "literalBraces":
@@ -480,7 +402,6 @@ export function noteSentence(note: CommandNote): string {
   }
 }
 
-/** Why main will not run `line`, as one sentence: the first refusal, or the unseen character. */
 export function lineRefusalSentence(why: LineRefusal, line: string): string {
   switch (why.code) {
     case "invalid": {
@@ -492,12 +413,9 @@ export function lineRefusalSentence(why: LineRefusal, line: string): string {
   }
 }
 
-/** The warning over a saved line this build will not run (`AgentCommandStatus.refused`). */
 export const STORED_REFUSED_SENTENCE =
   "Reviewer no longer runs this saved command, so Review copies the prompt instead. Change the line and save it again, or remove it.";
 
-/** Why main did not keep the proposed `line`, said under the field. `unexpected` is an IPC call
- * that rejected instead of answering. */
 export function proposeRefusalSentence(
   refusal: ProposeRefusal | { code: "unexpected" },
   shell: LoginShell,
@@ -524,19 +442,12 @@ function unsupportedShellSentence(shell: LoginShell): string {
   return `Reviewer runs commands in zsh, bash, fish or a POSIX shell such as sh or ksh, and your login shell is ${shell.name}. Review copies the prompt.`;
 }
 
-/** How the row draws what the check found: `found` with a check mark, `missing` as a warning (an
- * answer the reader must act on, or Review's run of the line fails or copies), `plain` as a muted
- * note. */
 export type CheckTone = "found" | "missing" | "plain";
 
-/** What the row says once a line is saved: what the check found, how it is drawn, and whether
- * Check again is offered. `checking` is a check out now. */
 export type CheckLine = { sentence: string; tone: CheckTone; checkAgain: boolean };
 
-/** How much of a path the saved line shows. */
 const FOUND_PATH_SHOWN = 60;
 
-/** One kind of PATH folder Review will not run under, as a sentence names them. */
 function entryGroup(entries: readonly string[], one: string, many: string): string | null {
   const words = [...new Set(entries)].map((entry) =>
     entry === "" ? "an empty entry" : `"${entry}"`,
@@ -551,7 +462,6 @@ function entryGroup(entries: readonly string[], one: string, many: string): stri
   return `${listed}, ${words.length === 1 ? one : many}`;
 }
 
-/** The PATH folders Review will not run under, by why: `".", a folder that isn't a full path`. */
 export function unsafeEntriesPhrase(entries: readonly UnsafePathEntry[]): string {
   const of = (why: UnsafePathEntry["why"]): string[] =>
     entries.filter((each) => each.why === why).map((each) => each.entry);
@@ -567,7 +477,6 @@ export function unsafeEntriesPhrase(entries: readonly UnsafePathEntry[]): string
     .join(", and ");
 }
 
-/** The sentence after "Review will start <file>." when a terminal would run the shell's own. */
 function terminalRunsInstead(program: string, meaning: ShellMeaning): string {
   switch (meaning) {
     case "alias":
@@ -577,7 +486,6 @@ function terminalRunsInstead(program: string, meaning: ShellMeaning): string {
   }
 }
 
-/** Why the file of the program's name that Review would reach can't start, and what to do. */
 function passedOverWords(passedOver: PassedOver): { what: string; fix: string } {
   const path = shortPath(passedOver.path, FOUND_PATH_SHOWN);
   switch (passedOver.why) {
@@ -598,9 +506,6 @@ function passedOverWords(passedOver: PassedOver): { what: string; fix: string } 
   }
 }
 
-/** The row's sentence when there is no file Review would start. Whether `env` looked the name up
- * along the PATH is main's answer (`searched`), not a reading of the typed text: `~` alone has no
- * `/` as typed, and is the home's path to `env`. */
 function notFoundSentence(check: Extract<CommandCheck, { kind: "notFound" }>): string {
   const { program, shellMeaning, passedOver } = check;
   const byPath = !check.searched;
@@ -624,7 +529,6 @@ function notFoundSentence(check: Extract<CommandCheck, { kind: "notFound" }>): s
   }
 }
 
-/** A short word on the shell's own meaning of a name, beside another reason. */
 function shellAlsoSentence(program: string, meaning: ShellMeaning): string {
   switch (meaning) {
     case "alias":
@@ -676,7 +580,6 @@ export function checkLine(
   }
 }
 
-/** Why this run of the app will not run the saved line, as the row says it. */
 export function offSentence(
   off: NonNullable<AgentCommandStatus["off"]>,
   shell: LoginShell,
@@ -689,9 +592,6 @@ export function offSentence(
   }
 }
 
-/** The faint line under the queue's heading while a line is saved, and whether it is a warning:
- * what Review and Re-review do, that the login shell could not find the program when last asked,
- * or why they copy the prompt this time. Null with no line saved. */
 export type QueueCommandLine = { sentence: string; warning: boolean };
 
 export function queueCommandLine(status: AgentCommandStatus | null): QueueCommandLine | null {
@@ -730,7 +630,6 @@ export function queueCommandLine(status: AgentCommandStatus | null): QueueComman
   }
 }
 
-/** The end of the queue's line when the login shell's last answer was trouble. */
 function troubleClause(target: RunTarget): string {
   switch (target.trouble) {
     case "notFound":
@@ -742,8 +641,6 @@ function troubleClause(target: RunTarget): string {
   }
 }
 
-/** The sentence a press's tooltip or line ends with when the login shell's last answer was
- * trouble, so what the press promises and what Settings says agree. Empty otherwise. */
 function missingNote(target: RunTarget): string {
   switch (target.trouble) {
     case "notFound":
@@ -755,7 +652,6 @@ function missingNote(target: RunTarget): string {
   }
 }
 
-/** A queue row's tooltip for a press that runs the command. */
 export function queueRunHint(kind: "review" | "reReview", target: RunTarget): string {
   switch (kind) {
     case "review":
@@ -765,17 +661,14 @@ export function queueRunHint(kind: "review" | "reReview", target: RunTarget): st
   }
 }
 
-/** The line under Review Pull Request…'s fetch button while a press would run the command. */
 export function dialogRunLine(target: RunTarget): string {
   return `Then Reviewer runs ${named(target.name)}.${missingNote(target)}`;
 }
 
-/** The overview callout's tooltip on Re-review while it runs the command. */
 export function calloutRunHint(target: RunTarget): string {
   return `Runs ${named(target.name)} with a prompt asking your agent to review what changed since this review.${missingNote(target)}`;
 }
 
-/** A button's tooltip while its pull request's last run has not ended. */
 export function stillRunningHint(name: CommandName): string {
   return `${namedFirst(name)} from your last press is still running.`;
 }

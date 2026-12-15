@@ -11,26 +11,10 @@ import {
 } from "@/stores/review";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
-// The layout switch only has meaning against a diff, so it is enabled with a loaded one and
-// dimmed everywhere else; it keeps its place in the title bar either way (TitleBar.tsx).
 type DiffPresence = "absent" | "loading" | "present";
 
-/** What the question is asked of: the strip's focus *and* the sessions behind it, because
- * both halves are needed — see below for why neither alone answers it. */
 export type DiffPresenceView = SessionsView & Pick<ReviewState, "activeStartTabId">;
 
-/** Whether the reader is looking at a diff, asked of the active **tab** rather than of the
- * active slice.
- *
- * The distinction is the whole of this function. A focused start tab is drawn *over* the
- * session it was opened from rather than instead of it (`activeTabStop`, `tab-strip.ts`), so
- * `activeSessionId` still names that session and its slice still holds a loaded diff. Reading
- * the slice alone therefore offered the split ⇄ unified switch on the start screen — a
- * control over a diff that is not on screen, contradicting both the rule above and the one
- * `TitleBar.tsx` states beside it. Reading the tab alone is no better: a start tab is not the
- * only dead end, and a session tab whose diff has not been asked for yet has nothing to lay
- * out either. So: the tab decides whether a diff is on screen at all, the slice decides which
- * of the two live answers it is. */
 export function selectDiffPresence(state: DiffPresenceView): DiffPresence {
   if (activeTabStop(state)?.kind !== "session") {
     return "absent";
@@ -42,12 +26,8 @@ export function selectDiffPresence(state: DiffPresenceView): DiffPresence {
   return phase === "loaded" ? "present" : "absent";
 }
 
-/** Split ⇄ unified as one title-bar control, sitting left of the theme menu. The
- * icon names the current layout; the label names the switch the click performs. */
 export function DiffStyleToggle(): ReactElement {
   const presence = useReviewStore(selectDiffPresence);
-  // App-wide, not per-session: the layout the reader picked follows them across tabs and
-  // relaunches (stores/ui-prefs).
   const diffStyle = useUiPrefsStore((state) => state.diffStyle);
   const setDiffStyle = useUiPrefsStore((state) => state.setDiffStyle);
 
@@ -55,8 +35,6 @@ export function DiffStyleToggle(): ReactElement {
   const Icon = split ? Columns2 : Rows3;
 
   return (
-    // The icon names the current layout, which leaves the click itself unlabelled — the one
-    // thing about this control a glyph genuinely cannot say. The hint says it.
     <TooltipHint
       side="bottom"
       align="end"

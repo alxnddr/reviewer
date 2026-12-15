@@ -3,14 +3,10 @@ import { QUOTED_PATH_HOST_PATCH } from "./fixtures";
 import { ANALYSIS_CACHE_KEY, parsePatch } from "./patch";
 import { unquoteGitPath } from "./git-path";
 
-// Both shapes the parser leaves a quoted name in, back to the name: the header's (quotes and
-// prefix stripped, escapes kept) and `rename to`'s (quotes kept).
-
 describe("unquoteGitPath", () => {
   it("leaves a plain name alone — quotes included, since a quoted form always has a backslash", () => {
     expect(unquoteGitPath("src/a b.ts")).toBe("src/a b.ts");
     expect(unquoteGitPath("Day01-20/11.常用.md")).toBe("Day01-20/11.常用.md");
-    // A file really named `"abc"`: git would have written `"\"abc\""`, so this is the name.
     expect(unquoteGitPath('"abc"')).toBe('"abc"');
     expect(unquoteGitPath(unquoteGitPath('"abc"'))).toBe('"abc"');
   });
@@ -38,7 +34,6 @@ describe("unquoteGitPath", () => {
 
   it("reads GitHub's quoted header back to the name a reader sees", () => {
     const [file] = parsePatch(QUOTED_PATH_HOST_PATCH, ANALYSIS_CACHE_KEY);
-    // What the parser leaves: the escapes, not the name.
     expect(file?.path).toContain(String.raw`\345`);
     expect(unquoteGitPath(file?.path ?? "")).toBe("Day01-20/11.常用数据结构之字符串.md");
   });

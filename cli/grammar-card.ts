@@ -11,22 +11,6 @@ import {
 import { FindingKeys, LayerKeys, OverviewKeys } from "../src/shared/review-files/read";
 import { ReviewLayerRange } from "../src/shared/review";
 
-// What `rvw skills --brief` prints: the review folder's grammar on one screen — the layout, each
-// file kind's front-matter keys with the values they take, the place syntax and the `ranges: |`
-// block — for an agent that has written a review before and needs the spelling, not the guide.
-//
-// Read off the code wherever the code holds it, so the card cannot say what the reader refuses:
-// the file names are `names.ts`'s constants, and each key row is read off the very zod object the
-// folder reader parses that file's front matter with (`read.ts`'s `OverviewKeys`, `LayerKeys`,
-// `FindingKeys`) through `z.toJSONSchema`, as `rvw components` reads tag attributes. What cannot
-// be read off a schema — the place syntax, the block, the text rules, when a value needs quotes —
-// is written here once, and `grammar-card.test.ts` holds it: every example on the card reads back
-// clean through the folder reader (each quoted one as the value it promises, and refused or misread
-// without its quotes), every key and value of each schema is on it, and every `rvw` command it
-// names routes.
-
-/** The slice of JSON Schema a key row is read from, parsed rather than cast (zod's output; a shape
- * it stops producing should fail in a test, not print a wrong card). */
 const KeysJsonSchema = z.object({
   properties: z.record(
     z.string(),
@@ -39,7 +23,6 @@ const KeysJsonSchema = z.object({
   required: z.array(z.string()).default([]),
 });
 
-/** What a key takes, in the card's words, where the schema says no more than "a string". */
 const KEY_NOTES: Readonly<Record<string, string>> = {
   title: "the overview's headline",
   because: "why the verdict is what it is, one line; needs verdict",
@@ -52,14 +35,12 @@ const KEY_NOTES: Readonly<Record<string, string>> = {
   tag: "free-form pill, e.g. bug, pre-existing, decision, question",
 };
 
-/** The file kinds whose front matter the card lists, each with the schema its reader parses. */
 const FRONT_MATTER: readonly { file: string; keys: z.ZodObject }[] = [
   { file: REVIEW_MD, keys: OverviewKeys },
   { file: `${LAYERS_DIR}/NNN-slug.md`, keys: LayerKeys },
   { file: `${FINDINGS_DIR}/NNN-slug.md`, keys: FindingKeys },
 ];
 
-/** One key as a card row: name, required or not, and what it takes. */
 function keyRow(
   name: string,
   property: z.infer<typeof KeysJsonSchema>["properties"][string],
@@ -82,11 +63,6 @@ function frontMatterLines(): string[] {
   });
 }
 
-/** What a front-matter value may not start with unless it is double-quoted: YAML reads each as
- * syntax (a quote, a flow collection, an anchor, alias or tag, a block scalar, a directive, a
- * reserved indicator, a comment, a flow separator). Measured against the reader (yaml 2.9.0,
- * failsafe): each of these written plain is refused or read as other text, and the card's rule is
- * held to that both ways by `grammar-card.test.ts`. */
 export const QUOTE_FIRST = [
   "'",
   '"',
@@ -106,8 +82,6 @@ export const QUOTE_FIRST = [
   ",",
 ];
 
-/** Values the card shows quoted, each as written and as read: one per kind of trap an agent
- * writing by hand walks into. `grammar-card.test.ts` reads each back through the folder reader. */
 export const QUOTED_EXAMPLES: readonly { readonly written: string; readonly value: string }[] = [
   { written: '"Parse: headers"', value: "Parse: headers" },
   { written: '"Fix #12 first"', value: "Fix #12 first" },
@@ -117,11 +91,8 @@ export const QUOTED_EXAMPLES: readonly { readonly written: string; readonly valu
   { written: '"\\"Quoted\\" at the start"', value: '"Quoted" at the start' },
 ];
 
-/** Values the card shows plain, read exactly as written: what needs no quotes. */
 export const PLAIN_EXAMPLES = ["it's 100% a:b", 'say "hi"', "2024", "true", "x | y, -1 ?"];
 
-/** A finding as the card shows it: the example `grammar-card.test.ts` reads back through the
- * folder reader, so the card's own spelling is one the reader takes. */
 export const CARD_FINDING = [
   "---",
   "at: src/parse.ts:40-44",
@@ -133,7 +104,6 @@ export const CARD_FINDING = [
   "The loop stops at the first blank line, so …",
 ].join("\n");
 
-/** A layer as the card shows it, held the same way. */
 export const CARD_LAYER = [
   "---",
   "label: The parser",
@@ -146,12 +116,10 @@ export const CARD_LAYER = [
   "Read this first: the loop is where the change is.",
 ].join("\n");
 
-/** An example's lines under a heading, a blank line left blank. */
 function indented(text: string): string[] {
   return text.split("\n").map((line) => (line === "" ? "" : `  ${line}`));
 }
 
-/** The card, one line per element. */
 export function grammarCard(): string[] {
   return [
     `A review is a folder (format ${REVIEW_FORMAT}). rvw init writes the draft at .rvw/review/; rvw check reads it; rvw emit seals it.`,

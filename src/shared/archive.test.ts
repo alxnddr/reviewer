@@ -15,7 +15,6 @@ describe("askedAgainSince", () => {
   it("keeps it archived while the request open when it was archived is still the one open", () => {
     const entry = { archivedAt: AT, request: "RR_kwDOAA" };
     expect(askedAgainSince(entry, item({ requested: true, request: "RR_kwDOAA" }))).toBe(false);
-    // The reader reviewed it on GitHub since: no request, still archived.
     expect(askedAgainSince(entry, item({ requested: false }))).toBe(false);
   });
 

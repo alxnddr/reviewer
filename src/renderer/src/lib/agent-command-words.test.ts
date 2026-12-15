@@ -28,9 +28,6 @@ import {
   valueMeaning,
 } from "./agent-command-words";
 
-// The command's sentences: each refusal and note of the reading, each refusal of a save, each
-// answer of the login shell, and what the queue says before a press.
-
 const ZSH = { name: "zsh", family: "zsh" } as const;
 const SAVED: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",
@@ -147,7 +144,6 @@ describe("refusalSentence", () => {
     expect(refusalSentence({ kind: "equals", word: "=ls", at: "start" }, "x")).toBe(
       'zsh reads an argument that starts with = as a program to look up, so =ls is /bin/ls. Put it in quotes: "=ls".',
     );
-    // The reader's text holds quotes already: an example, not a rewrite that would guess.
     expect(refusalSentence({ kind: "equals", word: '--a=""=b', at: "again" }, "x")).toBe(
       'An argument can hold one = outside quotes, because some zsh setups read a later one as a program to look up. Put everything after the first = in quotes, as in --set="a=b".',
     );
@@ -212,10 +208,6 @@ describe("proposeRefusalSentence", () => {
   });
 });
 
-// Each refusal's way out, applied: the refused line, the rewrite its sentence advises, and that
-// the rewrite is taken with the arguments the reader meant. A sentence whose advice does not work
-// for the line that triggers it fails here, which is how `"Don't panic!"` told to use single quotes
-// and `NAME=~/x` told to use quotes were found.
 const HOME = "/Users/reader";
 const VALUES = Object.fromEntries(COMMAND_VALUES.map((name) => [name, `<${name}>`])) as Record<
   CommandValueName,
@@ -340,8 +332,6 @@ describe("each refusal's advice, applied", () => {
       rewrite: "x {prompt}",
       argv: ["x", "<prompt>"],
     },
-    // The fourth verifier's three: a ' and a $ in one argument, a backslash-escaped space after
-    // ~/, and a program starting with -.
     {
       line: 'claude -p "It\'s $5"',
       advice: `"It's "'$5'`,
@@ -375,13 +365,6 @@ describe("each refusal's advice, applied", () => {
   ])("$line", adviceWorks);
 });
 
-// The two shapes where advice that names a construct was taken and meant something else (the fifth
-// verifier's): a refusal inside double quotes, where `~` is a `~`, and text whose plain rewrite
-// makes a value's name. Here the rewrite is not written by the test: every sentence of the line says
-// "write <typed> as <rewrite>", and <typed> is replaced by <rewrite> where the reading refused it
-// (`refusedAt`), never at another place the line spells alike, as a reader would; the line that
-// makes has to hand the program what the reader meant. The last two rows are the sixth verifier's:
-// a `$HOME` in single quotes before the refused one, and an escaped value inside double quotes.
 describe("each refusal's rewrite, applied as written, where a plainer reading would mean something else", () => {
   it.each<{ line: string; typed: string; advice: string; argv: readonly string[] }>([
     { line: 'review "$HOME/x"', typed: '"$HOME/x"', advice: "~/x", argv: ["review", `${HOME}/x`] },
@@ -463,8 +446,6 @@ describe("each refusal's rewrite, applied as written, where a plainer reading wo
   });
 });
 
-// The sixth verifier's first: a `$HOME` in the middle of a quoted argument, where no `~` gives the
-// home. The sentence offers no rewrite, and its own way out, the full path, works.
 it("offers no rewrite for $HOME in the middle of an argument, and its full-path way out works", () => {
   const line = 'review "a $HOME/x b"';
   const refused = readCommand(line);
@@ -503,13 +484,8 @@ const KEEP_HOME = "Keep a leading ~/ outside the quotes";
 const IN_PARTS = "quote each part on its own";
 const LONG = "a".repeat(AGENT_COMMAND_MAX);
 
-// Each refusal kind again, beside the two neighbours that broke advice written for the simplest
-// line: a ' in the same argument, and an argument that starts with ~/. A way out that quotes text
-// must say how to keep both; one that names a script or a program must still be a line the reading
-// takes with them in it.
 describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
   it.each<AdviceRow & { kind: string }>([
-    // Unclosed quotes.
     {
       kind: "unclosed '",
       line: "x it's $5",
@@ -538,7 +514,6 @@ describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
       rewrite: `x ~/"a b"`,
       argv: ["x", `${HOME}/a b`],
     },
-    // The = rule.
     {
       kind: "= at the start",
       line: `x ="it's"`,
@@ -567,7 +542,6 @@ describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
       rewrite: 'x ~/a="b=c"',
       argv: ["x", `${HOME}/a=b=c`],
     },
-    // What quotes keep as text.
     {
       kind: "variable",
       line: `x "it's $dir"`,
@@ -708,7 +682,6 @@ describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
       rewrite: 'x ~/"{titel}"',
       argv: ["x", `${HOME}/{titel}`],
     },
-    // What a script, or another line, is the way out of.
     {
       kind: "and",
       line: `x "it's" && y`,
@@ -849,7 +822,6 @@ describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
       rewrite: "x ~/a",
       argv: ["x", `${HOME}/a`],
     },
-    // The program word.
     {
       kind: "assignment",
       line: `A="it's" review`,
@@ -926,13 +898,11 @@ describe("each refusal's advice, applied beside a ' and a leading ~/", () => {
 describe("checkLine", () => {
   const found = (path: string, shellMeaning: "alias" | "shell" | null = null) =>
     ({ kind: "found", program: "review-in-herdr", path, shellMeaning }) as const;
-  /** No file to start for a name `env` looked up along the PATH. */
   const notFound = (
     program: string,
     shellMeaning: "alias" | "shell" | null,
     passedOver: PassedOver | null = null,
   ) => ({ kind: "notFound", program, searched: true, shellMeaning, passedOver }) as const;
-  /** No file to start at a path `env` was handed. */
   const notAt = (program: string, passedOver: PassedOver | null = null) =>
     ({ kind: "notFound", program, searched: false, shellMeaning: null, passedOver }) as const;
 
@@ -947,7 +917,6 @@ describe("checkLine", () => {
       tone: "found",
       checkAgain: true,
     });
-    // A long path keeps its first folder and its last ones, so the file's name is always there.
     expect(
       checkLine(
         found(
@@ -1019,8 +988,6 @@ describe("checkLine", () => {
     );
   });
 
-  // `~` alone has no / as typed, and is the home's path to env, which looks nothing up for it: the
-  // sentence follows main's answer (`searched`), so the home reads as the folder it is.
   it("says the home is a folder, not a program, for ~ and ~/, and looks a bare name up", () => {
     const home: PassedOver = { path: "/Users/lee", why: "folder" };
     expect(checkLine(notAt("~", home), { program: "~" }).sentence).toBe(
@@ -1116,7 +1083,6 @@ describe("the queue's words", () => {
         }),
       ).toEqual(warning);
     }
-    // A file found beside an alias is no trouble: Review starts the file.
     expect(
       queueCommandLine({
         ...SAVED,

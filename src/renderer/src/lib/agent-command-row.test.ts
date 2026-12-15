@@ -8,8 +8,6 @@ import {
   type CommandRowInput,
 } from "./agent-command-row";
 
-// The command row's state, one test per arm, and the chips' insertion at the caret.
-
 const ZSH = { name: "zsh", family: "zsh" } as const;
 const LINE = "review-in-herdr {worktree} {prompt_file} {title}";
 
@@ -140,10 +138,8 @@ describe("commandRowState", () => {
       shell: ZSH,
       why,
     });
-    // Editing it is a draft like any other, with Remove still offered.
     const editing = commandRowState(input({ status, draft: "claude {prompt}" }));
     expect(editing.kind === "editing" && [editing.canSave, editing.saved]).toEqual([true, true]);
-    // On an exposed run it is drawn read-only, as a saved line is.
     expect(commandRowState(input({ status: { ...status, off: { kind: "exposed" } } }))).toEqual({
       kind: "unavailable",
       text: "cd {worktree} && claude",

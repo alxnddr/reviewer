@@ -26,7 +26,6 @@ const BRANCH_SOURCES: ExpansionSources = {
   newSource: { kind: "ref", ref: "feature" },
 };
 
-/** A stable string for a source so the fetch mock can echo which side it read. */
 function sourceLabel(source: FileContentsSource): string {
   switch (source.kind) {
     case "ref":
@@ -128,8 +127,6 @@ describe("toLoadedFiles", () => {
   });
 
   it("rejects an absent new side rather than fabricate empty content", () => {
-    // The head-absent side (a deleted file) is unrepresentable in Pierre's loader
-    // union; it must fail the load, never render as "".
     expect(() =>
       toLoadedFiles({ oldPath: "src/app.ts", newPath: "src/app.ts" }, present("old text"), ABSENT),
     ).toThrow();
@@ -235,8 +232,6 @@ describe("resolveExpandLoader (the frozen gate)", () => {
   });
 
   it("never builds a loader for a frozen artifact", () => {
-    // Even with a repo and a valid selection present, frozen yields no loader — so
-    // DiffView shows no expander and no git read can fire.
     expect(resolveExpandLoader({ frozen: true, repoPath: REPO, selection, fetch })).toBeNull();
   });
 
@@ -255,7 +250,6 @@ describe("expansionOptions", () => {
   it("passes no loader when null, so a partial diff has no expander to hydrate from", () => {
     const options = expansionOptions(null);
     expect(options.loadDiffFiles).toBeUndefined();
-    // Never eager whole-file expansion: incremental only, driven by the loader below.
     expect(options.expandUnchanged).toBe(false);
   });
 
@@ -263,8 +257,6 @@ describe("expansionOptions", () => {
     const loader = createExpandLoader(REPO, BRANCH_SOURCES, vi.fn());
     const options = expansionOptions(loader);
     expect(options.loadDiffFiles).toBe(loader);
-    // expandUnchanged: true would eagerly render the whole file (the deferred
-    // "expand all") and ignore expansionLineCount; the click expander needs false.
     expect(options.expandUnchanged).toBe(false);
     expect(options.expansionLineCount).toBeGreaterThan(0);
   });

@@ -1,10 +1,6 @@
 import { useState, type ReactElement } from "react";
 import { cn } from "@/lib/utils";
 
-/** A GitHub author's picture, a small round mark set in the line before their name and no taller
- * than the text, so it never moves the line. Nothing shows while it loads, offline, or when GitHub
- * gave none. Only GitHub's avatar host is ever named (`AvatarUrl`); the window's `img-src` allows
- * no other. */
 export function Avatar({
   src,
   className,

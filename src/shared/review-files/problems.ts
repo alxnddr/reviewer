@@ -1,24 +1,9 @@
 import { MAX_LAYER_DEPTH } from "../layers";
 
-// What a review folder can get wrong before the gate ever sees a review: its file names, its front
-// matter, its texts, its `review.json`. Each problem is located in a file of the folder (a
-// root-relative path, a line and a column, all 1-based) because the author fixes a file, and the
-// folder is the only thing they have open. The gate's own problems, which are about the assembled
-// review, are located through `FileLocations` instead (`read.ts`).
-//
-// A closed union with one sentence per arm in a switch with no default, so a new kind of problem
-// is a compile error until it can be said (`noImplicitReturns`). The sentence is composed here, at the edge that shows
-// it, from codes and the author's own values; the one arm that carries a library's sentence is
-// `frontMatterInvalid`, YAML's parse error, which is the only description of a broken document
-// there is (the precedent is `DocumentParse`).
-
-/** A 1-based position in a file. */
 export type LineColumn = { line: number; column: number };
 
-/** Where in the folder a problem sits. A folder (`layers/020-callers/`) is named with its slash. */
 export type FileLocation = LineColumn & { file: string };
 
-/** The prose field a text file holds, for the problem that says it is empty. */
 export type TextField = "body" | "evidence" | "postable" | "overview body" | "patch";
 
 export type ReviewFileProblemKind =
@@ -54,8 +39,6 @@ export type ReviewFileProblemKind =
 
 export type ReviewFileProblem = FileLocation & ReviewFileProblemKind;
 
-/** The longest piece of the author's own text a sentence quotes. A value is the folder's text and
- * can be any length; a problem line is one line on a terminal. */
 const MAX_QUOTED = 80;
 
 function quoted(value: string): string {
@@ -63,8 +46,6 @@ function quoted(value: string): string {
   return JSON.stringify(shown);
 }
 
-/** The sentence for a problem, without its location: `describeReviewFileProblem` is what a shell
- * prints after `file:line:column`. */
 export function describeReviewFileProblem(problem: ReviewFileProblemKind): string {
   switch (problem.kind) {
     case "unknownFile":
@@ -130,9 +111,4 @@ export function describeReviewFileProblem(problem: ReviewFileProblemKind): strin
   }
 }
 
-/** How a folder is read. `strict` is the author's (`rvw check`, `rvw emit`): a file, a key or a
- * sibling the format has no place for is a problem, because the author is the one who can fix a
- * typo. `tolerant` is the app's: the reader of a folder another build wrote cannot change it, so
- * what this build does not know is dropped and named (`ReviewLeftOut`), never silently. Every other
- * problem refuses in both, because what it would take to read past it is a guess. */
 export type ReadMode = "strict" | "tolerant";

@@ -16,10 +16,6 @@ import {
 } from "./ops";
 import { createGitRunner } from "./runner";
 
-// Integration suite against fixture repos built by real git in a temp dir.
-// Fixture construction is isolated from the developer's git config; the code
-// under test must itself be config-proof.
-
 const FIXTURE_ENV = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -47,14 +43,9 @@ function expectFailure<T>(result: GitResult<T>): { code: string } {
 const runner = createGitRunner();
 
 let root: string;
-/** Full history + branch + dirty working tree; never mutated by tests. */
 let workRepo: string;
-/** One commit, clean working tree. */
 let cleanRepo: string;
-/** Fresh init, unborn HEAD: one staged file, one untracked file. */
 let unbornRepo: string;
-/** A branch and a tracked file that share a name — the repo where a walk that names the ref
- * without a `--` separator is refused as ambiguous. */
 let ambiguousRepo: string;
 
 let rootSha: string;
@@ -62,8 +53,6 @@ let extendSha: string;
 let renameSha: string;
 
 beforeAll(() => {
-  // realpath because macOS tmpdir is symlinked (/var → /private/var) and
-  // `rev-parse --show-toplevel` reports the physical path.
   root = realpathSync(mkdtempSync(join(tmpdir(), "reviewer-ops-test-")));
 
   workRepo = join(root, "work");
@@ -91,12 +80,10 @@ beforeAll(() => {
   git(workRepo, "commit", "-m", "add delta");
   git(workRepo, "checkout", "-q", "main");
 
-  // main moves on after the branch point: three-dot diffs must not show this.
   writeFileSync(join(workRepo, "alpha.txt"), "alpha one\nalpha two\nalpha main\n");
   git(workRepo, "add", ".");
   git(workRepo, "commit", "-m", "main moves on");
 
-  // Dirty working tree: one tracked modification, one untracked file.
   writeFileSync(join(workRepo, "alpha.txt"), "alpha one\nalpha two\nalpha main\nalpha dirty\n");
   writeFileSync(join(workRepo, "epsilon.txt"), "epsilon content\n");
 
@@ -148,8 +135,6 @@ describe("validateRepo", () => {
   });
 
   it("reports notARepo for a git directory, which is a repo but not a work tree", async () => {
-    // git answers "must be run in a work tree" here rather than "not a git
-    // repository"; both mean the same thing to a caller that needs to read files.
     expect(expectFailure(await validateRepo(runner, join(workRepo, ".git"))).code).toBe("notARepo");
   });
 });
@@ -195,8 +180,6 @@ describe("getCommitLog", () => {
     const log = expectOk(
       await getCommitLog(runner, workRepo, { base: "main", head: "feature/delta" }),
     );
-    // Two-dot base..head: only what feature/delta adds over main, never the dirty
-    // working tree (a review is between two committed refs).
     expect(log.entries.every((entry) => entry.kind === "commit")).toBe(true);
     const subjects = log.entries.flatMap((entry) =>
       entry.kind === "commit" ? [entry.commit.subject] : [],
@@ -206,8 +189,6 @@ describe("getCommitLog", () => {
   });
 
   it("lists a branch's whole history when the range carries no base", async () => {
-    // The picker asking "show me this branch" rather than "compare these two": the walk
-    // is `git log <head>`, so it reaches back past the merge base to the root commit.
     const log = expectOk(
       await getCommitLog(runner, workRepo, { base: null, head: "feature/delta" }),
     );
@@ -216,15 +197,10 @@ describe("getCommitLog", () => {
     );
     expect(subjects).toContain("add delta");
     expect(subjects).toContain("add alpha");
-    // Still a committed ref, so still no working-tree row — that belongs to HEAD alone.
     expect(log.entries.every((entry) => entry.kind === "commit")).toBe(true);
   });
 
   it("walks a ref a file of the same name would otherwise make ambiguous", async () => {
-    // Without the trailing `--`, git refuses `log topic` in a repo that also has a file
-    // called `topic` ("ambiguous argument … both revision and filename"), which
-    // `mapRunFailure` reads as `unknownRevision` — so the picker tells the reviewer the
-    // revision no longer exists, about a branch it listed a moment earlier.
     const log = expectOk(await getCommitLog(runner, ambiguousRepo, { base: null, head: "topic" }));
     const subjects = log.entries.flatMap((entry) =>
       entry.kind === "commit" ? [entry.commit.subject] : [],
@@ -244,8 +220,6 @@ describe("getDiff", () => {
   });
 
   it("branches: a head ref deleted since it was persisted is unknownRevision", async () => {
-    // The restore case: a session persisted base...head whose head branch no
-    // longer exists in the repo maps to the typed per-tab failure, never a crash.
     const failure = expectFailure(
       await getDiff(runner, workRepo, { kind: "branches", base: "main", head: "feature/gone" }),
     );
@@ -253,8 +227,6 @@ describe("getDiff", () => {
   });
 
   it("reviewRefs: reproduces a review's authored base..head with sha endpoints", async () => {
-    // A review pins its authored diff by sha: the same three-dot semantics as
-    // branches, so the endpoints can be full shas the branch pickers never hold.
     const { patch } = expectOk(
       await getDiff(runner, workRepo, { kind: "reviewRefs", base: rootSha, head: extendSha }),
     );
@@ -264,8 +236,6 @@ describe("getDiff", () => {
   });
 
   it("reviewRefs: an endpoint missing from the repo is unknownRevision, never a crash", async () => {
-    // A review authored against history this clone no longer has (a gc'd sha, a
-    // vanished branch) maps to the typed per-tab failure, never a crash or a spawn.
     const failure = expectFailure(
       await getDiff(runner, workRepo, { kind: "reviewRefs", base: "main", head: "feature/gone" }),
     );
@@ -363,8 +333,6 @@ describe("getDiff", () => {
     writeFileSync(join(manyRepo, "seed.txt"), "seed\n");
     git(manyRepo, "add", ".");
     git(manyRepo, "commit", "-m", "seed");
-    // Three untracked files, each patch ~400 bytes: individually under the cap,
-    // combined over it.
     for (const name of ["one", "two", "three"]) {
       writeFileSync(join(manyRepo, `${name}.txt`), `${name}\n`.repeat(60));
     }
@@ -398,7 +366,6 @@ describe("getFileContents", () => {
   });
 
   it("reads a commit's parent side via parentOf (<commit>^), the base a range diffs against", async () => {
-    // extendSha's parent is the root commit, where alpha.txt is still its one line.
     const result = expectOk(
       await getFileContents(runner, {
         repoPath: workRepo,
@@ -410,7 +377,6 @@ describe("getFileContents", () => {
   });
 
   it("reads the committed HEAD side via the head source", async () => {
-    // HEAD is main's tip after it moved on; alpha.txt carries its third line there.
     const result = expectOk(
       await getFileContents(runner, {
         repoPath: workRepo,
@@ -422,8 +388,6 @@ describe("getFileContents", () => {
   });
 
   it("reads the working-tree side off disk, including uncommitted edits", async () => {
-    // The dirty working tree appends a fourth line the HEAD blob does not have — the
-    // uncommitted diff's new side, which no ref names.
     const result = expectOk(
       await getFileContents(runner, {
         repoPath: workRepo,
@@ -438,7 +402,6 @@ describe("getFileContents", () => {
   });
 
   it("maps a working-tree path with no file to the typed absent variant", async () => {
-    // A file deleted in the working tree has no new-side blob: absence, not a failure.
     const result = expectOk(
       await getFileContents(runner, {
         repoPath: workRepo,
@@ -450,8 +413,6 @@ describe("getFileContents", () => {
   });
 
   it("maps a path that never existed at the ref to the typed absent variant", async () => {
-    // beta.txt is added only at extendSha; at the root commit it has no blob — the
-    // added-file old side the loader turns into Pierre's oldFile: null.
     const result = expectOk(
       await getFileContents(runner, {
         repoPath: workRepo,
@@ -463,8 +424,6 @@ describe("getFileContents", () => {
   });
 
   it("maps a path present on disk but absent from the ref to the absent variant", async () => {
-    // epsilon.txt is an untracked working-tree file: git reports it "exists on disk,
-    // but not in <ref>" — the second phrasing of absence, still not an error.
     const result = expectOk(
       await getFileContents(runner, {
         repoPath: workRepo,
@@ -504,8 +463,6 @@ describe("listRemotes", () => {
     git(repo, "remote", "add", "my.fork", "https://github.com/me/widget.git");
     git(repo, "config", "url.https://mirror.test/.insteadOf", "git@github.com:");
     const remotes = expectOk(await listRemotes(runner, repo));
-    // `arrayContaining` for the URLs: the runner reads the developer's global config like the
-    // app reads the reader's, and a global `insteadOf` may add a rewritten spelling of its own.
     expect(remotes.map((remote) => remote.name).toSorted()).toEqual(["my.fork", "origin"]);
     expect(remotes.find((remote) => remote.name === "my.fork")?.urls).toEqual(
       expect.arrayContaining(["https://github.com/me/widget.git"]),

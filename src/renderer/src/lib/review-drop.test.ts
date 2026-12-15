@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { claimFileDrag, isFileDrag, takeDroppedFile, type DragLike } from "./review-drop";
 
-// The load-bearing invariant: a file drag is always preventDefault'd, so the
-// dropped `file://` never reaches `will-navigate` (window.ts) as a navigation.
-
 function fileDrag(files: File[] = []): DragLike & { preventDefault: ReturnType<typeof vi.fn> } {
   return { preventDefault: vi.fn(), dataTransfer: { types: ["Files"], files } };
 }

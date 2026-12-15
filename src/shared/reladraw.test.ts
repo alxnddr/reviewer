@@ -16,10 +16,6 @@ import {
 } from "./reladraw";
 import { THEME_IDS } from "./themes";
 
-// The one draw the gate and the app share, run against the real library: tests are not bundled
-// into the window, so importing reladraw here is free, and a pinned version is what the claims
-// below are about (`package.json` pins 0.37.0 exactly; a bump re-runs these).
-
 const TWO_BOXES = 'node a "Parser"\nnode b "Renderer" right of a\nedge a -> b';
 
 describe("refuseReladraw", () => {
@@ -38,7 +34,6 @@ describe("drawReladraw", () => {
     expect(drawing.ok).toBe(true);
     const svg = drawing.ok ? drawing.svg : "";
     expect(svg).toMatch(/^<svg /u);
-    // The gate measures with the same measurer: what it says about widths is true of this font.
     const family = reladraw.monospaceMeasurer().fontFamily.replaceAll('"', "'");
     expect(svg).toContain(`font-family="${family}"`);
   });
@@ -200,7 +195,6 @@ describe("reladrawTheme", () => {
       edge: "#676a6e",
       iconInk: "#676a6e",
       primary: { color: "#0969da", subtle: mixColors("#ffffff", "#0969da", 0.2), on: "#fafafa" },
-      // The secondary accent has no foreground token, so its ink is the better of text and page.
       secondary: {
         color: "#9a6700",
         subtle: mixColors("#ffffff", "#9a6700", 0.2),
@@ -224,9 +218,6 @@ describe("reladrawTheme", () => {
 });
 
 describe("RELADRAW_TOKENS", () => {
-  // Against the source, as `DIAGRAM_TOKENS` is: a token renamed in the hand-maintained stylesheet
-  // fails no build, and every reladraw diagram on that theme would fall back to the library's own
-  // colours.
   const GLOBALS = readFileSync(
     fileURLToPath(new URL("../../design/globals.css", import.meta.url)),
     "utf8",

@@ -5,10 +5,6 @@ import { describeReviewFileProblem, type ReviewFileProblem } from "./problems";
 import { readReviewFiles, reviewFromFiles } from "./read";
 import { filesOfArtifact } from "./write";
 
-// What a folder refuses, and where it says so; and what a tolerant read drops and names instead.
-// Each case starts from a folder `filesOfArtifact` wrote and changes one file, so the problem is
-// the change and nothing else.
-
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
 const ARTIFACT = ReviewArtifact.parse({
@@ -539,16 +535,6 @@ describe("the location map", () => {
 });
 
 describe("many layer files in one folder", () => {
-  // A folder arrives from an untrusted zip, read in the app's main process. 80,000 layer files in
-  // one folder took 6 s when each file copied its folder's list; a linear read takes about 50 ms.
-  // A timing test, because the cost was array copies no counter here can see, and the gap is two
-  // orders of magnitude. The files are empty so the budget times the outline, not 80,000
-  // front-matter parses: each is refused, after the outline is built.
-  //
-  // The budget is relative to classifying each path once — work every read of the folder does,
-  // timed just before on the same machine under the same load — and each side is its fastest of
-  // `RUNS`, so one pause does not decide it: a fixed 1 s budget failed at 1.1 s under a loaded full
-  // run. The linear read takes 3 to 6 classifications there; the copying one took over a hundred.
   const BASELINE_MULTIPLE = 20;
   const SLACK_MS = 250;
   const RUNS = 3;
@@ -618,6 +604,4 @@ describe("a problem's sentence", () => {
   });
 });
 
-/** The vitest timeout for the linear-time test, a backstop and not the check: four reads and three
- * passes over 80,000 paths take under a second alone. */
 const LINEAR_READ_MS = 30_000;

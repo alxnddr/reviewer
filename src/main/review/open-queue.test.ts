@@ -5,13 +5,6 @@ import type { ReviewOpenRequest } from "./guard";
 import type { ReviewArrival } from "./handlers";
 import { createReviewOpenQueue, type ReviewOpenQueueDeps } from "./open-queue";
 
-// The delivery-side ordering: a path arriving before ready is drained exactly once
-// (not lost, not double-imported); a successful
-// import re-lists an existing window via the payload-free push; a windowless
-// import creates one instead; a bad path focuses without re-listing. And the push
-// never outruns the page it is for — the cold-start case where the import finishes
-// before the renderer has loaded, and a `send` would be dropped in silence.
-
 function fakeSession(id: string): Session {
   return {
     id,
@@ -32,7 +25,6 @@ function fakeSession(id: string): Session {
   };
 }
 
-/** A launch that named no checkout — the queue carries the request whole either way. */
 function open(path: string): ReviewOpenRequest {
   return { path, repo: null };
 }
@@ -53,7 +45,6 @@ function front(id: string): ReviewArrival {
   return { opened: fakeSession(id), behind: false };
 }
 
-/** A promise the test resolves by hand, to hold one of the queue's awaits open. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve: (value: T) => void = () => {};
   const promise = new Promise<T>((settle) => {
@@ -62,8 +53,6 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve };
 }
 
-/** Let the queue's internal async drain settle. A macrotask rather than counted microticks:
- * `reveal` awaits an import *and* the page gate, and the count is not the test's business. */
 async function flush(): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, 0);
@@ -77,7 +66,6 @@ describe("createReviewOpenQueue", () => {
 
     queue.enqueue(open("/abs/x.reviewer.zip"));
     await flush();
-    // Nothing imported while not ready.
     expect(deps.importSession).not.toHaveBeenCalled();
 
     queue.markReady();
@@ -123,14 +111,11 @@ describe("createReviewOpenQueue", () => {
     deps.whenWindowReady.mockReturnValue(page.promise);
     const queue = createReviewOpenQueue(deps);
 
-    // The launch order in index.ts: the window object exists, so `hasWindow()` is true, but
-    // its page has not loaded yet.
     queue.markReady();
     queue.enqueue(open("/abs/x.reviewer.zip"));
     await flush();
 
     expect(deps.importSession).toHaveBeenCalledTimes(1);
-    // Focus is not gated on the page — only the send is, because only the send is dropped.
     expect(deps.focusWindow).toHaveBeenCalledTimes(1);
     expect(deps.notifySessionsChanged).not.toHaveBeenCalled();
 
@@ -152,7 +137,6 @@ describe("createReviewOpenQueue", () => {
 
     expect(deps.notifySessionsChanged).not.toHaveBeenCalled();
 
-    // The page won that race, so the gate is already open when the session lands.
     slowImport.resolve(front("s1"));
     await flush();
 

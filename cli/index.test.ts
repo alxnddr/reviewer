@@ -6,14 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ReviewArtifact } from "../src/shared/review";
 import { SPAWN_SUITE_TIMEOUT_MS, writeSealedFolder } from "./fixtures";
 
-// Real processes, so not the 5s default — see `SPAWN_SUITE_TIMEOUT_MS` for why and how long.
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS, hookTimeout: SPAWN_SUITE_TIMEOUT_MS });
-
-// The exit-code contract on the *real* process: Stricli's `run` leaves a code in the context,
-// and index.ts collapses it to 0/1/2 and leaves that in `process.exitCode`.
-// The in-process suite (app.test.ts) proves the routing; this proves the wiring — that
-// the shipped entrypoint, invoked as an agent invokes it, actually exits with those
-// codes, including the negative Stricli failure codes normalized to 2.
 
 const VALID_ARTIFACT = JSON.stringify({
   repo: "/repo",
@@ -35,14 +28,11 @@ const VALID_ARTIFACT = JSON.stringify({
     {
       label: "Leaf",
       summary: "child",
-      // A stop, so it points at code: a layer with no ranges of its own is a heading, and
-      // a heading with nothing under it is what the gate refuses.
       ranges: [{ file: "src/bar.ts", side: "additions", startLine: 2, endLine: 2 }],
     },
   ],
 });
 
-/** The artifact `text` as the sealed folder `rvw emit` writes. */
 function fixture(text: string): string {
   const root = join(mkdtempSync(join(tmpdir(), "reviewer-rvw-")), "artifact.reviewer");
   writeSealedFolder(root, ReviewArtifact.parse(JSON.parse(text)));
@@ -54,8 +44,6 @@ function rvw(args: readonly string[]): {
   stdout: string;
   stderr: string;
 } {
-  // Invoked through the `cli` script so the test also proves package.json forwards the
-  // verb + args to the entrypoint — the exact `bun run cli check …` path an agent uses.
   const result = spawnSync("bun", ["run", "cli", ...args], {
     cwd: process.cwd(),
     encoding: "utf8",
@@ -88,9 +76,6 @@ describe("rvw entrypoint exit codes (real process)", () => {
     expect(rvw(["frobnicate"]).status).toBe(2);
   });
 
-  // The agent header, on the real streams: what a bare `rvw` actually shows an agent that
-  // has been told the tool's name and nothing else. It has to be above Stricli's usage
-  // block, not inside the description Stricli prints after it.
   it("opens a bare run and --help with the skill to read, ahead of the usage listing", () => {
     for (const args of [[], ["--help"]]) {
       const { stdout } = rvw(args);

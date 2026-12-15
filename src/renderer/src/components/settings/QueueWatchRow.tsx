@@ -9,26 +9,11 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useGitHubStore } from "@/stores/github";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 
-// Settings ▸ GitHub's "Tell me when a review is requested": a toggle over the interval key — on
-// stores every 10 minutes, off takes the key away, its default — and under its sentence one line
-// about how the check stands, which only main knows. The row reads main's status and the GitHub
-// status itself, and asks main again each time it is drawn: `queue-watch:changed` is not sent when
-// a check finds nothing new, so the status the window holds can be one check old. Which line it
-// draws is `lib/queue-watch-row.ts`'s, the words `lib/queue-watch-words.ts`'s.
-//
-// **The build says whether it can show a notification** (`shared/developer-signed.ts`). macOS
-// refuses one from a build not signed by its developer without asking the reader, so on this build
-// the row says what happens instead, a bounce of the Dock icon and the New mark on the start page,
-// and why, in the moment the reader turns the check on.
-
-/** What the toggle stores when turned on. */
 const ON: QueueWatchEvery = "10m";
 
 type QueueWatchRowProps = {
   entry: WatchEntry;
-  /** The interval as the settings store resolves it. */
   value: QueueWatchEvery;
-  /** Stores a choice; undefined takes the key away. */
   onChange: (value: QueueWatchEvery | undefined) => void;
 };
 
@@ -63,7 +48,6 @@ export function QueueWatchRow({ entry, value, onChange }: QueueWatchRowProps): R
   );
 }
 
-/** What the row says under its sentence, by state. */
 function StateLines({ state, now }: { state: QueueWatchRowState; now: Date }): ReactElement | null {
   switch (state.kind) {
     case "off":

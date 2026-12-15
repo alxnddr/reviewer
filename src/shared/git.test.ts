@@ -23,8 +23,6 @@ describe("RepoPath", () => {
   });
 
   it("rejects a path longer than any real one", () => {
-    // An artifact's `repo` is attacker-chosen; without a bound a megabyte-long
-    // string would reach the open-failure banner and the recents rows verbatim.
     expect(RepoPath.safeParse(`/${"a".repeat(4096)}`).success).toBe(false);
   });
 });
@@ -35,15 +33,12 @@ describe("CommitSha", () => {
     expect(CommitSha.safeParse(SHA_64).success).toBe(true);
   });
 
-  it.each([
-    "abc123", // abbreviation
-    "HEAD", // rev expression, not a hash
-    `-${"a".repeat(39)}`, // leading dash
-    "A".repeat(40), // uppercase
-    `${"a".repeat(39)} `, // whitespace
-  ])("rejects %j", (sha) => {
-    expect(CommitSha.safeParse(sha).success).toBe(false);
-  });
+  it.each(["abc123", "HEAD", `-${"a".repeat(39)}`, "A".repeat(40), `${"a".repeat(39)} `])(
+    "rejects %j",
+    (sha) => {
+      expect(CommitSha.safeParse(sha).success).toBe(false);
+    },
+  );
 });
 
 describe("BranchName", () => {
@@ -142,7 +137,6 @@ describe("isGitBranchName", () => {
     for (const name of ["a/.b", "a.lock/b", "a/b.lock", "@", "HEAD", "a//b", "-x", "a..b", "a b"]) {
       expect(isGitBranchName(name), name).toBe(false);
     }
-    // The gap this closes: these parse as BranchName.
     expect(BranchName.safeParse("a/.b").success).toBe(true);
     expect(BranchName.safeParse("a.lock/b").success).toBe(true);
   });

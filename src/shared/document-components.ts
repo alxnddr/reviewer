@@ -1,70 +1,18 @@
 import * as z from "zod";
 import { readLinkTarget, type ReferenceSpan } from "./markdown";
 
-// The component catalog: every tag the *document tier* of the artifact's prose may carry
-// (`shared/document.ts` says which prose that is), stated once. A tag's name, where it may
-// stand, what attributes it takes, whether it holds markdown, and the sentence and example an
-// author is shown — all here, so the gate (`tools/review-validator.ts`), the renderer
-// (`components/document/tags.tsx`), and the docs `rvw components` prints are three readings of
-// one declaration and cannot disagree about what a tag is.
-//
-// Why a catalog of tags at all, rather than a template. A previous attempt gave the overview
-// fixed slots — a lede, numbered steps, one flow visual, an app-derived treemap — and every
-// review came out the same shape whatever the change was; readers disliked it. Here the author
-// keeps writing markdown and the *prompt* decides the layout; the catalog only says which
-// figures the app knows how to draw, and the app owns every pixel of how they look. So nothing
-// here is required, nothing has a position, and nothing is derived by the app on the author's
-// behalf.
-//
-// What a tag may *not* be, by construction rather than by review:
-//
-//   - **Evaluated.** Attribute values are string literals and nothing else: an `{expression}`
-//     value and a `{...spread}` are refused by `readTag`, and the parser is never handed acorn
-//     (`shared/document.ts`), so there is no code in an artifact for anything to run.
-//   - **Styled by its author.** No `class`, `className` or `style` is accepted on any tag —
-//     the attribute schemas are strict objects, and those three names are refused with their
-//     own reason because they are the ones an author reaching for HTML habit tries first.
-//   - **A host for code.** Code-bodied figures (a diagram's source, a snippet) are fences,
-//     never tag children: `A <--> D` inside a tag is a JSX parse error, and a fence takes any
-//     text verbatim. There is deliberately no `Snippet` tag.
-//   - **HTML.** A lowercase name (`<kbd>`, `<details>`, `<br>`) is not a component, and the
-//     renderer has no path that turns an author's tag name into an element name: every tag is
-//     drawn by a component in a closed record (`TagName` → component), or by its children and
-//     a chip.
-//
-// Node-free and React-free: the CLI bundle and the renderer both import it, and
-// `tsconfig.shared.json` holds it to that.
-
-/** Where a tag may stand. `block` is a paragraph's peer — on lines of its own; `inline` sits
- * inside a sentence. A closed pair, so a third placement is a compile error at every reader. */
 export type TagPlacement = "block" | "inline";
 
-/** What a tag may hold: `markdown` (the same document-tier prose it sits in, references and
- * all) or `none` (self-closing). */
 export type TagChildren = "markdown" | "none";
 
-/** One catalog row. `attributes` is a strict object over the tag's attributes — every value
- * arrives as a string (`readTag` hands it a `Record<string, string>`), so the schema is where a
- * value becomes a tone, a location, a number. */
 type TagSpec = {
   readonly placement: TagPlacement;
   readonly children: TagChildren;
-  /** Strict, so the type says what `readTag` enforces: no attribute the row does not name. */
   readonly attributes: z.ZodObject<z.core.$ZodShape, z.core.$strict>;
   readonly description: string;
   readonly example: string;
 };
 
-/** A location in the change, spelled the one way every reference in this prose is spelled:
- * `path:start-end`, optionally `@deletions` — the grammar `readLinkTarget` reads a
- * `[label](path:lines)` link with, so an author learns one spelling and the gate and the chip
- * cannot read it two ways. Separate `file`/`lines`/`side` attributes were the alternative and
- * were refused: three attributes are three ways to be half-right, and none of them is the form
- * an agent already writes everywhere else.
- *
- * Exported for the tags that name code (a diff slice, an excerpt at the head); a tag carrying
- * it is still checked by the gate against its row's `LocationRule`, since a well-formed location
- * is not yet one that exists. */
 export const TagLocation = z
   .string()
   .transform((value, context): { path: string; span: ReferenceSpan } => {
@@ -84,21 +32,11 @@ export const TagLocation = z
   });
 export type TagLocation = z.output<typeof TagLocation>;
 
-/** A location read at the review's head, which has one text and so one side: `@deletions` names
- * the pre-change lines, which the head does not have — a `<Code>` of a changed file at
- * `@deletions` would draw the *new* file's lines under the old numbers. Refused in the schema, so
- * the gate and the renderer refuse it alike, with the fix in the sentence. */
 const HeadLocation = TagLocation.refine((location) => location.span.side === "additions", {
   message:
     "reads the file at the review's head, which has no @deletions side — drop the suffix, or show the old lines with <Diff at='…@deletions'>",
 });
 
-/** Lines inside a code figure to draw emphasised: `18`, or `18-19`. Numbers only, no path and no
- * side — they are lines *of the figure*, so they take its location's file and side (an
- * `@deletions` slice's focus is in old-side numbers, like its `at`), and a second spelling of
- * either could only disagree with the one `at` already gives. Each row gives it its own
- * description rather than this schema carrying one, because only `<Diff>` has an `@deletions`
- * side to mention: `<Code>` refuses one, and a shared sentence would document it there too. */
 const FocusLines = z
   .string()
   .transform((value, context): { startLine: number; endLine: number } => {
@@ -121,9 +59,6 @@ const FocusLines = z
   });
 export type FocusLines = z.output<typeof FocusLines>;
 
-/** Whether a figure's `focus` lies inside its `at` — the refinement a figure's attributes carry,
- * so the gate and the renderer refuse a stray focus alike (`readTag`) rather than the app
- * handing `@pierre/diffs` a selection of rows the figure does not hold, which it throws on. */
 function focusInside(
   attributes: { at: TagLocation; focus?: FocusLines | undefined },
   context: z.core.$RefinementCtx,
@@ -141,65 +76,24 @@ function focusInside(
   }
 }
 
-/** How a `<Compare>` draws its two ranges. `diff`: one against the other, as a diff — for code
- * that moved or was copied, where what changed between the two is the point. `side`: the two
- * columns beside each other with no diff colouring — for a mapping (a style object to the
- * stylesheet it replaced) or a rewrite into a different shape, and for prose, where a line diff
- * of two texts that share no line is a wall of red beside a wall of green that says nothing. */
 export const COMPARE_MODES = ["diff", "side"] as const;
 export type CompareMode = (typeof COMPARE_MODES)[number];
 
-/** What a location attribute has to name to be drawn — the rule the gate holds it to:
- *
- * - `hunk`: a range inside one hunk of a file in the diff, placed exactly as a comment anchor
- *   is (`resolveAnchor`), because a slice of the diff can only be cut from lines the diff
- *   carries.
- * - `head`: lines of any file as it stands at the review's head (`shared/head-file.ts`) —
- *   present there, and the range inside its length. In the diff or not: the head's text is the
- *   one a reader would open, and the diff has no say over lines it does not carry.
- * - `lines`: lines the app can read from *somewhere* — inside one hunk of a file in the diff, on
- *   either side (read from the patch, so a frozen review draws them too), else at the head, on
- *   the one side the head has. A `<Compare>` side is a location of either kind: the old copy of
- *   a moved function is the deletions of one hunk, the new copy the additions of another, and a
- *   function the change imitates is unchanged code at the head. The pre-change side outside a
- *   hunk is the one place it cannot reach: the app reads no commit but the head.
- *
- * Named in the catalog rather than decided in the gate so each tag states its rule on its own
- * row, and the gate's `switch` over the rules stops compiling until it knows how to check a new
- * one. */
 export type LocationRule = "hunk" | "head" | "lines";
 
-/** One location a tag carries: which attribute spelt it (what a report quotes), what it read
- * as, and the rule it is held to. */
 export type LocatedAttribute = {
   attribute: string;
   location: TagLocation;
   rule: LocationRule;
 };
 
-/** The longest `title` a figure takes: a caption, not a paragraph. */
 const MAX_TITLE_LENGTH = 120;
 
-/** A callout's tone: what kind of aside it is. Four, because those are the asides a review
- * makes — a fact worth pausing on, a risk, a call the reader has to make, a question it leaves
- * open — and each is drawn in a tone the app already has (`components/document/Callout.tsx`).
- *
- * `decision` means what the reserved comment tag `decision` means (`shared/review.ts`'s
- * `RESERVED_TAGS`): a call the *reader* has to make — accept this trade-off or not, ship it or
- * ask for the other design. It used to mean "a choice the change made", which is the opposite
- * stance under the same word, so an agent writing both a `decision` comment and a `decision`
- * callout in one review meant two things and the reader could not tell which. A choice the
- * change already made is a fact about the change, and that is a `note`. */
 export const CALLOUT_TONES = ["note", "risk", "decision", "question"] as const;
 export type CalloutTone = (typeof CALLOUT_TONES)[number];
 
-/** The longest label a `<Chapter>` names: a layer's label is a heading, and a value longer
- * than a heading is a paragraph pasted into an attribute. */
 const MAX_CHAPTER_LABEL_LENGTH = 200;
 
-/** The catalog. Ordered as `rvw components` lists it. Adding a row here is adding a tag: the
- * renderer's record (`TagName` → component) stops compiling until it has a component for it,
- * and the docs, the gate's attribute check and the placement rule follow from the row. */
 export const DOCUMENT_TAGS = {
   Callout: {
     placement: "block",
@@ -329,23 +223,16 @@ export const DOCUMENT_TAGS = {
 
 export type TagName = keyof typeof DOCUMENT_TAGS;
 
-/** A tag's attributes once its schema has read them — a tone, not the string `"risk"`. */
 export type TagAttributes<N extends TagName> = z.output<(typeof DOCUMENT_TAGS)[N]["attributes"]>;
 
-/** A tag the catalog accepted: its name, and its attributes read. A union over the catalog, so
- * narrowing on `name` narrows the attributes with it. */
 export type DocumentTag = { [N in TagName]: { name: N; attributes: TagAttributes<N> } }[TagName];
 
-/** The catalog's names, in its order. */
 export const TAG_NAMES = Object.keys(DOCUMENT_TAGS) as TagName[];
 
 export function isTagName(name: string): name is TagName {
   return Object.hasOwn(DOCUMENT_TAGS, name);
 }
 
-/** One attribute as the parser saw it, before any schema: the four shapes JSX can spell, of
- * which only `literal` is legal here. Kept apart so the refusal can say which mistake it was
- * — `tone={x}` and `{...props}` are fixed differently from a misspelt tone. */
 export const RawAttribute = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("literal"), name: z.string(), value: z.string() }),
   z.object({ kind: z.literal("valueless"), name: z.string() }),
@@ -354,10 +241,6 @@ export const RawAttribute = z.discriminatedUnion("kind", [
 ]);
 export type RawAttribute = z.infer<typeof RawAttribute>;
 
-/** A tag as the parser saw it, before the catalog: everything `readTag` decides from, and
- * nothing that would need the tree. A zod schema rather than a bare type because the renderer
- * carries it through the hast tree as a string (`lib/document-tags.ts`) and reads it back —
- * a boundary, if a short one. `name` is null for a fragment (`<>…</>`). */
 export const RawTag = z.object({
   name: z.string().nullable(),
   placement: z.enum(["block", "inline"]),
@@ -366,13 +249,6 @@ export const RawTag = z.object({
 });
 export type RawTag = z.infer<typeof RawTag>;
 
-/** Why a tag is not one the app can draw. A closed union: the gate's sentence for each
- * (`describeProblem`) and the renderer's chip are compile-time obligations.
- *
- * `unknownTag` is kept apart from `htmlTag` because the two mean different things to the
- * renderer: a PascalCase name the catalog does not know is most likely a tag from a *newer*
- * catalog — the artifact is fine and this build is old — while a lowercase name is HTML, which
- * no version of the app draws. */
 export type TagIssue =
   | { kind: "unknownTag" }
   | { kind: "htmlTag" }
@@ -386,22 +262,12 @@ export type TagIssue =
   | { kind: "placement"; expected: TagPlacement }
   | { kind: "unexpectedChildren" };
 
-/** A tag read against the catalog: drawable, or the reason it is not — with the name as
- * written, which a chip and a report both quote. */
 export type TagReading =
   | { ok: true; tag: DocumentTag }
   | { ok: false; name: string | null; issue: TagIssue };
 
-/** The attribute names an author reaching for HTML habit tries first, refused with their own
- * reason (the app draws every tag) rather than as one more unrecognised key. */
 const STYLE_ATTRIBUTES = new Set(["class", "className", "style"]);
 
-/** A tag against the catalog — the one reading the gate and the renderer share, so a tag the
- * gate passes is a tag the app draws and one the app chips is one the gate refused (or one a
- * newer catalog wrote). Order of the checks is the order of the fixes: what the tag *is*,
- * then how its attributes are spelt, then what they say, then where it stands and what it
- * holds. Only the first issue is reported: a tag with a wrong name has no attributes worth
- * checking, and one round per tag keeps the report about the fix rather than its echoes. */
 export function readTag(raw: RawTag): TagReading {
   const fail = (issue: TagIssue): TagReading => ({ ok: false, name: raw.name, issue });
   if (raw.name === null) {
@@ -413,8 +279,6 @@ export function readTag(raw: RawTag): TagReading {
   const name = raw.name;
   const spec = DOCUMENT_TAGS[name];
 
-  // A Map, not assignments into `{}`: an attribute named `__proto__` assigned into a plain
-  // object hits the prototype setter and silently vanishes.
   const values = new Map<string, string>();
   for (const attribute of raw.attributes) {
     switch (attribute.kind) {
@@ -435,12 +299,6 @@ export function readTag(raw: RawTag): TagReading {
     }
   }
 
-  // An attribute the row does not name is refused here, by the row's own shape, rather than
-  // left to the strict schema: zod skips a `__proto__` key on purpose (so it cannot replace the
-  // result's prototype), which means `<Callout __proto__='x'>` passed a strict object clean —
-  // a hole in "no attribute the catalog does not name", and the gate's word against the
-  // renderer's for whatever a later row might read off the raw attributes. Zod's own
-  // unrecognized-key issue is dropped so the same name is not reported twice.
   const row = rowOf(name);
   const unknown = [...values.keys()].filter((key) => !Object.hasOwn(row.attributes.shape, key));
   const parsed = spec.attributes.safeParse(Object.fromEntries(values));
@@ -462,16 +320,9 @@ export function readTag(raw: RawTag): TagReading {
   if (children === "none" && raw.hasChildren) {
     return fail({ kind: "unexpectedChildren" });
   }
-  // `name` and `parsed` come from the same row, but TypeScript reads `DOCUMENT_TAGS[name]`
-  // over a union of names as a union of schemas and cannot correlate the two back into one
-  // `DocumentTag` arm — so the pairing this line makes is asserted rather than inferred.
   return { ok: true, tag: { name, attributes: parsed.data } as DocumentTag };
 }
 
-/** Every location a drawable tag carries, with the rule it is held to — what the gate places
- * against the diff. A `switch` with no `default`, so a row added to the catalog is a compile
- * error here until it says whether it names code (and an attribute that does is never left
- * unchecked because nobody remembered it was a location). */
 export function tagLocations(tag: DocumentTag): LocatedAttribute[] {
   switch (tag.name) {
     case "Callout":
@@ -491,12 +342,8 @@ export function tagLocations(tag: DocumentTag): LocatedAttribute[] {
   }
 }
 
-/** One layer a tag names by its label: which attribute spelt it, and the label as written. */
 export type NamedChapter = { attribute: string; label: string };
 
-/** Every layer a drawable tag names — what the gate holds to "exactly one layer carries this
- * label". A `switch` with no `default` for the reason `tagLocations` has none: a tag that names
- * a chapter cannot reach the page with the name unchecked because nobody listed it here. */
 export function tagChapters(tag: DocumentTag): NamedChapter[] {
   switch (tag.name) {
     case "Callout":
@@ -510,14 +357,8 @@ export function tagChapters(tag: DocumentTag): NamedChapter[] {
   }
 }
 
-/** One comment a tag names by its place: which attribute spelt it, and the place it read as. */
 export type NamedFinding = { attribute: string; location: TagLocation };
 
-/** Every comment a drawable tag names — what the gate holds to "exactly one comment's anchor
- * matches". A `switch` with no `default`, for `tagChapters`' reason. Kept apart from
- * `tagLocations` because a `<Finding>`'s place is not placed against the diff: it is matched
- * against the comments, which the gate already places on their own (a `<Finding>` of a comment
- * that has drifted is the comment's problem, reported once, as the comment's). */
 export function tagFindings(tag: DocumentTag): NamedFinding[] {
   switch (tag.name) {
     case "Callout":
@@ -531,27 +372,8 @@ export function tagFindings(tag: DocumentTag): NamedFinding[] {
   }
 }
 
-/** The anchor fields a comment is matched by — generic so the gate (the wire comments) and the
- * renderer (the app's `Comment`s, with ids) resolve a `<Finding>` by one rule. */
 type AnchoredComment = { file: string; side: string; startLine: number; endLine: number };
 
-/** The comments a `<Finding at>` names, by the one rule the gate refuses anything but exactly
- * one match of and the renderer links only exactly one of: the comments whose anchor is
- * **exactly** the place — same file as the comment names it, same side, same first and last line.
- *
- * Exact only, never overlap, because the renderer runs this rule again over the session's live
- * comments, and those are not the artifact's: the reader adds comments in the app and deletes
- * them, and an added comment is stamped exactly like an imported one, with no origin. Under an
- * overlap fallback a place the gate passed on overlap with comment A would, once the reader wrote
- * a comment on line 12, open the reader's comment instead; and a place that exactly named C
- * would, once the reader deleted C, quietly open the A that overlapped it. An exact anchor can
- * only lose its comment (the card falls quiet) or gain a twin (ambiguous, quiet too) — never be
- * captured by another. The authoring convenience overlap bought is kept by the gate instead:
- * a place that only overlaps comments is refused with their exact anchors to copy
- * (`findingUnresolved`'s `overlapping`). The file is compared as written, with no rename
- * folding: a comment's `file` is the author's own string, and a `<Finding>` is written by the
- * same author from the same artifact. No nearest guess — a card for a comment the author did not
- * name would send the reader to the wrong finding with the app's confidence. */
 export function findingMatches<T extends AnchoredComment>(
   comments: readonly T[],
   location: TagLocation,
@@ -566,9 +388,6 @@ export function findingMatches<T extends AnchoredComment>(
   );
 }
 
-/** The comments on a place's file and side whose lines overlap it — not a match (see
- * `findingMatches`), only what the gate offers an author whose `<Finding>` named lines
- * overlapping a comment's — inside it, around it or across its edge — rather than its anchor. */
 export function findingOverlaps<T extends AnchoredComment>(
   comments: readonly T[],
   location: TagLocation,
@@ -583,12 +402,6 @@ export function findingOverlaps<T extends AnchoredComment>(
   );
 }
 
-/** The layers a `<Chapter label>` names: those whose label is exactly it — no trimming, no case
- * folding, because the label is copied from the artifact and a near match the app guessed at
- * would be a link to a chapter the author may not have meant. Generic over the layer's shape so
- * the gate (the authored, nested layers, walked flat) and the renderer (the app's flat
- * `ReviewLayer`s) resolve a label by one rule: the gate refuses anything but exactly one match,
- * and the renderer links only exactly one. */
 export function chapterMatches<T extends { label: string }>(
   layers: readonly T[],
   label: string,
@@ -596,15 +409,10 @@ export function chapterMatches<T extends { label: string }>(
   return layers.filter((layer) => layer.label === label);
 }
 
-/** A row as the row type, widened from its literal: read off the `as const` catalog, a policy
- * no row uses yet (`children: "none"` today) would be a comparison TypeScript calls
- * impossible — and the check for it has to exist before the first row that needs it. */
 function rowOf(name: TagName): TagSpec {
   return DOCUMENT_TAGS[name];
 }
 
-/** One schema issue as a phrase that names the attribute it is about — zod's own message
- * already says what was wrong; the attribute is what the author has to find. */
 function attributeIssue(issue: z.core.$ZodIssue): string {
   const attribute = issue.path[0];
   return attribute === undefined ? issue.message : `${String(attribute)}: ${issue.message}`;

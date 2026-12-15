@@ -19,22 +19,6 @@ import { entryById } from "../entry-id";
 import { readReviewForReading, writeUnreadable, type ReviewOrigin } from "../review-findings";
 import { shownBlock } from "../shown-text";
 
-// `rvw brief <id> [<review>]` — one finding as a self-contained prompt for an agent that will fix
-// it: the standing instructions, the place, the claim, the evidence the review recorded, and the
-// code at the place. It is the app's Copy as Prompt for the same review opened at its reviewed
-// head, byte for byte: the same writer (`shared/comment-prompt.ts`) over the same projection, so a
-// finding handed to a fixer from the terminal and from the window reads the same. The two differ
-// once the branch has moved past that commit: the app re-derives its diff at the branch's head and
-// may cut other code, or mark the comment outdated, where `brief` still prints the reviewed code. That writer leaves `postable` out on purpose (it is
-// written to the change's author, and a fixer acts on the finding), so `brief` does too.
-//
-// The code is cut from the diff the review was written against: a draft's pinned commits (held to
-// its pins, as `rvw check` holds them), a written review's embedded patch, or its `base` to the
-// commit it records as reviewed — not its head as it is now, which `rvw check` places at, because
-// the prompt hands over the claim with the code the claim was made about, and its second rule tells
-// the fixer the tree may have moved on. A written review an older rvw wrote has no reviewed commit,
-// and its head is used.
-
 type BriefFlags = JsonFlags;
 
 type BriefReport = {
@@ -42,7 +26,6 @@ type BriefReport = {
   readonly id: string;
   readonly place: string;
   readonly prompt: string;
-  /** What reading a written review left out, present only when it left something out. */
   readonly leftOut?: ReviewLeftOut;
 };
 
@@ -125,8 +108,6 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
     this.process.exitCode = EXIT_READY;
     if (layout === null) {
       writeLeftOut(this, review.leftOut);
-      // Scrubbed for the terminal it may print to (`cli/shown-text.ts`); `--json` carries the
-      // prompt exact, byte for byte the app's.
       this.process.stdout.write(shownBlock(prompt));
     } else {
       const report: BriefReport = {
@@ -141,8 +122,6 @@ export const briefCommand = buildCommand<BriefFlags, [string, string | undefined
   },
 });
 
-/** The diff a review's findings were written against, and whether it is frozen (embedded, so
- * every anchor places, as the app reads it): a draft's pins, or a written review's reviewed diff. */
 type ReviewDiff =
   | { readonly ok: true; readonly patch: string; readonly frozen: boolean }
   | { readonly ok: false; readonly error: CliError };

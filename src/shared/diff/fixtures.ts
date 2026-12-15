@@ -1,8 +1,3 @@
-/** Real `git diff` output captured from a throwaway repo, covering every file status
- * the parser must handle and the hunk geometries anchoring must survive. Shared by the
- * parse tests and the dev-only browser preview states. */
-
-/** add + delete + modify + binary change + pure rename + second modify. */
 export const MULTI_STATUS_PATCH = `diff --git a/added.txt b/added.txt
 new file mode 100644
 index 0000000..c15acb9
@@ -53,7 +48,6 @@ index 9405325..91ac79b 100644
 +f
 `;
 
-/** Rename with a content edit (similarity < 100%). */
 export const RENAME_WITH_EDIT_PATCH = `diff --git a/newname.txt b/final.txt
 similarity index 75%
 rename from newname.txt
@@ -70,12 +64,6 @@ index f7010dd..7d0b036 100644
  line5
 `;
 
-/** Two binaries renamed *and* edited, plus a text edit. Captured with git's default
- * `core.quotePath`, which the app's own capture turns off but an imported artifact's
- * embedded patch can carry: the second file's path is octal-escaped and quoted, so its
- * `diff --git` header and its `rename to` line spell the name differently — and the
- * parser takes the latter, quotes and all. `String.raw` because `\303` is not a legal
- * escape in a template literal. */
 export const QUOTED_BINARY_RENAME_PATCH = String.raw`diff --git a/big-old.bin b/big-new.bin
 similarity index 99%
 rename from big-old.bin
@@ -97,10 +85,6 @@ index 8e27be7..f483c77 100644
 +text2
 `;
 
-/** Both rename shapes in one diff — a pure rename (no hunks at all) and a rename that
- * also edited a line (hunks over the *old* file's line numbers on the deletions side).
- * The anchoring case: a comment authored on either file's pre-rename path has to find
- * it under its new one. */
 export const RENAMES_PATCH = `diff --git a/src/old-edit.txt b/src/edit.txt
 similarity index 69%
 rename from src/old-edit.txt
@@ -121,11 +105,6 @@ rename from src/old-pure.txt
 rename to src/pure.txt
 `;
 
-/** One file, one modification hunk: new-file lines 8..16 carrying additions {11,12,13} against
- * old-file lines 8..14 carrying the deletion {11}, with three context lines either side. The
- * smallest geometry that exercises both sides' coordinates at once, so the anchor resolver, the
- * coverage universe, the snippet preview and the hunk walk are all proven against one fixture
- * rather than three that merely looked alike. */
 export const ONE_HUNK_PATCH = `diff --git a/src/foo.ts b/src/foo.ts
 index 7624304..9ec2034 100644
 --- a/src/foo.ts
@@ -143,13 +122,6 @@ index 7624304..9ec2034 100644
  ctx14
 `;
 
-/** Two files, one hunk each: `src/foo.ts` carries a modification hunk over new-file lines
- * 10..14 (additions {11,12,13}) against old-file lines 10..12 (deletion {11}), and
- * `src/bar.ts` a hunk over new-file lines 1..3 (addition {2}). The tools fixture: a comment
- * anchor, a layer range, and a description link all need somewhere real to place, and the
- * second file is what makes "this one placed, that one did not" provable — so the emit gate,
- * the validator, and the app's render path are proven against one diff rather than three
- * inlined copies that merely looked alike. */
 export const TWO_FILE_PATCH = `diff --git a/src/foo.ts b/src/foo.ts
 index 1111111..2222222 100644
 --- a/src/foo.ts
@@ -171,10 +143,6 @@ index 3333333..4444444 100644
  keep3
 `;
 
-/** One file, two hunks: additions/deletions 1..6 and 27..33, with lines 7..26 collapsed
- * between them. The anchoring case for hunk geometry rather than file status — hunks
- * render contiguously, separated only by a visual row, so a selection can reach across
- * the collapsed gap that no single hunk covers. */
 export const TWO_HUNKS_PATCH = `diff --git a/src/two-hunks.txt b/src/two-hunks.txt
 index b5c3d22..f6d80db 100644
 --- a/src/two-hunks.txt
@@ -198,7 +166,6 @@ index b5c3d22..f6d80db 100644
  line33
 `;
 
-/** Path with a space (git appends a tab after the +++ path). */
 export const SPACED_NAME_PATCH = `diff --git a/sp ace.txt b/sp ace.txt
 new file mode 100644
 index 0000000..587be6b
@@ -208,7 +175,6 @@ index 0000000..587be6b
 +x
 `;
 
-/** `fileCount` generated file additions of `linesPerFile` lines each — the many-files case. */
 export function buildManyFilesPatch(fileCount: number, linesPerFile: number): string {
   return Array.from({ length: fileCount }, (_, fileIndex) => {
     const name = `src/file-${String(fileIndex).padStart(2, "0")}.ts`;
@@ -229,9 +195,6 @@ export function buildManyFilesPatch(fileCount: number, linesPerFile: number): st
   }).join("");
 }
 
-/** One file, `hunkCount` hunks: line 10, 30, 50… each replaced, with no context, so hunk `n`
- * (from zero) is exactly line `10 + 20n` on both sides. The many-hunks case — a generated or
- * reformatted file — where a list of "every hunk" stops being a hint. */
 export function buildManyHunksPatch(hunkCount: number): string {
   const name = "src/many-hunks.ts";
   const hunks = Array.from({ length: hunkCount }, (_, index) => {
@@ -248,9 +211,6 @@ export function buildManyHunksPatch(hunkCount: number): string {
   ].join("\n");
 }
 
-/** One generated addition per named path. The numbered builder above produces one
- * flat shape (`src/file-NN.ts`); a preview that has to show how a list narrows real
- * paths needs names and directories of differing depth, so it names them itself. */
 export function buildPathsPatch(paths: readonly string[], linesPerFile: number): string {
   return paths
     .map((path, fileIndex) => {
@@ -272,7 +232,6 @@ export function buildPathsPatch(paths: readonly string[], linesPerFile: number):
     .join("");
 }
 
-/** A single-file addition of `lineCount` generated lines — the huge-file case. */
 export function buildHugeAdditionPatch(lineCount: number): string {
   const lines = Array.from({ length: lineCount }, (_, index) => `+const value${index} = ${index};`);
   return [
@@ -287,11 +246,6 @@ export function buildHugeAdditionPatch(lineCount: number): string {
   ].join("\n");
 }
 
-/** A function moved whole from one file to another, and re-indented on the way — the case
- * move detection exists for. The deleted run is `src/moved-from.ts` old-file lines 3..10
- * (seven lines of function plus the blank after it); the added run is `src/moved-to.ts`
- * new-file lines 3..10, the same lines at four-space indentation. Whitespace is the only
- * difference, which is what makes this fixture prove the normalization rather than assume it. */
 export const MOVED_BLOCK_PATCH = `diff --git a/src/moved-from.ts b/src/moved-from.ts
 index 1111111..2222222 100644
 --- a/src/moved-from.ts
@@ -330,11 +284,6 @@ index 3333333..4444444 100644
  }
 `;
 
-/** Two moves that are not the same thing. `src/reorder.ts` really moves a function past the
- * one below it — old-file lines 1..4 leave, new-file lines 5..8 arrive, and the two spans do
- * not overlap. `src/reindented.ts` only re-indents three lines where they stand: a perfect
- * line-for-line match from `2..4` to `2..4`, which is a true statement and a useless one, and
- * is what the in-place rule exists to throw away. */
 export const IN_FILE_MOVE_PATCH = `diff --git a/src/reindented.ts b/src/reindented.ts
 index 5555555..6666666 100644
 --- a/src/reindented.ts
@@ -372,10 +321,6 @@ index 7777777..8888888 100644
  };
 `;
 
-/** Two independent rewrites that happen to share their first three lines and their last two —
- * the coincidence the thresholds have to refuse. Each side is an eleven-line run, so the
- * three-line preamble is 27% of the shorter block and fails the coverage rule, and the
- * two-line `return merged; }` tail is below the three-line floor. Nothing here is a move. */
 export const NEAR_MISS_MOVE_PATCH = `diff --git a/src/near-a.ts b/src/near-a.ts
 index 9999999..aaaaaaa 100644
 --- a/src/near-a.ts
@@ -414,12 +359,6 @@ index bbbbbbb..ccccccc 100644
  
 `;
 
-/** `fileCount` files that each delete `linesPerFile` lines and add `linesPerFile` lines, where
- * file N adds exactly what file N-1 deleted — a diff that is nothing *but* moves, which is the
- * shape that makes move detection work hardest: every seed finds a candidate and every
- * candidate extends the whole way. The generated text is unique per source file, so the seed
- * index stays honest rather than collapsing under `MAX_SEED_OCCURRENCES`. Used to measure the
- * detection cost rather than assume it. */
 export function buildMovedLinesPatch(fileCount: number, linesPerFile: number): string {
   const body = (fileIndex: number): string[] =>
     Array.from(
@@ -444,12 +383,6 @@ export function buildMovedLinesPatch(fileCount: number, linesPerFile: number): s
   }).join("");
 }
 
-/** One change to `src/loop.c`, diffed twice from the same two commits: once with
- * `--diff-algorithm=myers` (git's default) and once with `--diff-algorithm=histogram`. Captured
- * from a throwaway repo. Myers aligns it as two hunks — new-file lines 7..13 and 18..27 — and
- * histogram as one, 7..27, so new-file lines 14..17 are context in one diff and collapsed away
- * in the other. The hunk-boundary case for checking a review against the code host's diff: a
- * reader whose `diff.algorithm` differs from the host's sees lines the host has no hunk for. */
 export const MYERS_PATCH = `diff --git a/src/loop.c b/src/loop.c
 index fe91b24..9f12e17 100644
 --- a/src/loop.c
@@ -480,8 +413,6 @@ index fe91b24..9f12e17 100644
  int g() {
 `;
 
-/** `MYERS_PATCH`'s change, aligned by `--diff-algorithm=histogram`: one hunk over new-file
- * lines 7..27. */
 export const HISTOGRAM_PATCH = `diff --git a/src/loop.c b/src/loop.c
 index fe91b24..9f12e17 100644
 --- a/src/loop.c
@@ -524,10 +455,6 @@ index fe91b24..9f12e17 100644
  int g() {
 `;
 
-/** A pull request's diff as the code host shows it — against the base branch as it is now.
- * Captured from a throwaway repo: `main` gained a commit (`src/config.ts`, and line 2 of
- * `src/list.txt`) after which the pull request branched and changed lines 5 and 18 of
- * `src/list.txt`. `git diff main...pr`: one file, two hunks, new-file lines 2..8 and 15..20. */
 export const STALE_BASE_HOST_PATCH = `diff --git a/src/list.txt b/src/list.txt
 index 12f810b..fb1cdf0 100644
 --- a/src/list.txt
@@ -551,10 +478,6 @@ index 12f810b..fb1cdf0 100644
  line 20
 `;
 
-/** The same pull request diffed against a *stale* local `main` that never fetched that commit:
- * the merge base moves back, so the diff also carries `main`'s own change — all of
- * `src/config.ts`, and line 2 of `src/list.txt`, which widens the first hunk to new-file lines
- * 1..8. `git diff stale-main...pr` from the same repo as `STALE_BASE_HOST_PATCH`. */
 export const STALE_BASE_LOCAL_PATCH = `diff --git a/src/config.ts b/src/config.ts
 index 982290e..181bbd0 100644
 --- a/src/config.ts
@@ -588,11 +511,6 @@ index c4352f8..fb1cdf0 100644
  line 20
 `;
 
-/** A pull request's diff exactly as GitHub's API returned it (`jackfrued/Python-100-Days#1207`,
- * fetched 2026-10-03): one file whose name is outside ASCII, so GitHub — like git with its
- * default `core.quotePath` — writes it C-quoted with octal escapes in every header line. The
- * parser keeps the escapes (`git-path.ts` says how), so the name it reports is not the name a
- * reader sees. `String.raw` because `\345` is not a legal escape in a template literal. */
 export const QUOTED_PATH_HOST_PATCH = String.raw`diff --git "a/Day01-20/11.\345\270\270\347\224\250\346\225\260\346\215\256\347\273\223\346\236\204\344\271\213\345\255\227\347\254\246\344\270\262.md" "b/Day01-20/11.\345\270\270\347\224\250\346\225\260\346\215\256\347\273\223\346\236\204\344\271\213\345\255\227\347\254\246\344\270\262.md"
 index 38e2ffc807..3bc7023f20 100755
 --- "a/Day01-20/11.\345\270\270\347\224\250\346\225\260\346\215\256\347\273\223\346\236\204\344\271\213\345\255\227\347\254\246\344\270\262.md"
@@ -608,8 +526,6 @@ index 38e2ffc807..3bc7023f20 100755
  
 `;
 
-/** `QUOTED_PATH_HOST_PATCH`'s change as this app captures it, with `core.quotePath` off: the
- * same hunk under the plain UTF-8 name, `Day01-20/11.常用数据结构之字符串.md`. */
 export const QUOTED_PATH_LOCAL_PATCH = `diff --git a/Day01-20/11.常用数据结构之字符串.md b/Day01-20/11.常用数据结构之字符串.md
 index 38e2ffc807..3bc7023f20 100755
 --- a/Day01-20/11.常用数据结构之字符串.md

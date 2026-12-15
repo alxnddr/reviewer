@@ -13,24 +13,8 @@ import {
   type IdentifiedLayer,
 } from "../review-findings";
 
-// `rvw show [<review>]` — a review's findings, one line each, so an agent addressing them reads
-// a dozen lines instead of a dozen files: the id it names a finding by (`rvw brief 010`), the
-// severity, the place spelled as a finding's `at:` is written, and the claim the body opens
-// with (`findingClaim`, the reading the app's `<Finding>` card shows). Then the layers as an
-// outline: each one's id (`010`, the one `rvw add layer --after` takes; a child's under its
-// parent's, `010/010`), its ordinal as the gate names it in a problem (`layer 1.2`), and how many
-// ranges it holds — the shape of the walkthrough, without its prose.
-//
-// It reads any form (`cli/review-findings.ts`), and with no path the draft `rvw check` reads. It
-// judges nothing and runs no git: whether the anchors still place is `rvw check`'s question. A
-// draft is listed while it is being written — what of it reads, then one line counting the
-// problems `check` would list — because an agent asks for the list mid-draft, before `rvw init`'s
-// empty title is filled in. Any other form that does not read is exit 1 with its problems, as
-// `check` prints them.
-
 type ShowFlags = JsonFlags;
 
-/** One finding as `--json` gives it: the place spelled as text output spells it. */
 type ShownFinding = {
   readonly id: string;
   readonly place: string;
@@ -39,8 +23,6 @@ type ShownFinding = {
   readonly claim: string;
 };
 
-/** One layer, flattened depth first: its id (`010/020`), ordinal (`1.2`), label, and how many
- * ranges it holds. */
 type ShownLayer = {
   readonly id: string;
   readonly ordinal: string;
@@ -53,9 +35,7 @@ type ShowReport = {
   readonly review: string;
   readonly findings: readonly ShownFinding[];
   readonly layers: readonly ShownLayer[];
-  /** A draft's problem count, present only when it has some. */
   readonly problems?: number;
-  /** What reading a written review left out, present only when it left something out. */
   readonly leftOut?: ReviewLeftOut;
 };
 
@@ -144,12 +124,8 @@ function outline(layers: readonly IdentifiedLayer[], prefix: string): ShownLayer
   });
 }
 
-/** How much of a finding's claim a row of the text form prints: about a terminal line and a half,
- * enough to tell one finding from the next. `--json` carries the claim whole. */
 const MAX_SHOWN_CLAIM = 160;
 
-/** The text form: the findings in columns, then the outline under `layers:`. Columns are padded
- * to the longest cell in them, so the claims start in one column and read down. */
 function showText(report: ShowReport): string {
   const { findings, layers } = report;
   const lines: string[] = [];

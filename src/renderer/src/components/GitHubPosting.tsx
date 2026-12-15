@@ -17,45 +17,6 @@ import { RailFoot } from "@/components/rail";
 import { usePostSheetStore } from "@/stores/post-sheet";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
-// The review-level half of posting comments to a pull request (Layer C), in the rail: one way
-// into the Post to GitHub sheet (`PostSheet.tsx`) with the number of comments ready to go, and
-// what posting is doing or why it cannot. Beside it, the one question a moved pull request
-// raises. The per-card half — Post, the state — is `CommentPostable`'s.
-//
-// **One button, not two.** The foot used to carry Post all (N), which sent the batch unseen, and
-// Open on GitHub once a draft was pending. Both moved into the sheet: its Post N sends what the
-// reader has just read, row by row, and Submit review… sits in its footer beside the pending
-// count. The overview's pending line opens the same panel, so the rail no longer repeats it, and a
-// foot of two chrome buttons became one that says where it goes and how many are waiting.
-//
-// **Why the foot of the Comments section.** `rail.tsx` already has the vocabulary: a `RailFoot` is
-// "the line under a list: how far through it you are, how to select more of it", and an action
-// over that very list is exactly that. The section bar's `action` slot was the
-// other candidate and is already the agent-bound action (Copy all as prompt): two actions bound
-// for two different readers — the agent and the PR's author — side by side on one 36px bar would
-// read as one kind of thing. A floating control over the diff (the doc-return pill's place) was
-// the third, and is wrong for a reason of its own: the batch spans the whole review, and a pill
-// would claim the bottom of the pane the comment stepper already shares. So the foot, drawn under
-// the list whether the list is open or folded — the reader marks cards in the diff, often with
-// the list folded, and the count has to be where they will look for it — and only while there is
-// something to say.
-//
-// **When the button is drawn**: while the window can post here and some comment has text for the
-// author, or while something is already on GitHub (the sheet is where a pending draft is removed
-// and the review finished). Without a way to post and with nothing on GitHub, the foot is one
-// quiet line that links to Settings ▸ GitHub, rather than a door to a sheet that could only say
-// the same.
-//
-// **What the foot says** is `PostingStatus`, the lines the sheet draws over its list too: a post
-// on its way, the failure that stopped one and where its comments stand on GitHub (`stoppedLine`),
-// the states not checked against GitHub just now, and why there is no Post. After a refused
-// sign-in that is one sentence, not two (`blockedSaysMore`).
-//
-// **The head-moved question is a dialog**, not a line in the foot: Post on a card can raise it
-// with the rail put away (⌘B), and it is the one moment the app asks before posting. A post from
-// the sheet raises the same one, over the sheet.
-
-/** The foot under the Comments section — or nothing, when there is nothing to post or say. */
 export function PostingFoot(): ReactElement | null {
   const view = usePostingView();
   const open = usePostSheetStore((state) => state.open);
@@ -70,8 +31,6 @@ export function PostingFoot(): ReactElement | null {
   }
   const ready = sheet.readyCount;
   return (
-    // A sentence takes a line of its own above the button: at the rail's width a sentence beside
-    // it would leave each a word wide.
     <RailFoot className="flex-wrap">
       <PostingStatus view={view} lineClassName="w-full" />
       {entry && (
@@ -104,7 +63,6 @@ export function PostingFoot(): ReactElement | null {
   );
 }
 
-/** "The pull request has moved on. Post anyway?", for the session on screen. */
 export function HeadMovedDialog(): ReactElement {
   const question = useReviewStore((state) => selectActiveSlice(state)?.posting.headMoved ?? null);
   const reviewedHead = useReviewStore(

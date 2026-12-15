@@ -13,11 +13,6 @@ import {
   type PullRequest,
 } from "./pull-request";
 
-// The spellings of a pull request and of a github.com remote. Every accepted spelling is
-// asserted to the exact value it names, and every refusal to the code it is refused with,
-// because the CLI composes a different sentence for each code and a refusal that drifted from
-// `notGitHub` to `unparseable` would tell a GitLab user to fix a typo they did not make.
-
 const PR: PullRequest = { host: "github.com", owner: "acme", repo: "widgets", number: 42 };
 
 describe("parsePullRequestArg", () => {
@@ -36,12 +31,9 @@ describe("parsePullRequestArg", () => {
       "https://github.com/acme/widgets/pull/42/files/0123abc",
       "https://github.com/acme/widgets/pull/42/changes/0123abc..4567def",
       "https://github.com/acme/widgets/pull/42/commits/0123456789abcdef0123456789abcdef01234567",
-      // A token in the userinfo is skipped, and one holding an `@` does not fool the host.
       "https://user:p@ss@github.com/acme/widgets/pull/42",
-      // The pastes that lose their scheme.
       "github.com/acme/widgets/pull/42",
       "www.github.com/acme/widgets/pull/42/files",
-      // `.git` off the repo, as the remote parse does, so the two compare like with like.
       "https://github.com/acme/widgets.git/pull/42",
     ]) {
       expect(parsePullRequestArg(url), url).toEqual({
@@ -110,10 +102,8 @@ describe("parsePullRequestArg", () => {
       "https://github.com/acme/widgets/pull/0",
       "https://github.com/acme/../pull/42",
       "ssh://github.com/acme/widgets/pull/42",
-      // Empty segments are refused, not collapsed into a pull request.
       "https://github.com//acme//widgets//pull//42",
       "https://github.com/acme/widgets/pull//42",
-      // Nothing after the number but a known tab and, under it, one commit or range.
       "https://github.com/acme/widgets/pull/42/../../../x",
       "https://github.com/acme/widgets/pull/42/./files",
       "https://github.com/acme/widgets/pull/42/conversation",
@@ -121,7 +111,6 @@ describe("parsePullRequestArg", () => {
       "https://github.com/acme/widgets/pull/42/files/0123abc/more",
       "https://github.com/./widgets/pull/42",
       "https://github.com/acme/./pull/42",
-      // An explicit port is not how anyone reaches github.com's pages.
       "https://github.com:443/acme/widgets/pull/42",
       "https://github.com:8443/acme/widgets/pull/42",
       "ftp.github.com/acme/widgets/pull/42",
@@ -203,7 +192,6 @@ describe("ssh host aliases", () => {
 
   it("names the host of an ssh remote that is not one of GitHub's own, exactly as written", () => {
     expect(sshAliasOf("git@github.com-work:acme/widgets.git")).toBe("github.com-work");
-    // ssh matches `Host` patterns case-sensitively, so the alias is asked about as git hands it.
     expect(sshAliasOf("GitHub.com-Work:acme/widgets")).toBe("GitHub.com-Work");
     expect(sshAliasOf("ssh://git@work-gh:2222/acme/widgets.git")).toBe("work-gh");
     expect(sshAliasOf("git+ssh://git@work-gh/acme/widgets.git")).toBe("work-gh");
@@ -245,8 +233,6 @@ describe("ssh host aliases", () => {
       ok: false,
       reason: "notGitHub",
     });
-    // ssh's answer for `github.com-work` is not an answer for `GitHub.com-Work`, which ssh would
-    // match against its `Host` lines as written.
     expect(parseGitHubRemote("ssh://git@GitHub.com-Work/acme/widgets", WORK)).toEqual({
       ok: false,
       reason: "notGitHub",
@@ -257,7 +243,6 @@ describe("ssh host aliases", () => {
         new Map([["github.com-work", "gitlab.com"]]),
       ),
     ).toEqual({ ok: false, reason: "notGitHub" });
-    // An https URL's host is the host: ssh's configuration has no say over it.
     expect(parseGitHubRemote("https://github.com-work/acme/widgets.git", WORK)).toEqual({
       ok: false,
       reason: "notGitHub",
@@ -301,7 +286,6 @@ describe("redactUrlCredentials", () => {
     expect(redactUrlCredentials("from https://u:p@ss@github.com/a and ssh://me:pw@h/x")).toBe(
       "from https://github.com/a and ssh://h/x",
     );
-    // A `/` in the password: over-redacted rather than leaked.
     expect(redactUrlCredentials("https://u:p/w@github.com/a/b")).toBe("https://github.com/a/b");
     expect(redactUrlCredentials("https://github.com:443/a/b@c")).toBe(
       "https://github.com:443/a/b@c",
@@ -322,7 +306,6 @@ describe("redactUrlCredentials", () => {
 
 describe("pullRequestRef", () => {
   it("namespaces the fetched head by owner and repository, lowercased", () => {
-    // A fork's #12 and its upstream's #12 live in one checkout and must not share a ref.
     expect(pullRequestRef({ host: "github.com", owner: "Acme", repo: "Widget", number: 12 })).toBe(
       "refs/rvw/pr/acme/widget/12",
     );
@@ -332,8 +315,6 @@ describe("pullRequestRef", () => {
   });
 
   it("encodes every dot, so names git refuses as ref components still make a ref", () => {
-    // A leading dot, a `.lock` suffix and a double dot are each a `git check-ref-format`
-    // refusal (`fatal: invalid refspec`) and each a valid GitHub repository name.
     const ref = (repo: string) =>
       pullRequestRef({ host: "github.com", owner: "acme", repo, number: 7 });
     expect(ref(".github")).toBe("refs/rvw/pr/acme/%2egithub/7");

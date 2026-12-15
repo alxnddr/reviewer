@@ -24,7 +24,6 @@ describe("expandPrompt", () => {
   });
 
   it("expands a template written before {history} existed exactly as it did then", () => {
-    // The default as it stood before the history sentence, as a reader may have kept it.
     const kept =
       '/code-review PR {pr} in {worktree} against {base} — then present the findings using the rvw CLI with --pr {pr} --repo "{worktree}" --base {base}.';
     expect(expandPrompt(kept, VALUES)).toBe(

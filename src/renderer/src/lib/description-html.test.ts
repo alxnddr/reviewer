@@ -3,10 +3,6 @@ import type { Root, RootContent } from "mdast";
 import { parseMarkdown } from "../../../shared/markdown";
 import { descriptionHtmlAsProse } from "./description-html";
 
-// A pull request description's raw HTML, read as the prose it shows: what each kind of tag
-// becomes, what is dropped with its content, and what is never touched because it is code.
-
-/** A node as the test compares it: its type and content, without where it sat in the source. */
 type Shape = {
   type: string;
   value?: string;
@@ -30,7 +26,6 @@ function shape(node: RootContent | Root): Shape {
   return out;
 }
 
-/** The description's blocks after the transform. */
 function blocks(markdown: string): Shape[] {
   const tree = parseMarkdown(markdown);
   descriptionHtmlAsProse(tree);

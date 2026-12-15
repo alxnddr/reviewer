@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Comment } from "../../../shared/review";
 import { findingTarget } from "./finding-link";
 
-// Where a `<Finding>` card goes and what it says, short of React: the catalog's matching rule
-// read over the app's comments.
-
 function comment(id: string, startLine: number, endLine: number, body = "**Claim**"): Comment {
   return {
     id: `c0000000-0000-4000-8000-00000000000${id}`,
@@ -35,15 +32,11 @@ describe("findingTarget", () => {
     expect(findingTarget([], at(12, 12))).toBeNull();
   });
 
-  // The session's comments are not the artifact's: the reader adds and deletes them in the app,
-  // and an added one carries no origin. Neither may move a card to a comment the author did not
-  // name — it may only fall quiet.
   it("is not captured by a comment the reader adds inside the named one's lines", () => {
     const added = comment("4", 12, 12);
     expect(findingTarget([comment("1", 10, 14), added], at(10, 14))?.id).toBe(
       comment("1", 10, 14).id,
     );
-    // A twin of the named anchor makes the place ambiguous: quiet, not a guess between them.
     expect(findingTarget([comment("1", 10, 14), comment("5", 10, 14)], at(10, 14))).toBeNull();
   });
 

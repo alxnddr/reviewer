@@ -63,7 +63,6 @@ describe("outsideDiffPaths", () => {
   it("cannot tell outside the diff from not shown before the diff loads, or on a narrowed session", () => {
     expect(outsideDiffPaths({ phase: "loading" })).toBeNull();
     expect(outsideDiffPaths({ phase: "unavailable" })).toBeNull();
-    // A file changed only in the commits left out is missing here without being unchanged.
     expect(outsideDiffPaths({ phase: "loaded", files, whole: false })).toBeNull();
   });
 });
@@ -96,8 +95,6 @@ describe("planSlice", () => {
     expect(planSlice({ phase: "unavailable" }, "src/foo.ts", at)).toEqual({ kind: "unavailable" });
   });
 
-  // A narrowed session's hunks are numbered against its subrange, not the range the gate placed
-  // against: a hunk that covers the span may hold another version's lines under those numbers.
   it("says unavailable on a narrowed diff, even where one of its hunks covers the span", () => {
     expect(planSlice({ phase: "loaded", files, whole: false }, "src/foo.ts", at)).toEqual({
       kind: "unavailable",
@@ -266,8 +263,6 @@ describe("compareSource", () => {
     });
   });
 
-  // `planSlice`'s narrowed case: the subrange's hunks cover both spans here, but their numbers
-  // are not the authored ones — so the new side is read at the head and the old side nowhere.
   it("reads nothing from a narrowed diff: the new side at the head, the old side unavailable", () => {
     const narrowed = { ...loaded, whole: false };
     expect(compareSource(narrowed, "src/foo.ts", at)).toEqual({ kind: "head" });
@@ -380,8 +375,6 @@ describe("planCompare", () => {
   });
 });
 
-// A reservation is read off the authored range, which an ungated artifact can make as long as a
-// safe integer: every loading arm stops at the ceiling rather than reserving billions of pixels.
 describe("reservations for an ungated range", () => {
   const huge = { side: "additions" as const, startLine: 1, endLine: 99_999_999 };
   const source = { repoPath: "/repo", ref: "main" };

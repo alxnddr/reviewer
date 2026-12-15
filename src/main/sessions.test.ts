@@ -36,8 +36,6 @@ function localSource(path: string): SessionSource {
   return { kind: "local", repo: { path, name: "repo" } };
 }
 
-/** The artifact an opened review was read from — identity the store only stores, so any
- * stable path serves. */
 const REVIEW_PATH = "/reviews/app-main-abc.reviewer.json";
 
 function persistedSession(overrides: Partial<Session> = {}): Session {
@@ -71,8 +69,6 @@ describe("createSessionStore", () => {
     const first = createSessionStore({ directory: dir });
 
     const created = first.create(localSource("/repos/a"));
-    // Both modes' inputs at once: a restart must hand back the branch pair AND
-    // the SHA-anchored brush, whatever mode is driving.
     const mutated: Session = {
       ...created,
       base: "main",
@@ -134,14 +130,10 @@ describe("createSessionStore", () => {
     });
     store.flush();
 
-    // The repo the open path seated it on becomes the session source, while the origin keeps
-    // the path the artifact named; comments and layers ride along.
     expect(created.source).toEqual({ kind: "local", repo: { path: "/work/app", name: "app" } });
     expect(created.reviewOrigin?.repo).toEqual({ path: "/repos/app", name: "app" });
     expect(created.comments).toEqual(review.comments);
     expect(created.layers).toEqual(review.layers);
-    // The pin the open path decided is stored as given, without touching the branch/commit
-    // pickers (they stay at their null defaults).
     expect(created.reviewDiff).toEqual({ kind: "refs", base: "main", head: "a".repeat(40) });
     expect(created.base).toBeNull();
     expect(created.commitSelection).toBeNull();
@@ -173,8 +165,6 @@ describe("createSessionStore", () => {
     });
     store.flush();
 
-    // Which pin a review gets is the open path's decision (`pinReview`); the store keeps it
-    // verbatim, and keeps the refs a frozen pin drops on the origin, so export still has them.
     expect(created.reviewDiff).toEqual({
       kind: "frozenPatch",
       patch: "diff --git a/src/a.ts b/src/a.ts\n",
@@ -184,7 +174,6 @@ describe("createSessionStore", () => {
   });
 
   it("keeps what the open left out of a file on the origin, through a relaunch", () => {
-    // The line on the overview reads it from here, and a relaunch does not read the file again.
     const dir = makeStoreDir();
     const leftOut = { fields: ["focus", "visual"], moreFields: 0, wholeFileRanges: 2 };
     const review: ImportedReview = {
@@ -215,8 +204,6 @@ describe("createSessionStore", () => {
   });
 
   it("loads a review session written before the left-out record, with nothing left out", () => {
-    // The origin as 0.6.0 and d5fdf13 persisted it: no `leftOut` key. It parses strictly, so
-    // the session keeps its origin rather than falling to the salvage tier.
     const dir = makeStoreDir();
     const session = {
       id: "22222222-2222-4222-8222-222222222222",
@@ -272,7 +259,6 @@ describe("createSessionStore", () => {
     const dir = makeStoreDir();
     const valid = persistedSession({ source: localSource("/repos/a") });
     const alsoValid = persistedSession({ source: localSource("/repos/b") });
-    // A relative repo path fails the RepoPath schema — identity damage, dropped.
     const invalid = persistedSession({ source: localSource("not/absolute") });
     writeEnvelope(dir, {
       version: 1,
@@ -311,9 +297,6 @@ describe("createSessionStore", () => {
     });
 
     const store = createSessionStore({ directory: dir });
-    // The sessions survive and untampered fields keep their values; the
-    // tampered refs are absent, so nothing ref-shaped is left to ever hand to
-    // a git spawn.
     expect(store.list()).toEqual({
       sessions: [
         { ...flagRef, base: null },
@@ -331,13 +314,10 @@ describe("createSessionStore", () => {
 
     const mutated: Session = { ...created, scrollTop: 777 };
     store.update(mutated);
-    // Still inside the debounce window: the disk copy predates the update.
     expect(readStoreFile(dir).sessions).toEqual([created]);
 
     let onDiskAtTermination: SessionStoreFile | null = null;
     const gitRunner = {
-      // Reading the file here proves the ordering: with the flush after (or
-      // missing), the store file would still hold the pre-update state.
       terminateAll: (): void => {
         onDiskAtTermination = readStoreFile(dir);
       },
@@ -361,7 +341,6 @@ describe("createSessionStore", () => {
 
     const created = store.create(localSource("/repos/a"));
     store.flush();
-    // The fresh write landed in a new file; the future build's data survives.
     expect(readStoreFile(dir).sessions).toEqual([created]);
     expect(JSON.parse(readFileSync(`${storeFilePath(dir)}.newer`, "utf8"))).toEqual(futureEnvelope);
   });
@@ -369,7 +348,6 @@ describe("createSessionStore", () => {
   it("migrates a v1 store file, defaulting comments and layers to empty", () => {
     const dir = makeStoreDir();
     const id = randomUUID();
-    // A genuine v1 session predates the review fields — they are simply absent.
     const v1Session = {
       id,
       source: localSource("/repos/a"),
@@ -395,8 +373,6 @@ describe("createSessionStore", () => {
     };
     expect(store.list()).toEqual({ sessions: [migrated], activeSessionId: id });
 
-    // The v1 literal is superseded, not left beside v2: the next write rewrites
-    // the whole file under the current envelope.
     store.update({ ...migrated, scrollTop: 12 });
     store.flush();
     expect(readStoreFile(dir).version).toBe(2);
@@ -413,8 +389,6 @@ describe("createSessionStore", () => {
     });
 
     const store = createSessionStore({ directory: dir });
-    // The neighbour is untouched, the damaged session keeps its id/source and
-    // every valid view field, and only the broken comments reset to [].
     expect(store.list()).toEqual({
       sessions: [healthy, { ...damaged, comments: [] }],
       activeSessionId: damaged.id,
@@ -424,9 +398,6 @@ describe("createSessionStore", () => {
   it("salvages a session whose comments array holds a malformed comment, never blocking startup", () => {
     const dir = makeStoreDir();
     const damaged = persistedSession({ source: localSource("/repos/b"), scrollTop: 42 });
-    // A comment missing its body (schema requires a non-empty one) — corrupt
-    // element inside an otherwise well-formed array. The field resets to [] per
-    // the view-state salvage tier rather than dropping the whole session.
     writeEnvelope(dir, {
       version: 2,
       sessions: [

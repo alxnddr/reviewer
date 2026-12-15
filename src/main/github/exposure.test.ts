@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { EXPOSING_SWITCHES } from "../../shared/github-posting";
 import { exposingSwitches } from "./exposure";
 
-// Which launches expose the running app: a packaged app started with a debugging, network-logging
-// or traffic-redirecting switch (or `SSLKEYLOGFILE`) — never an unpackaged one, where a developer
-// means to have them.
-
 const NONE = {
   hasSwitch: () => false,
   argv: ["/Applications/Reviewer.app/Contents/MacOS/Reviewer"],

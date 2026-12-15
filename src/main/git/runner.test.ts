@@ -6,9 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createProcessRunner } from "./process-runner";
 import { createGitRunner, type GitRunnerDefaults, type GitRunOptions } from "./runner";
 
-/** The engine running a program of the test's choosing — a stand-in for git that never exits, or
- * a shell that starts a child of its own. The launcher is the seam: product code cannot build
- * one, because only the files `never-submit.test.ts` names may import `child_process`. */
 function engineRunning(binary: string, defaults: GitRunnerDefaults = {}) {
   const engine = createProcessRunner(
     (args, { cwd, env, detached }) =>
@@ -35,7 +32,6 @@ describe("createGitRunner", () => {
   const runner = createGitRunner();
 
   it("captures stdout of a successful run", async () => {
-    // stdin is closed, so this is the empty blob's name.
     const result = await runner.run({ cwd: workDir, subcommand: "hash-object", args: ["--stdin"] });
     expect(result).toEqual({ ok: true, stdout: "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\n" });
   });
@@ -96,8 +92,6 @@ describe("createGitRunner", () => {
   });
 
   it("takes a detached child's whole process group down on a timeout", async () => {
-    // The shell stands in for git, the backgrounded sleep for the ssh it would have started:
-    // killing the leader alone would leave the sleep running for its full 30 seconds.
     const shellRunner = engineRunning("/bin/sh");
     const pidFile = join(workDir, "helper.pid");
     const result = await shellRunner.run({
@@ -125,7 +119,6 @@ describe("createGitRunner", () => {
     });
     setTimeout(() => controller.abort(), 100);
     expect(await running).toEqual({ ok: false, failure: { code: "cancelled" } });
-    // Already aborted: nothing is spawned at all.
     expect(
       await runner.run({
         cwd: workDir,
@@ -140,7 +133,6 @@ describe("createGitRunner", () => {
   });
 
   it("lets a timed-out child clean up on SIGTERM before anything harder", async () => {
-    // The trap is git's own cleanup in miniature: it runs on SIGTERM and never on SIGKILL.
     const shellRunner = engineRunning("/bin/sh", { killGraceMs: 2_000 });
     const marker = join(workDir, "cleaned-up");
     const controller = new AbortController();
@@ -181,8 +173,6 @@ describe("createGitRunner", () => {
   });
 
   it("reports a cwd that is a file as cwdMissing, never a synchronous throw", async () => {
-    // spawn throws ENOTDIR *synchronously* for this one, which would escape the
-    // promise contract every caller relies on.
     const filePath = join(workDir, "not-a-dir.txt");
     writeFileSync(filePath, "contents\n");
     const result = await runner.run({
@@ -194,7 +184,6 @@ describe("createGitRunner", () => {
   });
 
   it("refuses, at runtime too, a subcommand or a -c set it does not name", async () => {
-    // What a value typed `any` would carry past the types: the reader's credential helper.
     const forged: unknown = JSON.parse('{"subcommand":"credential","args":["fill"]}');
     const request = { cwd: workDir, ...(forged as { subcommand: "config"; args: string[] }) };
     await expect(runner.run(request)).rejects.toThrow("git credential is not a command main runs");

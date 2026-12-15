@@ -4,9 +4,6 @@ import { stubBridge } from "./__fixtures__/bridge";
 import { connectedAs, NOT_INSTALLED } from "./__fixtures__/github";
 import { createGitHubStore } from "./github";
 
-// The GitHub status store's logic beyond passing main's answer through: answering, for every ask,
-// whether gh is now signed in as someone it was not; and keeping only the latest ask's answer.
-
 afterEach(() => {
   vi.unstubAllGlobals();
 });

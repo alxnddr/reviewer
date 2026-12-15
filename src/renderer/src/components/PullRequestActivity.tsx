@@ -39,33 +39,6 @@ import {
 } from "@/lib/pull-request-activity";
 import { cn } from "@/lib/utils";
 
-// What is happening on the pull request, the last parts of the pull request block
-// (`PullRequestIdentity.tsx`) on the Summary of a review of it: one wrapping status strip of
-// short items (the checks, the reviewers, the open conversations), then the author's own
-// description, folded. Every string comes from `lib/pull-request-activity.ts`; this file draws
-// them.
-//
-// One strip, not a line per item: the items are three answers read together ("is CI red, has
-// anyone objected, is something being discussed"), and as lines they were three more grey rows
-// in a block the reader called cramped. At 720px the strip is one line; at the minimum window it
-// wraps to two. The detail an item used to spell inline (which checks fail, who is still asked)
-// is in its tooltip.
-//
-// **Quiet.** An item is drawn only when GitHub said something for it; a withheld part, a failure,
-// a reader with no sign-in: nothing, and no prompt to sign in. While the answer is on its way the
-// strip holds its one row open, empty, and the fold holds its row while GitHub's account of the
-// pull request is on its way, so the agent's title does not move under the reader when they land.
-//
-// **Links, not actions.** Every link opens a page on github.com in the reader's browser — an
-// ordinary `<a href>`, which main hands to the OS through the https-only door
-// (`main/external-links.ts`). There is no button here that would act on GitHub: no resolve, no
-// re-run, no request, no submit (`main/github/never-submit.test.ts`). No avatar, no remote image.
-//
-// **The description fold stays as the reader left it** for the rest of the launch, per pull
-// request, not per mount (`lib/description-fold.ts` says why). Open, it is capped at 24rem and
-// scrolls inside itself: a pull request template can run to pages, and the agent's title under it
-// must stay reachable.
-
 const LINK_CLASS =
   "underline decoration-text-faint underline-offset-2 hover:text-foreground hover:decoration-foreground";
 
@@ -78,13 +51,10 @@ const CHECK_ICONS: Readonly<Record<ChecksItem["tone"], LucideIcon>> = {
 type ItemProps = {
   icon: LucideIcon;
   item: StripItem;
-  /** Where the item links, or null for words alone. */
   href: string | null;
   warning?: boolean;
 };
 
-/** One item of the strip: a glyph and its words, linked when there is a page for it, with its
- * tooltip when it has one. */
 function Item({ icon: Icon, item, href, warning = false }: ItemProps): ReactElement {
   const words =
     href === null ? (
@@ -110,9 +80,7 @@ function Item({ icon: Icon, item, href, warning = false }: ItemProps): ReactElem
 type PullRequestActivityProps = {
   pr: PullRequest;
   view: ActivityView;
-  /** The commit the review read, when it says. */
   reviewedHead: CommitSha | null;
-  /** The reader's login as GitHub knows it, so an item can say "you". */
   me: string | null;
   description: DescriptionView;
 };
@@ -136,8 +104,6 @@ export function PullRequestActivity({
   };
   return (
     <>
-      {/* One row, held open while either answer is on its way, so nothing under it moves; items
-          that do not fit wrap whole onto the next line rather than being clipped. */}
       <div className="mt-0.5 flex min-h-5 flex-wrap items-center gap-x-4 gap-y-1 py-1 whitespace-nowrap">
         {view.kind === "shown" && (
           <StripItems pr={pr} activity={view.activity} reviewedHead={reviewedHead} me={me} />
@@ -202,11 +168,8 @@ function StripItems({ pr, activity, reviewedHead, me }: StripItemsProps): ReactE
   );
 }
 
-/** Faces shown before the rest are counted. */
 const FACES_SHOWN = 5;
 
-/** Who reviewed and who is asked, as a row of small faces; where each stands is in the hover,
- * one line per reviewer, and the sentence is what a screen reader hears. */
 function ReviewersView({
   item,
   faces,
@@ -293,9 +256,7 @@ function standGlyph(stand: ReviewerFace["stand"]): { Icon: LucideIcon; tone: str
   }
 }
 
-/** Where this pull request stands in its stack; the layers themselves are behind it. */
 function StackItemView({ pr, item }: { pr: PullRequest; item: StackItem }): ReactElement {
-  // The popover opens on this pull request's row, however deep in the stack it is.
   const current = useRef<HTMLSpanElement>(null);
   return (
     <li className="inline-flex shrink-0 items-center">
@@ -366,10 +327,6 @@ function StackLayerRow({
 
 type DescriptionBodyProps = Extract<DescriptionView, { kind: "shown" }> & { pr: PullRequest };
 
-/** The author's description, opened: rendered by the app's one prose renderer with GitHub's
- * shorthand linked and no diagram drawn, and, the app drawing no HTML, with the template comments
- * a description is full of dropped (`descriptionMarkdown`) and every other tag read as the words,
- * images and breaks it shows (`descriptionHtml`). */
 function DescriptionBody({ pr, text, cutShort }: DescriptionBodyProps): ReactElement {
   return (
     <div className="mt-2 max-h-96 overflow-y-auto border-l border-border pl-3">

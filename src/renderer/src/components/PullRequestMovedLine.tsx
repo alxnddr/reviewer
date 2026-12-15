@@ -19,18 +19,9 @@ import { cn } from "@/lib/utils";
 import { runFor, runIsOut, useAgentCommandStore, type PressCommand } from "@/stores/agent-command";
 import { refetchKey, usePullRequestStore } from "@/stores/pull-request";
 
-// The pull request block's callout for a pull request that moved past the commit its review read
-// (`lib/pull-request-moved.ts` decides what it says and offers). A warning box: the review on
-// screen is of another commit. Its one action is Re-review, the start tab row's own press
-// (`lib/review-press.ts`): fetch the new commits, write the history, then hand the agent the
-// re-review prompt, copied or run with the reader's command. How the run goes is the line under it.
-
-/** The callout's frame: the held row (`MovedRowHeld`) wears it too, so it is the same height. */
 const CALLOUT_CLASS =
   "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-2 text-sm leading-5";
 
-/** The callout's row held, empty, while the compare that words it is on its way, so the agent's
- * title does not drop when it lands. */
 export function MovedRowHeld(): ReactElement {
   return (
     <div aria-hidden="true" className={cn(CALLOUT_CLASS, "border-transparent")}>
@@ -42,9 +33,7 @@ export function MovedRowHeld(): ReactElement {
 type PullRequestMovedLineProps = {
   pr: PullRequest;
   moved: PullRequestMoved;
-  /** The commit the review read: `{since}`. */
   reviewedHead: CommitSha;
-  /** GitHub's title and author, the values a run of the reader's command is handed. */
   title: string;
   author: string | null;
 };
@@ -65,12 +54,8 @@ export function PullRequestMovedLine({
   );
   const { copied, confirm } = useCopyFeedback();
   const [preparing, setPreparing] = useState(false);
-  // The status is selected and the plan derived here: a selector that builds an object would hand
-  // React a new snapshot on every read, which loops.
   const plan = pressPlan(useAgentCommandStore((state) => state.status));
   const running = useAgentCommandStore((state) => runIsOut(runFor(state.runs, pr)));
-  // The last press here: what became of the command, the prompt it built, whether it was copied,
-  // and what its history came to.
   const [press, setPress] = useState<{
     command: PressCommand;
     prompt: string;
@@ -95,7 +80,6 @@ export function PullRequestMovedLine({
     if (!copiesPrompt(result.command)) {
       return;
     }
-    // A refused clipboard costs the check, like every copy in the app (`lib/copy-feedback.ts`).
     navigator.clipboard.writeText(result.prompt).then(
       () => {
         confirm();
@@ -139,8 +123,6 @@ export function PullRequestMovedLine({
           <Button
             variant="outline"
             size="xs"
-            // `aria-disabled` while it waits, not `disabled`: a disabled button takes no pointer
-            // events, and the tooltip that says what it waits for would never open.
             className={cn("ml-auto", holds !== null && !busy && "cursor-default opacity-50")}
             disabled={busy}
             aria-disabled={holds !== null}
@@ -173,8 +155,6 @@ export function PullRequestMovedLine({
   );
 }
 
-/** The re-review button's glyph: busy while it fetches, prepares or the last run is out, a check
- * once copied, else the terminal when it runs the reader's command. */
 function reReviewGlyph(plan: PressPlan, busy: boolean, copied: boolean): ReactElement | null {
   if (busy) {
     return <LoaderCircle className="animate-spin" />;

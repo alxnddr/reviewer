@@ -3,22 +3,14 @@ import type { ReviewVerdict } from "../../../shared/review";
 import type { SeverityGroup } from "@/lib/summary";
 import { cn } from "@/lib/utils";
 
-// The one vocabulary for severity and verdict: a shape that says the level on its own, so a
-// greyscale or colour-blind read still works, and colour only on the glyphs that ask for attention.
-// The words beside a glyph stay in plain ink.
-
 type GlyphProps = {
-  /** Edge in px; the glyph is drawn on a 14-unit grid. */
   size?: number;
   className?: string;
-  /** The glyph's word, for a place that draws the glyph alone: it becomes the accessible name and
-   * the native tooltip. Without it the glyph is decoration beside its word. */
   title?: string;
 };
 
 const DEFAULT_SIZE = 14;
 
-// A rounded square with "!" knocked out (even-odd), Linear's urgent mark.
 const ALERT_SQUARE =
   "M4 1h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3z" +
   "M6.3 3.6h1.4v4.6H6.3z" +
@@ -29,7 +21,6 @@ const ALERT_TRIANGLE =
   "M6.3 4.9h1.4v3.9H6.3z" +
   "M7 9.55a.8.8 0 1 1 0 1.6a.8.8 0 1 1 0-1.6z";
 
-// A stop sign with "!", so a blocked verdict never repeats the blocking count's square beside it.
 const ALERT_OCTAGON =
   "M4.6 1h4.8L13 4.6v4.8L9.4 13H4.6L1 9.4V4.6z" +
   "M6.3 3.6h1.4v4.6H6.3z" +
@@ -63,7 +54,6 @@ export function VerdictGlyph({
   );
 }
 
-/** The verdict as the page says it. */
 export function verdictWord(verdict: ReviewVerdict): string {
   switch (verdict) {
     case "ready":
@@ -163,7 +153,6 @@ function verdictInk(verdict: ReviewVerdict): string {
 function verdictShape(verdict: ReviewVerdict): ReactElement {
   switch (verdict) {
     case "ready":
-      // Uncoloured and unfilled: a pass asks for no attention.
       return (
         <path
           d="M11.7 3.5 5.25 9.9 2.3 7"

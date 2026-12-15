@@ -1,20 +1,8 @@
 import { byNumberedName, lookupId } from "../src/shared/review-files/names";
 import type { CliError } from "./errors";
 
-// The id an agent types back — `rvw brief 15`, `rvw add evidence 015-halfway-finding`, `rvw add
-// layer --after 010` — read one way (`lookupId`) and refused in one sentence, so a refusal from one
-// verb tells the agent what every other verb will take. When a prefix names two files the sentence
-// names both whole, because a whole name is the one form every verb accepts.
-
-/** How many names a refusal lists before it stops: enough for a draft being written, short
- * enough that a review of sixty findings does not print sixty names to say one id is wrong. */
 const LISTED_NAMES = 10;
 
-/** The entry `id` names among `entries`, each named by `nameOf`, or the refusal: `what` is the
- * kind of entry (`finding`, `layer`) and `where` the review or draft looked in. `unread` names the
- * files of that kind a draft holds that did not read: an id naming one of those is refused as a
- * file that does not read, pointing at `rvw check`, since "no finding 30" beside a `030-…` file in
- * the folder sends the agent looking for a typo. */
 export function entryById<T>(
   entries: readonly T[],
   nameOf: (entry: T) => string,

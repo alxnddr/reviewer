@@ -5,9 +5,6 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import type { ProjectFoldersEntry } from "@/lib/settings-catalog";
 import { useLocalBranchesStore } from "@/stores/local-branches";
 
-// Settings ▸ Branches' projects folders: main's list, Add Folder… (main's own dialog) and a
-// remove per folder. Main is asked for the list each time the row is drawn.
-
 export function ProjectFoldersRow({ entry }: { entry: ProjectFoldersEntry }): ReactElement {
   const folders = useLocalBranchesStore((state) => state.folders);
   const choose = useLocalBranchesStore((state) => state.chooseFolders);

@@ -12,11 +12,6 @@ import {
   type PullRequestMoved,
 } from "./pull-request-moved";
 
-/** The overview's "the pull request moved" line for the open review, asking what it needs the
- * first time it is needed and only then: GitHub's compare of the reviewed commit with the head,
- * once per pair (`loadCompare`), and the list of Review Pull Request…'s worktrees, once, if
- * nothing has listed them yet — both only when GitHub's head is not the reviewed commit, so a
- * review read at its own head costs neither. The decision is `pullRequestMoved`'s. */
 export function usePullRequestMoved(
   pr: PullRequest | null,
   reviewedHead: CommitSha | null,

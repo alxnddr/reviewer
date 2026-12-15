@@ -3,9 +3,6 @@ import { ANALYSIS_CACHE_KEY, parsePatch, type PatchFile } from "../shared/diff/p
 import type { AnchorSpan } from "../shared/review";
 import { carryAdditions, carryDeletions } from "./review-carry";
 
-// Carrying a finding by where its lines went, over hand-written diffs of one file whose lines read
-// `l1`, `l2`, …: each diff is the smallest one git would write for the edit the test names.
-
 const files = (patch: string): PatchFile[] => parsePatch(patch, ANALYSIS_CACHE_KEY);
 
 const at = (file: string, startLine: number, endLine: number): AnchorSpan => ({
@@ -25,7 +22,6 @@ const deletionsAt = (file: string, startLine: number, endLine: number): AnchorSp
 const header = (from: string, to: string): string =>
   `diff --git a/${from} b/${to}\nindex 1111111..2222222 100644\n--- a/${from}\n+++ b/${to}\n`;
 
-/** Three lines written above `l1`. */
 const INSERTED_ON_TOP = `${header("a.ts", "a.ts")}@@ -1,3 +1,6 @@
 +n1
 +n2
@@ -35,7 +31,6 @@ const INSERTED_ON_TOP = `${header("a.ts", "a.ts")}@@ -1,3 +1,6 @@
  l3
 `;
 
-/** `l13` rewritten. */
 const LINE_13_EDITED = `${header("a.ts", "a.ts")}@@ -10,7 +10,7 @@
  l10
  l11
@@ -47,7 +42,6 @@ const LINE_13_EDITED = `${header("a.ts", "a.ts")}@@ -10,7 +10,7 @@
  l16
 `;
 
-/** `l12` to `l14` deleted, nothing written in their place. */
 const LINES_12_TO_14_DELETED = `${header("a.ts", "a.ts")}@@ -9,9 +9,6 @@
  l9
  l10
@@ -60,7 +54,6 @@ const LINES_12_TO_14_DELETED = `${header("a.ts", "a.ts")}@@ -9,9 +9,6 @@
  l17
 `;
 
-/** One line written between `l12` and `l13`. */
 const INSERTED_AFTER_12 = `${header("a.ts", "a.ts")}@@ -10,6 +10,7 @@
  l10
  l11
@@ -71,7 +64,6 @@ const INSERTED_AFTER_12 = `${header("a.ts", "a.ts")}@@ -10,6 +10,7 @@
  l15
 `;
 
-/** `l12` to `l14` replaced by two other lines. */
 const LINES_12_TO_14_REPLACED = `${header("a.ts", "a.ts")}@@ -9,9 +9,8 @@
  l9
  l10
@@ -103,7 +95,6 @@ rename from a.ts
 rename to b.ts
 `;
 
-/** Renamed, and one line written above `l1` on the way. */
 const RENAMED_AND_INSERTED = `diff --git a/a.ts b/b.ts
 similarity index 90%
 rename from a.ts
@@ -215,7 +206,6 @@ describe("carryAdditions", () => {
   });
 });
 
-/** The review's range: the change deletes `l6`. */
 const RANGE_DELETES_6 = `${header("a.ts", "a.ts")}@@ -4,5 +4,4 @@
  l4
  l5
@@ -224,7 +214,6 @@ const RANGE_DELETES_6 = `${header("a.ts", "a.ts")}@@ -4,5 +4,4 @@
  l8
 `;
 
-/** A range that still changes the file, but no longer deletes `l6`. */
 const RANGE_ADDS_ELSEWHERE = `${header("a.ts", "a.ts")}@@ -14,4 +14,5 @@
  l14
  l15
@@ -233,7 +222,6 @@ const RANGE_ADDS_ELSEWHERE = `${header("a.ts", "a.ts")}@@ -14,4 +14,5 @@
  l17
 `;
 
-/** A range that deletes line 6, whose text in the base is something else now. */
 const RANGE_DELETES_OTHER_6 = `${header("a.ts", "a.ts")}@@ -4,5 +4,4 @@
  l4
  l5

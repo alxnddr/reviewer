@@ -3,9 +3,6 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { THEME_IDS, THEMES } from "./themes";
 
-// Guards the seam between design/globals.css (chrome + diff-signal CSS) and themes.ts
-// (runtime metadata): a theme the menu offers but the CSS can't paint fails here instead of shipping.
-// Nothing generates either file, so this test is the only thing holding the two halves together.
 const GLOBALS = readFileSync(
   fileURLToPath(new URL("../../design/globals.css", import.meta.url)),
   "utf8",
@@ -24,16 +21,12 @@ const BACKGROUND_DECL = /^\s*--background:\s*(?<value>[^;]+);/mu;
 const HEX_COLOR = /^#(?<digits>[\da-f]{6})$/iu;
 const OKLCH_COLOR = /^oklch\(\s*(?<l>[\d.]+)(?<pct>%?)\s+(?<c>[\d.]+)\s+(?<h>[\d.]+)\s*\)$/u;
 
-/** The body of a theme's `html[data-theme]` block, up to its closing brace. */
 function themeBlock(id: string): string {
   const start = GLOBALS.indexOf(`html[data-theme="${id}"] {`);
   expect(start, `no html[data-theme="${id}"] block`).not.toBe(-1);
   return GLOBALS.slice(start, GLOBALS.indexOf("\n}", start));
 }
 
-/** oklch → sRGB hex, per CSS Color 4 (OKLab's own matrices, then the sRGB transfer function).
- * Only the test needs this: the app never converts, it only needs to know that the hex it is
- * forced to duplicate (see src/main/theme.ts) is the colour the CSS actually paints. */
 function oklchToHex(l: number, c: number, hueDegrees: number): string {
   const hue = (hueDegrees * Math.PI) / 180;
   const a = c * Math.cos(hue);
@@ -47,8 +40,6 @@ function oklchToHex(l: number, c: number, hueDegrees: number): string {
     -0.0041960863 * long - 0.7034186147 * medium + 1.707614701 * short,
   ];
   const digits = linear.map((channel) => {
-    // Clamp before the transfer function, not after: a negative channel (out of the sRGB gamut)
-    // would come back NaN from the fractional exponent instead of clipping to black.
     const clipped = Math.min(Math.max(channel, 0), 1);
     const encoded = clipped <= 0.0031308 ? 12.92 * clipped : 1.055 * clipped ** (1 / 2.4) - 0.055;
     return Math.round(encoded * 255)
@@ -58,7 +49,6 @@ function oklchToHex(l: number, c: number, hueDegrees: number): string {
   return `#${digits.join("")}`;
 }
 
-/** The sRGB hex a `--background` declaration resolves to — the two colour forms globals.css uses. */
 function cssColorToHex(css: string): string {
   const hex = HEX_COLOR.exec(css);
   if (hex !== null) {
@@ -79,9 +69,6 @@ describe("globals.css and themes.ts", () => {
   });
 
   it("gives every id in THEME_IDS exactly one THEMES entry", () => {
-    // THEME_IDS is what zod's ThemeId enum accepts off disk; THEMES is what every lookup reads.
-    // An id in the first with no row in the second validates fine and then throws from
-    // getWindowBackground, mid-createMainWindow — one list short of the CSS check above.
     expect(THEMES.map((theme) => theme.id).toSorted()).toEqual([...THEME_IDS].toSorted());
   });
 
@@ -96,8 +83,6 @@ describe("globals.css and themes.ts", () => {
   });
 
   it("pins every windowBackground to the --background its theme block paints", () => {
-    // The flash-of-wrong-colour guard: Electron gets `windowBackground` before the first paint and
-    // the CSS gets `--background` after it, so a drift between them is visible on every launch.
     for (const theme of THEMES) {
       const declared = BACKGROUND_DECL.exec(themeBlock(theme.id))?.groups?.value?.trim();
       expect(declared, `no --background in the ${theme.id} block`).toBeDefined();

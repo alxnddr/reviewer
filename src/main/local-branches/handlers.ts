@@ -13,11 +13,6 @@ import { branchLocation } from "./locations";
 import { prepareLocalBranch, type LocalBranchDeps } from "./prepare";
 import type { LocalBranchScanner } from "./scan";
 
-// The projects folders', the branch scan's and the branch press's IPC rows. The folders are added
-// only through main's own dialog here: the window names a folder only to remove one main listed.
-// Two prepares of one repository run one after the other, as Review Pull Request…'s do, so two
-// presses never race over a worktree or git's locks.
-
 const CHOOSE_OPTIONS: OpenDialogOptions = {
   title: "Choose Projects Folders",
   message: "Reviewer lists your recent branches from the repositories in these folders.",
@@ -37,7 +32,6 @@ async function chooseFolders(): Promise<string[] | null> {
   return resolved.filter((path) => path !== null);
 }
 
-/** `dir`, made on first use and resolved; a failed creation is asked again next time. */
 function madeAndResolved(dir: string): () => Promise<string> {
   let made: Promise<string> | null = null;
   return () => {

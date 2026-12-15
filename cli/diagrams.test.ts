@@ -14,14 +14,6 @@ import { DIAGRAM_FENCES, DIAGRAM_LANGUAGES, type DiagramCheck } from "../src/sha
 import { checkMermaid, diagramCheckers, diagramDeps, mentionsMermaid } from "./diagrams";
 import { installBundle, minimalRepo, rvw, SPAWN_SUITE_TIMEOUT_MS } from "./fixtures";
 
-// The checkers `rvw` hands the gate (`cli/diagrams.ts`): which languages it gates, that the docs
-// say the same, that mermaid parses under plain node and locates what it refuses, and that both
-// survive being bundled — the CLI runs two libraries the window loads only lazily, and a bundle
-// that dropped or broke one (mermaid's layout engines are stubbed out of it) would still pass
-// every in-process test in `emit.test.ts`.
-
-// Spawns of the real bundle below, and mermaid's first load — not the 5s default
-// (`SPAWN_SUITE_TIMEOUT_MS` says why).
 vi.setConfig({ testTimeout: SPAWN_SUITE_TIMEOUT_MS, hookTimeout: SPAWN_SUITE_TIMEOUT_MS });
 
 const roots: string[] = [];
@@ -32,8 +24,6 @@ afterAll(() => {
   }
 });
 
-/** One diagram of every kind the window draws, each with labels — the shape that once made
- * `mermaid.parse` throw under node, since every label goes through DOMPurify. */
 const EVERY_KIND: Readonly<Record<string, string>> = {
   flowchart: "flowchart LR\n  A[Start] -->|go| B{ok?}\n  B -- yes --> C[(db)]",
   graph: "graph TD\n  A-->B",
@@ -100,15 +90,12 @@ describe("diagramCheckers", () => {
       ok: true,
       findings: [expect.objectContaining({ kind: "layout", check: "edge-crossings", line: 6 })],
     });
-    // A file that states the check is obeyed.
     expect(
       diagramCheckers().reladraw?.(`diagram checks: (edge-crossings: off)\n${crossing}`),
     ).toEqual({ ok: true, findings: [] });
   });
 });
 
-/** `checkMermaid`'s verdicts, mermaid having loaded — which every test but the one about a load
- * that fails expects. */
 async function verdictsOf(sources: readonly string[]): Promise<ReadonlyMap<string, DiagramCheck>> {
   const checked = await checkMermaid(sources);
   if (!checked.ok) {
@@ -117,7 +104,6 @@ async function verdictsOf(sources: readonly string[]): Promise<ReadonlyMap<strin
   return checked.verdicts;
 }
 
-/** A mermaid loader that fails as a broken install or bundle would. */
 const brokenLoad = (): Promise<never> => Promise.reject(new Error("stubbed engine reached"));
 
 describe("checkMermaid", () => {
@@ -146,8 +132,6 @@ describe("checkMermaid", () => {
   });
 
   it("counts lines in the author's source, past what mermaid strips before parsing", async () => {
-    // Mermaid parses the text with its front matter, directives, comment lines and leading blank
-    // lines removed, and numbers its errors in that; the gate must name the author's line.
     const tail = "flowchart LR\n  A --> B\n  B -->> C[";
     const cases: [string, number][] = [
       [`%%{init: {"theme": "base"}}%%\n${tail}`, 4],
@@ -180,8 +164,6 @@ describe("checkMermaid", () => {
   });
 
   it("obeys the window's hardening, not a directive's", async () => {
-    // A directive may not loosen what MERMAID_CONFIG secures; parsing under it still passes,
-    // and the edge limit it would have raised still refuses a diagram past it.
     const edges = Array.from({ length: 501 }, (_, index) => `  n${index} --> n${index + 1}`);
     const source = `%%{init: {"maxEdges": 5000}}%%\nflowchart LR\n${edges.join("\n")}`;
     expect((await verdictsOf([source])).get(source)).toMatchObject({ ok: false, line: null });
@@ -192,7 +174,6 @@ describe("checkMermaid", () => {
       ok: false,
       message: "cannot load mermaid to check the review's mermaid diagrams: stubbed engine reached",
     });
-    // A run whose every source is refused before parsing never asks for mermaid at all.
     expect(await checkMermaid(["  \n"], brokenLoad)).toMatchObject({ ok: true });
   });
 });
@@ -242,7 +223,6 @@ describe("diagramDeps", () => {
 });
 
 describe("the bundled rvw", () => {
-  /** `rvw emit` of a draft whose overview body is `body`, from the installed bundle. */
   function emitBody(body: string, extra: readonly string[] = []) {
     const cli = installBundle();
     const repo = minimalRepo();
@@ -276,7 +256,6 @@ describe("the bundled rvw", () => {
     expect(clean.written).toBe(true);
 
     const refused = emitBody("Intro.\n\n```mermaid\nflowchart LR\n  A --> B\n  B -->> C[\n```");
-    // The fence opens on line 3, so its third line is the field's sixth.
     expect(refused.result.stderr).toContain("overview body 6:4 the mermaid diagram does not draw:");
     expect(refused.result.status).toBe(1);
     expect(refused.written).toBe(false);
@@ -296,7 +275,6 @@ describe("the bundled rvw", () => {
       "```",
     ].join("\n");
     const { result, written, repo } = emitBody(body, ["--dry-run", "--diagrams", "previews"]);
-    // The second fence does not draw, so the draft is refused — and the first is still drawn.
     expect(result.status).toBe(1);
     expect(written).toBe(false);
     const dir = join(repo, "previews");
@@ -309,7 +287,6 @@ describe("the bundled rvw", () => {
     expect(result.stdout).toContain(
       "overview.1: overview.1.light.svg, overview.1.dark.svg — no findings",
     );
-    // The refusal below names the problem, so the preview only points at it.
     expect(result.stdout).toContain("overview.2: not drawn — among the problems");
     expect(result.stdout).not.toContain("does not draw:");
     expect(result.stderr).toContain("overview body 9:1 the reladraw diagram does not draw:");

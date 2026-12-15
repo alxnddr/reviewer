@@ -12,15 +12,6 @@ import {
   type CoverageResult,
 } from "./review-coverage";
 
-// The coverage core proven against the changed-line universe. Each test builds a
-// real patch and asserts the exact headline, per-file breakdown, and contiguous uncovered
-// spans — the load-bearing definition is the universe boundary (changed lines only, per
-// side), so the fixtures pin the precise line numbers a walkthrough must explain.
-
-// The shared one-hunk fixture touches src/foo.ts: additions {11,12,13} (new-file coords),
-// deletion {11} (old-file coords); ctx lines are excluded from the universe.
-
-// A second file src/bar.ts with additions {5,6,7,8} — the whole-file gap fixture.
 const BAR_HUNK = [
   "diff --git a/src/bar.ts b/src/bar.ts",
   "index 3333333..4444444 100644",
@@ -34,7 +25,6 @@ const BAR_HUNK = [
   "+add8",
 ];
 
-/** A patch from parts: a whole fixture string, or a file written here as its lines. */
 function patch(...parts: (string | string[])[]): string {
   return parts.map((part) => (Array.isArray(part) ? `${part.join("\n")}\n` : part)).join("");
 }
@@ -65,11 +55,6 @@ function reportOf(result: CoverageResult) {
   return result.report;
 }
 
-/** Coverage over an artifact's own patch — the finished-artifact path (`rvw check --coverage
- * <artifact>`), which re-derives the diff from the recorded repo/refs in production but here
- * scores the fixture's embedded patch directly through the shared `coverageOfPatch` core.
- * The authored tree is walked flat first, exactly as the CLI does: a nested layer's ranges
- * count for the diff the same as a top-level one's. */
 function coverageForArtifact(review: ReviewArtifact): CoverageResult {
   return coverageOfPatch(review.patch ?? "", layerExtentsOf(review.layers));
 }
@@ -118,9 +103,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("scores a skim layer exactly as it scores any other", () => {
-    // The mark is a rendering decision, and coverage must not be able to see it. If it could,
-    // an author could mark the chapter they did not want to write `skim` and the gate would
-    // stop asking for it — which is the one thing "the gate cannot be argued with" rules out.
     const ranges: ReviewAnchor[] = [
       { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 },
       { file: "src/foo.ts", side: "deletions", startLine: 11, endLine: 11 },
@@ -132,8 +114,6 @@ describe("coverage over an artifact's diff", () => {
     expect(reportOf(skimmed)).toEqual(reportOf(plain));
     expect(isFullyCovered(reportOf(skimmed))).toBe(true);
 
-    // And a skim layer that covers nothing leaves the same gap an unmarked one would: the
-    // lines are still owed, and `--require-complete` still refuses.
     const gap = coverageForArtifact(
       artifact(patch(ONE_HUNK_PATCH), [{ ...layer("l1", []), skim: true }]),
     );
@@ -141,8 +121,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("names the uncovered whole file and the partial hunk's exact contiguous spans", () => {
-    // foo fully covered; bar in no layer at all (whole-file gap); a partial layer over
-    // bar's additions covering only 5-6 leaves the contiguous span 7-8.
     const result = coverageForArtifact(
       patchedGapArtifact([
         layer("covers-foo", [
@@ -208,7 +186,6 @@ describe("coverage over an artifact's diff", () => {
     ];
     const result = coverageForArtifact(
       artifact(patch(ONE_HUNK_PATCH, binary, rename), [
-        // A parent rollup with empty ranges contributes nothing and is not a failure.
         layer("rollup", []),
         layer("covers-foo", [
           { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 13 },
@@ -234,9 +211,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("counts additions and deletions independently — a range on the wrong side does not cover", () => {
-    // The only range spans lines 11-13 on the *deletions* side. It covers deletion 11
-    // (in the universe) but cannot cover additions 11-13, which share the numbers on the
-    // other coordinate space.
     const result = coverageForArtifact(
       artifact(patch(ONE_HUNK_PATCH), [
         layer("wrong-side", [
@@ -261,9 +235,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("refuses a non-empty patch that carries no diff, rather than reporting 0-of-0 covered", () => {
-    // Carrying a diff is a property of the content, not the length: a blank or prose `patch`
-    // parses to no file, so there is no universe to score. Reporting it as vacuously complete
-    // would hand an authoring agent a 100% that describes nothing.
     for (const notADiff of ["   ", "\n\n", "this is not a diff at all"]) {
       expect(coverageForArtifact(artifact(notADiff, []))).toEqual({
         ok: false,
@@ -274,8 +245,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("splits two uncovered runs separated by a covered line into two contiguous spans", () => {
-    // bar's additions are {5,6,7,8}; covering only 6 leaves 5 and 7-8 — two disjoint runs, not
-    // one span swallowing the covered line between them.
     const report = reportOf(
       coverageForArtifact(
         patchedGapArtifact([
@@ -294,9 +263,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("calls a mode-only change non-coverable, never `covered` — nothing covers it", () => {
-    // The third content-less arm beside binary and pure-rename: git reports the file changed,
-    // but no `+`/`-` line exists to anchor into. Saying `covered` would credit a walkthrough
-    // (here, one with no layers at all) for explaining something it never touched.
     const modeOnly = ["diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755"];
     const report = reportOf(coverageForArtifact(artifact(patch(ONE_HUNK_PATCH, modeOnly), [])));
     expect(report.files).toContainEqual({
@@ -308,9 +274,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("does not call a diff of nothing but content-less files complete-with-coverage", () => {
-    // A mode-only-and-binary diff has no coverable line, so completeness is vacuous — but the
-    // files must still read non-coverable, never `covered`, so the report never claims a layer
-    // explained them.
     const modeOnly = ["diff --git a/run.sh b/run.sh", "old mode 100644", "new mode 100755"];
     const report = reportOf(coverageForArtifact(artifact(patch(modeOnly), [])));
     expect(report.headline).toEqual({ coverableChangedLines: 0, coveredChangedLines: 0 });
@@ -321,10 +284,6 @@ describe("coverage over an artifact's diff", () => {
   });
 
   it("scores a binary the same whether or not a stray file break desyncs the parsed file count", () => {
-    // Regression: binary detection used to zip raw per-file segments against parsed files by
-    // index, so one extra file break anywhere in the patch — here a message line the parser
-    // breaks on and a `diff --git ` header scan does not — flipped *every* file's `isBinary`
-    // to false and moved the report a coverage audit is read from.
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const binary = [
       "diff --git a/logo.png b/logo.png",
@@ -340,8 +299,6 @@ describe("coverage over an artifact's diff", () => {
       reason: "binary",
     });
     expect(desynced.headline).toEqual(clean.headline);
-    // The stray break itself parses as one nameless extra file; drop it and the two reports
-    // must describe the same diff, down to why the binary is out of the universe.
     expect(desynced.files.filter((file) => file.file !== "")).toEqual(clean.files);
     errorSpy.mockRestore();
   });
@@ -377,8 +334,6 @@ describe("changedLineUniverse", () => {
   });
 
   it("lists hunk extents an anchor places anywhere inside, and nowhere past", () => {
-    // The by-construction claim, checked through the placement the gate itself runs: every
-    // listed extent places whole, context lines included, and one line past it does not.
     const files = parsePatch(patch(ONE_HUNK_PATCH, BAR_HUNK), ANALYSIS_CACHE_KEY);
     for (const entry of changedLineUniverse(patch(ONE_HUNK_PATCH, BAR_HUNK))) {
       const fileDiff = files.find((file) => file.path === entry.file)?.fileDiff ?? null;
@@ -410,9 +365,6 @@ describe("changedLineUniverse", () => {
   });
 
   it("is the same universe coverage scores: every span is uncovered when no layer touches it", () => {
-    // The load-bearing shared-derivation guarantee (one universe, two consumers): the spans
-    // `rvw diff --json` lists are exactly what `rvw check --coverage` treats as the universe, so an
-    // anchor authored from the listing lands inside what coverage will later measure.
     const source = patch(ONE_HUNK_PATCH, BAR_HUNK);
     const universeSpans = changedLineUniverse(source).flatMap((file) =>
       file.coverable ? file.spans.map((span) => ({ file: file.file, ...span })) : [],
@@ -421,8 +373,6 @@ describe("changedLineUniverse", () => {
   });
 });
 
-/** foo (fully coverable) + bar (a whole-file gap) with the given layers — the shared
- * two-file fixture the gap tests vary only the layers of. */
 function patchedGapArtifact(layers: ReviewLayerInput[]): ReviewArtifact {
   return artifact(patch(ONE_HUNK_PATCH, BAR_HUNK), layers);
 }
@@ -456,7 +406,6 @@ describe("changedLineUniverseWithLines", () => {
       changedLineUniverse(MULTI_STATUS_PATCH),
     );
     expect(withLines.find((file) => file.file === "img.png")?.hunkLines).toEqual([]);
-    // A pure addition has no old side.
     expect(withLines.find((file) => file.file === "added.txt")?.hunkLines[0]?.deletions).toBeNull();
   });
 });

@@ -49,14 +49,8 @@ const ID_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const ID_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const ID_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
-/** What every hand-seeded slice below shares, and the one place it differs from
- * `createSessionSlice`'s defaults: these stand in for a session that has already been through
- * `deriveSession`, so nothing re-derives underneath the action being tested, and the ticket is
- * past zero so a response carrying the initial one would read as the stale thing it is. */
 const DERIVED = { needsDerive: false, requestTicket: 1 } satisfies Partial<SessionSlice>;
 
-/** The store under test: a fresh instance per case, so nothing — not a slice, not a pending
- * write-back, not a start tab counter — can travel from one test to the next. */
 let store: ReviewStore;
 
 function active(): SessionSlice {
@@ -79,10 +73,6 @@ function slice(id: string): SessionSlice {
   return found;
 }
 
-/** Arrange the active slice directly, for the fields nothing but a load or an import ever
- * writes — the diff, the layers, the comment list. Anything an action owns is arranged
- * *through* that action instead (see `setActiveLayer` below), or the test writes around the
- * code it is supposed to be covering. */
 function patchActive(partial: Partial<SessionSlice>): void {
   const state = store.getState();
   const current = active();
@@ -91,9 +81,6 @@ function patchActive(partial: Partial<SessionSlice>): void {
   });
 }
 
-/** Stand in for a comment the agent wrote a postable for. The store offers no way to start
- * one — that is the rule under test below — so the agent's output is set on the slice directly,
- * the way an imported comment would arrive carrying it. */
 function giveAgentPostable(commentId: string, postable: string): void {
   const state = store.getState();
   const current = active();
@@ -139,9 +126,6 @@ function storedSession(id: string, repoPath: string, overrides: Partial<Session>
   };
 }
 
-/** A refs review session: the pin and the authored origin are always paired
- * (createFromReview sets both), so `reviewOrigin` — the review-session marker — is
- * never absent when `reviewDiff` is present. */
 function refsReviewSession(id: string, repoPath: string, base: string, head: string): Session {
   return storedSession(id, repoPath, {
     reviewDiff: { kind: "refs", base, head },
@@ -156,8 +140,6 @@ function refsReviewSession(id: string, repoPath: string, base: string, head: str
   });
 }
 
-/** A frozen review session: its embedded patch is both the pin and the origin's
- * frozen patch, so the diff renders off git and the endpoints stay read-only. */
 function frozenReviewSession(id: string, repoPath: string, patch: string): Session {
   return storedSession(id, repoPath, {
     reviewDiff: { kind: "frozenPatch", patch },
@@ -190,10 +172,6 @@ beforeEach(() => {
   store = createReviewStore();
 });
 afterEach(() => {
-  // The instance this test ran on is finished with, so its pending write-backs are dropped
-  // rather than sent: a debounce timer surviving the test would fire half a second later
-  // against whatever `window` the *next* one installed. Nothing else needs undoing — the store
-  // is thrown away here, not reset, so no field can be forgotten.
   store.getState().cancelWriteBacks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -236,8 +214,6 @@ describe("useReviewStore.openRepository", () => {
   it("opens on the checked-out branch's own history, with no comparison asked for", async () => {
     await openFixtureRepo(makeBridge({}));
 
-    // A comparison is something the reviewer asks for; a fresh session just reads the
-    // branch it is standing on.
     expect(active().base).toBeNull();
     expect(active().head).toBe("feature/x");
   });
@@ -418,9 +394,6 @@ describe("brush selection driving the diff", () => {
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     const writesAfterOpen = vi.mocked(bridge.updateSession).mock.calls.length;
 
-    // The brush opens on the newest row, so every ArrowUp — the first press and every
-    // repeat after it — lands here. `runDiffLoad`'s sameSelection guard absorbs the
-    // refetch; an unguarded commit would still queue an IPC write-back per keypress.
     store.getState().applyBrush({ type: "step", direction: -1, extend: false });
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
 
@@ -479,7 +452,6 @@ describe("the picker's two refs", () => {
 
   it("lands the brush on the newest commit of the branch it just listed", async () => {
     const bridge = makeBridge({
-      // Another branch's log: none of the session's current selection is in it.
       getCommitLog: vi
         .fn()
         .mockResolvedValueOnce({ ok: true, value: { entries: DIRTY_ENTRIES } })
@@ -512,9 +484,6 @@ describe("the picker's two refs", () => {
     });
     await openFixtureRepo(bridge);
 
-    // main → feature/x → main, all three faster than git answers. The first and third
-    // walks are for the same endpoints, so comparing `head`/`base` cannot tell them apart —
-    // only the ticket can, and without it the first would win by resolving last.
     store.getState().setHead("main");
     store.getState().setHead("feature/x");
     store.getState().setHead("main");
@@ -527,7 +496,6 @@ describe("the picker's two refs", () => {
     });
 
     walks[0]?.({ ok: true, value: { entries: [commitEntry("d".repeat(40))] } });
-    // A macrotask, so every continuation the resolution queued has had its turn.
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });
@@ -627,9 +595,6 @@ describe("a comparison driving the diff", () => {
     });
     await openFixtureRepo(bridge);
 
-    // With no refs to pick from there is nothing to compare *to* — but the log still
-    // walked HEAD, so the picker keeps working and the diff keeps loading. The failure
-    // is reported where the refs would have been, not in place of the whole panel.
     expect(active().branches).toEqual({ phase: "failed", failure: { code: "timeout" } });
     expect(active().diff.phase).toBe("loaded");
     expect(active().selection).toEqual({ kind: "uncommitted" });
@@ -647,8 +612,6 @@ describe("review-pinned diff", () => {
     await vi.waitFor(() => {
       expect(slice(ID_A).diff.phase).toBe("loaded");
     });
-    // The pinned refs drive the diff request as a reviewRefs selection — the picker's
-    // own refs stay where they were seeded, never carrying the review's sha.
     expect(bridge.getDiff).toHaveBeenCalledWith({
       repoPath: "/repo-a",
       selection: { kind: "reviewRefs", base: "main", head: SHA_A },
@@ -657,7 +620,6 @@ describe("review-pinned diff", () => {
     expect(slice(ID_A).base).toBeNull();
     expect(slice(ID_A).commitSelection).toBeNull();
     expect(slice(ID_A).reviewSubrange).toBeNull();
-    // The commit list is the review's own base..head range, not HEAD's history.
     expect(bridge.getCommitLog).toHaveBeenCalledWith({
       repoPath: "/repo-a",
       range: { base: "main", head: SHA_A },
@@ -679,16 +641,12 @@ describe("review-pinned diff", () => {
     expect(loaded.phase === "loaded" && loaded.files.map((file) => file.path)).toEqual(
       expected.map((file) => file.path),
     );
-    // Frozen renders off git entirely: no diff selection, and getDiff is never hit.
     expect(slice(ID_A).selection).toBeNull();
     expect(slice(ID_A).reviewDiff).toEqual({ kind: "frozenPatch", patch: MULTI_STATUS_PATCH });
     expect(bridge.getDiff).not.toHaveBeenCalled();
   });
 
   it("cuts a document's <Diff> slice from a frozen review's own patch, with no git", async () => {
-    // The overview hands its figures the session's loaded diff (`figureFiles`), which for a
-    // frozen review is the embedded patch — so a slice draws on a machine where the repo the
-    // artifact names does not exist.
     const bridge = makeBridge({});
     await hydrateWith(bridge, {
       sessions: [frozenReviewSession(ID_A, "/nonexistent/ci/workspace", MULTI_STATUS_PATCH)],
@@ -708,12 +666,6 @@ describe("review-pinned diff", () => {
   });
 
   it("asks git nothing at all for a frozen review — not even its log or branches", async () => {
-    // A frozen artifact is not backed by a repo that has to exist: emitted on a CI runner,
-    // its `repo` is a checkout path that means nothing on this machine. The diff comes out of
-    // the file, and the two things the derivation would otherwise ask git for are things a
-    // frozen review has no use for — the commit brush is replaced by a note, and the branch
-    // picker is not its picker. Asking anyway is how such an artifact used to open with two
-    // failed panels beside a diff that rendered perfectly.
     const bridge = makeBridge({});
     await hydrateWith(bridge, {
       sessions: [frozenReviewSession(ID_A, "/nonexistent/ci/workspace", MULTI_STATUS_PATCH)],
@@ -726,15 +678,11 @@ describe("review-pinned diff", () => {
     expect(bridge.getCommitLog).not.toHaveBeenCalled();
     expect(bridge.listBranches).not.toHaveBeenCalled();
     expect(bridge.getDiff).not.toHaveBeenCalled();
-    // Left null — the same "never asked" they hold before any derivation — rather than a
-    // `failed` phase, which would invite a retry of a question with no answer.
     expect(slice(ID_A).log).toBeNull();
     expect(slice(ID_A).branches).toBeNull();
   });
 
   it("still derives log and branches for a refs review, which does need its repo", async () => {
-    // The guard above must key on the frozen pin, not on being a review: a refs review
-    // re-derives its diff from git and lists its own base..head commits.
     const bridge = makeBridge({});
     await hydrateWith(bridge, {
       sessions: [refsReviewSession(ID_A, "/repo-a", "main", SHA_A)],
@@ -749,9 +697,6 @@ describe("review-pinned diff", () => {
   });
 
   it("lands a non-empty but unparseable frozen patch in the visible unreadable state", async () => {
-    // A tampered/garbage embedded patch parses to zero files while carrying bytes;
-    // that must surface as the typed `unreadable` phase (DiffScreen shows "Diff
-    // unavailable"), never a blank `loaded` diff or a crash.
     const bridge = makeBridge({});
     await hydrateWith(bridge, {
       sessions: [frozenReviewSession(ID_A, "/repo-a", "not a patch at all")],
@@ -765,9 +710,6 @@ describe("review-pinned diff", () => {
   });
 
   it("narrows to a subset of the review's commits, keeping the pin, then resets to the full review", async () => {
-    // A review session stays scoped to its review: brushing a subset re-derives the
-    // diff of just those commits while the pin persists, so resetting returns to the
-    // exact authored diff (never a jump to some other branch/commit).
     const reviewEntries: LogEntry[] = [commitEntry(SHA_A), commitEntry(SHA_B)];
     const bridge = makeBridge({
       getCommitLog: vi.fn().mockResolvedValue({ ok: true, value: { entries: reviewEntries } }),
@@ -779,21 +721,17 @@ describe("review-pinned diff", () => {
     await vi.waitFor(() => {
       expect(slice(ID_A).diff.phase).toBe("loaded");
     });
-    // Full review by default: the pin drives, no subrange, and the whole range brushed.
     expect(slice(ID_A).reviewSubrange).toBeNull();
     expect(slice(ID_A).brush).toEqual({ anchor: 0, focus: 1 });
 
-    // Narrow to the newest commit alone.
     store.getState().applyBrush({ type: "set", index: 0 });
     await vi.waitFor(() => {
       expect(slice(ID_A).selection).toEqual({ kind: "commitRange", first: SHA_A, last: SHA_A });
     });
-    // The pin is kept — narrowing never leaves the review — and the subrange persists.
     expect(slice(ID_A).reviewDiff).toEqual({ kind: "refs", base: "main", head: SHA_A });
     expect(slice(ID_A).reviewSubrange).toEqual({ kind: "commitRange", first: SHA_A, last: SHA_A });
     expect(slice(ID_A).commitSelection).toBeNull();
 
-    // Reset returns to the whole review: no subrange, the diff back on the pinned refs.
     store.getState().resetReviewSubrange();
     await vi.waitFor(() => {
       expect(slice(ID_A).selection).toEqual({ kind: "reviewRefs", base: "main", head: SHA_A });
@@ -844,7 +782,6 @@ describe("useReviewStore.selectAdjacentFile", () => {
   });
 
   it("steps only the visible (soloed) file set, like the comment walk", () => {
-    // greet.ts and notes.txt, with three hidden files between them and added.txt.
     const solo: ReviewLayer[] = [
       {
         id: "two-files",
@@ -856,17 +793,12 @@ describe("useReviewStore.selectAdjacentFile", () => {
         ],
       },
     ];
-    // The solo is arranged through the action that arranges it in the app, so a regression in
-    // `setActiveLayer` fails here too rather than being written around.
     patchActive({ layers: solo, selectedFilePath: "added.txt" });
     store.getState().setActiveLayer("two-files");
-    // From a file the solo hides, forward lands on the layer's first — never on doomed.txt,
-    // which is next in the full diff and absent from the screen.
     store.getState().selectAdjacentFile(1);
     expect(active().selectedFilePath).toBe("greet.ts");
     store.getState().selectAdjacentFile(1);
     expect(active().selectedFilePath).toBe("notes.txt");
-    // And it clamps at the layer's last file rather than walking out the far side of it.
     store.getState().selectAdjacentFile(1);
     expect(active().selectedFilePath).toBe("notes.txt");
   });
@@ -891,19 +823,9 @@ describe("setSlice's structural no-op guard", () => {
     });
   });
 
-  // `setScrollTop` writes unconditionally -- it does not check its argument against the
-  // slice's current value the way `previewBrush`/`setFileCollapsed` do. The guard lives in
-  // `setSlice` itself instead, so it protects every action funnelled through it: a redundant
-  // call never reallocates the `sessions` record, which is what a subscriber like `TabBar`
-  // (keyed off the record) would otherwise re-render on.
-
   it("re-selecting the already-selected file is a fresh scroll request, not a no-op", () => {
     const before = store.getState().sessions;
     store.getState().selectFile("greet.ts");
-    // The one action here the guard deliberately cannot absorb: `fileFocus` mints a new
-    // request object, so picking the file you are already on asks to be taken back to it --
-    // exactly as re-focusing the focused comment re-centres it. Not a hot path: the tree's
-    // own echo filter drops the programmatic selections, so this only happens on a click.
     expect(store.getState().sessions).not.toBe(before);
     expect(active().pendingScroll).toEqual({ kind: "file", path: "greet.ts" });
   });
@@ -985,7 +907,6 @@ describe("session hydration", () => {
     expect(restored.brush).toEqual({ anchor: 0, focus: 1 });
     expect(restored.selection).toEqual({ kind: "commitRangeWithUncommitted", first: SHA_A });
     expect(restored.scrollTop).toBe(240);
-    // The persisted file focus survives because the fresh diff still contains it.
     expect(restored.selectedFilePath).toBe("doomed.txt");
     expect(restored.diff.phase).toBe("loaded");
   });
@@ -1145,10 +1066,7 @@ describe("session hydration", () => {
     expect(restored.brush).toBeNull();
     expect(restored.selection).toBeNull();
     expect(restored.diff).toEqual({ phase: "empty" });
-    // No brush means no diff to request — a mis-ranged fetch would show up here.
     expect(bridge.getDiff).not.toHaveBeenCalled();
-    // The stale-but-valid SHAs stay persisted: degrading the view must not
-    // downgrade what main holds on disk.
     expect(restored.commitSelection).toEqual({
       kind: "commitRange",
       first: missingFirst,
@@ -1168,7 +1086,6 @@ describe("session hydration", () => {
     }
     await hydrateWith(bridge, { sessions: stored, activeSessionId: activeSession.id });
 
-    // Exactly the active repo spawned git; every other tab is still un-derived.
     expect(bridge.getCommitLog).toHaveBeenCalledTimes(1);
     expect(bridge.getCommitLog).toHaveBeenCalledWith({
       repoPath: activeSession.source.repo.path,
@@ -1180,7 +1097,6 @@ describe("session hydration", () => {
       expect(slice(session.id).diff.phase).toBe(session === activeSession ? "loaded" : "idle");
     }
 
-    // Activating one other tab derives it exactly once; the rest stay idle.
     store.getState().activateSession(otherSession.id);
     await vi.waitFor(() => {
       expect(slice(otherSession.id).diff.phase).toBe("loaded");
@@ -1221,8 +1137,6 @@ describe("session hydration", () => {
     await vi.waitFor(() => {
       expect(slice(ID_A).diff.phase).toBe("loaded");
     });
-    // The broken tab is shown broken, never silently dropped; the sibling
-    // restores healthy on its own first activation.
     expect(store.getState().sessions[ID_B]).toBeDefined();
   });
 
@@ -1233,15 +1147,12 @@ describe("session hydration", () => {
       activeSessionId: null,
     });
 
-    // Lands on the first surviving tab instead of the empty state behind a
-    // populated strip; only that tab derives, so bounded boot still holds.
     expect(store.getState().activeSessionId).toBe(ID_A);
     expect(slice(ID_A).diff.phase).toBe("loaded");
     expect(slice(ID_B).diff.phase).toBe("idle");
     expect(bridge.getCommitLog).toHaveBeenCalledTimes(1);
     expect(bridge.getCommitLog).toHaveBeenCalledWith({ repoPath: "/repo-a", range: null });
 
-    // The recovered pointer heals main's null on the debounced write-back.
     store.getState().flushWriteBacks();
     expect(bridge.setActiveSession).toHaveBeenCalledWith({ id: ID_A });
   });
@@ -1249,8 +1160,6 @@ describe("session hydration", () => {
   it("keeps a review pushed mid-hydration instead of losing it to the boot snapshot", async () => {
     const bridge = makeBridge({});
     let resolveBootList: (snapshot: SessionSnapshot) => void = () => {};
-    // The boot round-trip is held open, and only it: anything listed afterwards sees main's
-    // newer state, the CLI's session included.
     vi.mocked(bridge.listSessions)
       .mockImplementationOnce(
         () =>
@@ -1266,14 +1175,10 @@ describe("session hydration", () => {
     store.setState({ boot: "pending" });
 
     const hydration = store.getState().hydrate();
-    // `rvw emit` while the app is still launching: main wrote the session and pushed
-    // `sessions:changed` before hydrate's `sessions:list` came back.
     const sync = store.getState().syncSessions();
     resolveBootList({ sessions: [storedSession(ID_A, "/repo-a")], activeSessionId: ID_A });
     await Promise.all([hydration, sync]);
 
-    // The pushed review is here on the first push — the older snapshot landing late must not
-    // rebuild the strip without it.
     expect(Object.keys(store.getState().sessions)).toEqual([ID_A, ID_B]);
     expect(store.getState().tabs).toEqual([
       { kind: "session", id: ID_A },
@@ -1281,12 +1186,8 @@ describe("session hydration", () => {
     ]);
     expect(store.getState().activeSessionId).toBe(ID_B);
     expect(store.getState().boot).toBe("ready");
-    // The push re-listed rather than being dropped, and the review it carried is *shown*, not
-    // merely in the strip — a guard that returned early would leave both of these behind.
     expect(bridge.listSessions).toHaveBeenCalledTimes(2);
     expect(slice(ID_B).diff.phase).toBe("loaded");
-    // And boot's own derivation, in flight across the re-list's wholesale `set`, still lands:
-    // waiting only for the restore is safe because the rebuild keeps live slices by identity.
     expect(slice(ID_A).log).toEqual({ phase: "loaded", entries: DIRTY_ENTRIES });
     expect(slice(ID_A).diff.phase).toBe("loaded");
   });
@@ -1309,7 +1210,6 @@ describe("session lifecycle", () => {
     expect(bridge.deleteSession).toHaveBeenCalledWith({ id: ID_B });
     expect(store.getState().sessions[ID_B]).toBeUndefined();
     expect(store.getState().activeSessionId).toBe(ID_C);
-    // The neighbor was never derived; activation-by-close derives it like a switch.
     await vi.waitFor(() => {
       expect(slice(ID_C).diff.phase).toBe("loaded");
     });
@@ -1336,7 +1236,6 @@ describe("session lifecycle", () => {
 
     store.getState().closeSession();
 
-    // What App renders as the start screen: a settled boot with no sessions.
     expect(store.getState().boot).toBe("ready");
     expect(store.getState().sessions).toEqual({});
     expect(store.getState().activeSessionId).toBeNull();
@@ -1367,18 +1266,12 @@ describe("session lifecycle", () => {
     store.getState().setScrollTop(300);
     store.getState().closeSession();
 
-    // Sent synchronously, inside the close, rather than left to a debounce that would land on
-    // a session main has already dropped. Everything on this session dies with the tab except
-    // its read progress, which main mirrors to the review's own record on the way past — so
-    // the last half-second of reading is exactly what must not be thrown away here.
     expect(bridge.updateSession).toHaveBeenCalledTimes(1);
     expect(bridge.updateSession).toHaveBeenCalledWith(
       expect.objectContaining({ id: SESSION_ID, scrollTop: 300 }),
     );
     expect(bridge.deleteSession).toHaveBeenCalledWith({ id: SESSION_ID });
 
-    // And nothing more once the window it was scheduled in elapses: the pending timer was
-    // consumed by the flush, not left to fire a second, now-stale update.
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     expect(bridge.updateSession).toHaveBeenCalledTimes(1);
   });
@@ -1399,7 +1292,6 @@ describe("session lifecycle", () => {
     expect(bridge.createSession).not.toHaveBeenCalled();
     expect(store.getState().activeSessionId).toBe(ID_A);
     expect(Object.keys(store.getState().sessions)).toEqual([ID_A, ID_B]);
-    // Re-activation is a first activation for this restored tab: it derives.
     await vi.waitFor(() => {
       expect(slice(ID_A).diff.phase).toBe("loaded");
     });
@@ -1460,11 +1352,6 @@ describe("session lifecycle", () => {
 });
 
 describe("start tabs", () => {
-  // The strip's `+` (and ⌘T): the start screen as a real tab — several of them if the reader
-  // wants, anywhere in the strip, drawn over whatever review is open rather than instead of it.
-  // Everything here is about the two rules that follow from "real tab": it stays until it is
-  // closed, and the review opened from it takes its slot.
-
   const startIds = (): string[] =>
     store
       .getState()
@@ -1484,8 +1371,6 @@ describe("start tabs", () => {
     store.getState().openStartTab();
 
     expect(store.getState().activeStartTabId).not.toBeNull();
-    // The review behind it is still the active one, untouched — leaving the start tab is what
-    // returns to it, and it must not have to be re-derived to come back.
     expect(store.getState().activeSessionId).toBe(ID_A);
     expect(slice(ID_A)).toBe(openBefore);
   });
@@ -1504,9 +1389,7 @@ describe("start tabs", () => {
     const ids = startIds();
     expect(ids).toHaveLength(3);
     expect(new Set(ids).size).toBe(3);
-    // Appended, in the order they were opened, after the session.
     expect(strip()).toEqual([`session:${ID_A}`, ...ids.map((id) => `start:${id}`)]);
-    // The newest one is the one on screen.
     expect(store.getState().activeStartTabId).toBe(ids.at(-1));
   });
 
@@ -1529,7 +1412,6 @@ describe("start tabs", () => {
     expect(store.getState().activeStartTabId).toBeNull();
     expect(startIds()).toEqual([start]);
 
-    // And it can be gone back to, which is the point of it still being there.
     store.getState().activateStartTab(start as string);
     expect(store.getState().activeStartTabId).toBe(start);
   });
@@ -1566,8 +1448,6 @@ describe("start tabs", () => {
 
     store.getState().closeStartTab(start as string);
 
-    // Nothing to its right, so the tab on its left — which is a session, and becomes the
-    // surface on screen.
     expect(store.getState().activeStartTabId).toBeNull();
     expect(store.getState().activeSessionId).toBe(ID_B);
   });
@@ -1582,7 +1462,6 @@ describe("start tabs", () => {
     store.getState().openStartTab();
     const [first, second] = startIds();
 
-    // A pointer close names its tab; only the un-named form means "the focused one".
     store.getState().closeSession(ID_B);
     expect(store.getState().activeStartTabId).toBe(second);
 
@@ -1619,7 +1498,6 @@ describe("start tabs", () => {
     expect(store.getState().activeStartTabId).toBeNull();
     expect(store.getState().activeSessionId).toBe(ID_A);
 
-    // And back onto it from the far end, because it is still there to step onto.
     store.getState().cycleActiveSession("previous");
     expect(store.getState().activeStartTabId).toBe(start);
   });
@@ -1636,12 +1514,10 @@ describe("start tabs", () => {
     store.getState().activateTabByOrdinal(9);
     expect(store.getState().activeStartTabId).toBe(start);
 
-    // ⌘2 is still the second session, whatever is beyond it.
     store.getState().activateTabByOrdinal(2);
     expect(store.getState().activeStartTabId).toBeNull();
     expect(store.getState().activeSessionId).toBe(ID_B);
 
-    // ⌘3 is this tab's own position.
     store.getState().activateTabByOrdinal(3);
     expect(store.getState().activeStartTabId).toBe(start);
   });
@@ -1655,7 +1531,6 @@ describe("start tabs", () => {
     store.getState().openStartTab();
     const [start] = startIds();
 
-    // Dropped between the two sessions.
     store.getState().reorderTabs([
       { kind: "session", id: ID_A },
       { kind: "start", id: start as string },
@@ -1663,7 +1538,6 @@ describe("start tabs", () => {
     ]);
 
     expect(strip()).toEqual([`session:${ID_A}`, `start:${start}`, `session:${ID_B}`]);
-    // Main knows nothing about start tabs, so it hears only about the two sessions.
     expect(bridge.reorderSessions).toHaveBeenCalledWith({ ids: [ID_A, ID_B] });
   });
 
@@ -1678,9 +1552,6 @@ describe("start tabs", () => {
       sessions: [storedSession(ID_A, "/repo-a"), storedSession(ID_B, "/repo-b")],
       activeSessionId: ID_A,
     });
-    // Focused, and dragged into the middle: the slot it holds is the slot the review must land
-    // in — a review appearing at the far end while the spent front door stays put is the strip
-    // rearranging itself behind the reader.
     store.getState().openStartTab();
     const [start] = startIds();
     store.getState().reorderTabs([
@@ -1725,7 +1596,6 @@ describe("start tabs", () => {
     const first = store.getState().activeSessionId;
     store.getState().openStartTab();
 
-    // Same path: one plain tab per repository, so this re-activates rather than creating one.
     await store.getState().openRepository();
 
     expect(store.getState().activeSessionId).toBe(first);
@@ -1749,8 +1619,6 @@ describe("start tabs", () => {
   });
 
   it("opens a plain session beside a review of the same repository", async () => {
-    // The fixture bridge's picker answers `/repo`. A review session is pinned to a checkout,
-    // so it carries that path too — and must not count as "this repository is already open".
     const bridge = makeBridge({});
     await hydrateWith(bridge, {
       sessions: [refsReviewSession(ID_A, "/repo", "main", "feature")],
@@ -1776,8 +1644,6 @@ describe("start tabs", () => {
     });
     store.getState().openStartTab();
 
-    // What a CLI publish looks like from here: main wrote a session and pushed; the renderer
-    // re-lists and finds a session it has never seen as the active one.
     vi.mocked(bridge.listSessions).mockResolvedValue({
       sessions: [storedSession(ID_A, "/repo-a"), storedSession(ID_B, "/repo-b")],
       activeSessionId: ID_B,
@@ -1795,8 +1661,6 @@ describe("start tabs", () => {
       sessions: [storedSession(ID_A, "/repo-a")],
       activeSessionId: ID_A,
     });
-    // Parked in the strip, not focused: nothing here is the reader's front door right now, so
-    // nothing here may close their tab.
     store.getState().openStartTab();
     const [start] = startIds();
     store.getState().activateSession(ID_A);
@@ -1855,16 +1719,9 @@ describe("debounced write-back", () => {
       reviewSubrange: null,
       reviewOrigin: null,
       reviewPath: null,
-      // Progress travels as a record and an array, not the Map and Set the app reads it as —
-      // `persistedSession` is the one seam that converts, and this is what comes out of it.
       readFiles: {},
       collapsedFiles: [],
-      // Seeded — the fixture diff holds no lockfile or generated file, so the seed folded
-      // nothing, but it *ran*, and the flag is what stops it running again over a reader who
-      // has since opened one of those files back up.
       foldsSeeded: true,
-      // The live count off the loaded diff, not the zero this session was created with: a
-      // persisted denominator is only useful if it tracks the review it is counting.
       readTotal: 6,
       resolvedComments: {},
     });
@@ -1917,16 +1774,12 @@ describe("debounced write-back", () => {
     store.getState().activateSession(ID_B);
     store.getState().setScrollTop(120);
 
-    // What `afterEach` does to every store in this file, and the reason a store may be
-    // instantiated more than once: an instance nobody holds any more must not spend the next
-    // half-second writing through whichever bridge the next one installs.
     store.getState().cancelWriteBacks();
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
 
     expect(bridge.updateSession).not.toHaveBeenCalled();
     expect(bridge.setActiveSession).not.toHaveBeenCalled();
 
-    // Cancelled is idle, not dead — the store it belongs to still persists what happens next.
     store.getState().setScrollTop(300);
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     expect(bridge.updateSession).toHaveBeenCalledTimes(1);
@@ -1950,7 +1803,6 @@ describe("scroll capture into the owning slice", () => {
       sessions: [storedSession(ID_A, "/repo-a"), storedSession(ID_B, "/repo-b")],
       activeSessionId: ID_A,
     });
-    // Wired the way DiffView binds it: captures for repo A commit to A's slice.
     const capture = createScrollCapture((top) => store.getState().setScrollTop(top, ID_A));
 
     capture.notify(400);
@@ -1961,7 +1813,6 @@ describe("scroll capture into the owning slice", () => {
     await vi.advanceTimersByTimeAsync(SCROLL_CAPTURE_DEBOUNCE_MS);
 
     expect(slice(ID_A).scrollTop).toBe(1500);
-    // The background session is never touched by another tab's scroll.
     expect(slice(ID_B).scrollTop).toBe(0);
   });
 
@@ -2000,7 +1851,6 @@ describe("useReviewStore review-open flows", () => {
     expect(bridge.openReviewByPath).toHaveBeenCalledWith({ path: "/abs/x.reviewer.json" });
     expect(store.getState().activeSessionId).toBe(ID_A);
     expect(slice(ID_A).repo).toEqual({ path: "/repo-a", name: "repo-a" });
-    // Main marked it active; the new slice derives (log/branches fetched).
     expect(slice(ID_A).log?.phase).toBe("loaded");
     expect(store.getState().reviewOpenFailure).toBeNull();
   });
@@ -2016,8 +1866,6 @@ describe("useReviewStore review-open flows", () => {
 
     await store.getState().openReview();
 
-    // The failure lands whole, reason included: the banner renders what main said, so a
-    // store that kept only the code would quietly drop the useful half of it.
     expect(store.getState().reviewOpenFailure).toEqual({
       code: "invalidContent",
       reason: "repo — Repo path must be absolute",
@@ -2077,7 +1925,6 @@ describe("useReviewStore review-open flows", () => {
     });
     await store.getState().syncSessions();
 
-    // The live slice is kept by identity (same reference), never re-derived.
     expect(slice(ID_A)).toBe(derivedA);
     expect(store.getState().activeSessionId).toBe(ID_B);
     expect(slice(ID_B).needsDerive).toBe(false);
@@ -2118,8 +1965,6 @@ describe("comment curation", () => {
 
     expect(discardOf(active().discards, comment!)).toEqual({ note: "Callers already check." });
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
-    // It travels as a record keyed by fingerprint, beside the read marks — never as a field
-    // on the comment, which is what would put reader state into the exported artifact.
     expect(bridge.updateSession).toHaveBeenLastCalledWith(
       expect.objectContaining({
         resolvedComments: { [commentFingerprint(comment!)]: { note: "Callers already check." } },
@@ -2164,10 +2009,6 @@ describe("comment curation", () => {
   });
 
   it("editing a comment's body drops its mark, and the dropped mark is not persisted", async () => {
-    // 008's stated consequence, end to end: the fingerprint is over the claim, so a rewritten
-    // claim is a different finding. The mark goes quiet in the app immediately (the lookup
-    // misses) and leaves the record on the next write-back (`pruneDiscards`), so it cannot
-    // come back later.
     vi.useFakeTimers();
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
@@ -2258,15 +2099,12 @@ describe("comment curation", () => {
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
     expect(bridge.updateSession).not.toHaveBeenCalled();
 
-    // A blank one reads as none (`hasPostable`), so it cannot be filled in either.
     giveAgentPostable(before?.id ?? "", "   ");
     store.getState().editComment(before?.id ?? "", "postable", "filled in");
     expect(active().comments[0]?.postable).toBe("   ");
   });
 
   it("editComment with an empty postable removes the key, persists it, and keeps the body", async () => {
-    // The reader decided the finding should not be posted. Removal is the absent key, never an
-    // empty string the schema would refuse.
     vi.useFakeTimers();
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
@@ -2284,7 +2122,6 @@ describe("comment curation", () => {
       expect.objectContaining({ comments: [removed] }),
     );
 
-    // Removing what is not there writes nothing.
     vi.mocked(bridge.updateSession).mockClear();
     store.getState().editComment(id, "postable", "");
     await vi.advanceTimersByTimeAsync(WRITE_BACK_DEBOUNCE_MS);
@@ -2361,9 +2198,6 @@ describe("useReviewStore layer navigation", () => {
     },
   ];
 
-  // A slice carrying a real persisted diff selection + file focus + scroll, so the
-  // non-mutation assertions have concrete values that layer navigation must leave
-  // exactly as they were.
   beforeEach(() => {
     const files = parsePatch(MULTI_STATUS_PATCH, "test");
     const seeded = createSessionSlice(
@@ -2399,9 +2233,6 @@ describe("useReviewStore layer navigation", () => {
   });
 
   it("steps the authored order then the inferred uncovered layer, clamping at both ends", () => {
-    // The three layers cover three single lines of a multi-file diff, so a coverable
-    // gap remains: the inferred "not covered by layers" layer is the last stop in the
-    // effective order, reachable by stepping past the last authored layer.
     const { stepLayer: step } = store.getState();
     step(1);
     expect(active().activeLayerId).toBe("layer-a");
@@ -2442,8 +2273,6 @@ describe("useReviewStore layer navigation", () => {
     const bridge = makeBridge({});
     vi.stubGlobal("window", { reviewer: bridge });
     store.getState().setActiveLayer("layer-b");
-    // A subsequent real mutation flushes a write-back; the payload must omit the
-    // active layer entirely — a relaunch always reopens on the full diff.
     store.getState().setScrollTop(720);
     store.getState().flushWriteBacks();
     expect(bridge.updateSession).toHaveBeenCalledTimes(1);
@@ -2453,8 +2282,6 @@ describe("useReviewStore layer navigation", () => {
 });
 
 describe("useReviewStore page navigation", () => {
-  // The walkthrough with a doc in front of it: the doc is stop zero, then two layers,
-  // then (this diff leaves a gap) the inferred uncovered layer.
   const OVERVIEW: ReviewOverview = { title: "Add the greeting API", body: "What and why." };
   const LAYERS: ReviewLayer[] = [
     {
@@ -2522,7 +2349,6 @@ describe("useReviewStore page navigation", () => {
     expect(active().activeLayerId).toBe("layer-b");
 
     store.getState().openPage("guide");
-    // Exactly one selected stop: the doc's own invariant.
     expect(active().surface).toBe("guide");
     expect(active().activeLayerId).toBeNull();
   });
@@ -2532,7 +2358,7 @@ describe("useReviewStore page navigation", () => {
     const { stepLayer: step } = store.getState();
 
     step(-1);
-    expect(active().surface).toBe("guide"); // already at the start
+    expect(active().surface).toBe("guide");
 
     step(1);
     expect(active()).toMatchObject({ surface: "diff", activeLayerId: "layer-a" });
@@ -2549,11 +2375,6 @@ describe("useReviewStore page navigation", () => {
     store.getState().stepLayer(-1);
     expect(active()).toMatchObject({ surface: "diff", activeLayerId: "layer-a" });
   });
-
-  // ── History ─────────────────────────────────────────────────────────────────────────
-  // Every move records the place it leaves, scroll included; Back and Forward walk the record.
-  // The scroll is read off whichever surface is mounted (`registerPlaceReader`), which these
-  // tests stand in for with a reader that answers a fixed place.
 
   const TOUR_COMMENT: Comment = {
     file: "greet.ts",
@@ -2648,8 +2469,6 @@ describe("useReviewStore page navigation", () => {
   });
 
   it("back returns to the doc at the exact position it was left, over the chapter the exit soloed", () => {
-    // The heading clicked by accident: it soloed chapter b, and Back is the line it was clicked
-    // from — not the top of chapter b's section, which is where `o` would land.
     seedTour();
     docAt(2770);
     store.getState().setActiveLayer("layer-b");
@@ -2691,14 +2510,12 @@ describe("useReviewStore page navigation", () => {
       pendingScroll: { kind: "anchor", path: "greet.ts", offset: 640 },
     });
 
-    // And Forward is the doc where Back left it.
     diffAt("greet.ts", 700);
     store.getState().goForward();
     expect(active()).toMatchObject({
       surface: "guide",
       docReturn: { page: "guide", to: { kind: "position", top: 1200 } },
     });
-    // Back again finds the diff as it was *last* left — 700, not the 640 it was first.
     store.getState().goBack();
     expect(active().pendingScroll).toEqual({ kind: "anchor", path: "greet.ts", offset: 700 });
   });
@@ -2800,13 +2617,10 @@ describe("useReviewStore page navigation", () => {
     });
     expect(active().history.back).toHaveLength(1);
 
-    // Chapter b does not cover greet.ts, so the jump wins over the solo — what calling
-    // `focusComment` second used to do.
     seedTour({ comments: [TOUR_COMMENT] });
     store.getState().openLayerComment("layer-b", TOUR_COMMENT.id);
     expect(active()).toMatchObject({ activeLayerId: null });
 
-    // An id that names nothing still opens the chapter.
     seedTour({ comments: [TOUR_COMMENT] });
     store.getState().openLayerComment("layer-b", "no-such-comment");
     expect(active()).toMatchObject({ activeLayerId: "layer-b", surface: "diff" });
@@ -2825,8 +2639,6 @@ describe("useReviewStore page navigation", () => {
   });
 
   it("a chapter left two moves ago cannot win: the landing is planned from what is soloed now", () => {
-    // Visit chapter b and come back; scroll to the top; follow a reference; come back. The
-    // old bookmark sent this reader to chapter b's section, 5,000 px from where they were.
     seedTour();
     store.getState().setActiveLayer("layer-b");
     store.getState().openPage("guide");
@@ -2891,10 +2703,6 @@ describe("useReviewStore page navigation", () => {
     expect(active().surface).toBe("diff");
   });
 
-  // ── The Summary ─────────────────────────────────────────────────────────────────────
-  // The page a review opens on, a place of its own: its position is its own, it has no chapter
-  // landing, and the findings opened on it are reading, kept across a trip into the diff.
-
   function summaryAt(top: number): void {
     store.getState().registerPlaceReader(SESSION_ID, () => ({ kind: "summary", top }));
   }
@@ -2903,7 +2711,6 @@ describe("useReviewStore page navigation", () => {
     seedTour({ comments: [TOUR_COMMENT], surface: "summary" });
     store.getState().toggleFinding(TOUR_COMMENT.id);
     summaryAt(820);
-    // The row's Open in diff, for a finding chapter a covers.
     store.getState().openLayerComment("layer-a", TOUR_COMMENT.id);
     expect(active()).toMatchObject({
       surface: "diff",
@@ -2920,7 +2727,6 @@ describe("useReviewStore page navigation", () => {
       activeLayerId: null,
       docReturn: { page: "summary", to: { kind: "position", top: 820 } },
     });
-    // The row is still open, so the page is the height it was when the position was read.
     expect(active().openFindings.has(TOUR_COMMENT.id)).toBe(true);
   });
 
@@ -2962,7 +2768,6 @@ describe("useReviewStore page navigation", () => {
     store.getState().setDocTop("guide", 2000);
     docAt(2000);
     store.getState().openPage("summary");
-    // The Summary has no chapter landing: it opens where the reader last was on it.
     expect(active()).toMatchObject({
       surface: "summary",
       docTops: { summary: 640, guide: 2000 },
@@ -2974,12 +2779,6 @@ describe("useReviewStore page navigation", () => {
     ]);
   });
 
-  // ── The Summary's focused row ───────────────────────────────────────────────────────
-  // N and P move it down and up the page's own order; it is the session's focused comment, so
-  // the rail's list follows it; it is reading, not navigation; and Back from the diff returns to
-  // the row the reader left from, whichever comment the diff focused.
-
-  /** Three findings whose page order (by severity) is not their diff order. */
   function walkComments(): Comment[] {
     const at = (id: number, line: number, severity?: Comment["severity"]): Comment => ({
       file: "greet.ts",
@@ -3005,13 +2804,11 @@ describe("useReviewStore page navigation", () => {
     expect(focused()).toBe(minor?.id);
     store.getState().stepFinding(1);
     expect(focused()).toBe(unranked?.id);
-    // The last row stays the last: no counter on this page makes a wrap legible.
     store.getState().stepFinding(1);
     expect(focused()).toBe(unranked?.id);
     store.getState().stepFinding(-1);
     expect(focused()).toBe(minor?.id);
 
-    // Reading in place: the page stays up, nothing is recorded, and the diff owes no jump.
     expect(active()).toMatchObject({ surface: "summary", pendingScroll: null });
     expect(active().history).toBe(before);
   });
@@ -3043,21 +2840,17 @@ describe("useReviewStore page navigation", () => {
     expect(active().activeCommentId).toBe(minor?.id);
     expect(active().openFindings).toEqual(new Set([minor?.id]));
 
-    // A row discarded while another is focused leaves the focus alone.
     store.getState().discardFinding(unranked?.id ?? "", "noise");
     expect(active().activeCommentId).toBe(minor?.id);
 
-    // The last one left: nothing to go on to.
     store.getState().discardFinding(minor?.id ?? "", null);
     expect(active().activeCommentId).toBeNull();
 
-    // A note edited on a finding already discarded changes the note and leaves the focus on it.
     store.getState().focusFinding(blocking?.id ?? null);
     store.getState().discardFinding(blocking?.id ?? "", "Not worth it.");
     expect(discard(blocking?.id)).toEqual({ note: "Not worth it." });
     expect(active().activeCommentId).toBe(blocking?.id);
 
-    // Restore brings the row back to its group, the focus where it was.
     store.getState().setCommentDiscard(blocking?.id ?? "", null);
     expect(discard(blocking?.id)).toBeNull();
     expect(active().activeCommentId).toBe(blocking?.id);
@@ -3081,7 +2874,6 @@ describe("useReviewStore page navigation", () => {
     store.getState().toggleFinding(unranked?.id ?? "");
     store.getState().focusFinding(minor?.id ?? null);
     summaryAt(1310);
-    // The reader opens another row's code than the one the mark is on.
     store.getState().openLayerComment("layer-a", unranked?.id ?? "");
     expect(active()).toMatchObject({ surface: "diff", activeCommentId: unranked?.id });
 
@@ -3095,10 +2887,6 @@ describe("useReviewStore page navigation", () => {
     expect([...active().openFindings].toSorted()).toEqual([blocking?.id, unranked?.id].toSorted());
   });
 
-  // ── The Summary's open rows, per entry ─────────────────────────────────────────────
-  // A Summary entry's pixel was measured on the rows open when it was recorded, so the entry
-  // carries them and Back serves the pixel on those rows, not on whatever is open now.
-
   it("Back two hops to a Summary entry returns the rows open when it was recorded", () => {
     const [minor, unranked, blocking] = walkComments();
     seedTour({ comments: walkComments(), surface: "summary" });
@@ -3110,7 +2898,6 @@ describe("useReviewStore page navigation", () => {
     live = { kind: "guide", top: 0 };
     store.getState().openPage("summary");
     live = { kind: "summary", top: 0 };
-    // The reader shuts both rows, opens another, and is at the top.
     store.getState().toggleFinding(blocking?.id ?? "");
     store.getState().toggleFinding(minor?.id ?? "");
     store.getState().toggleFinding(unranked?.id ?? "");
@@ -3123,7 +2910,6 @@ describe("useReviewStore page navigation", () => {
     });
     expect([...active().openFindings].toSorted()).toEqual([blocking?.id, minor?.id].toSorted());
 
-    // Forward after Back: the Guide, then the Summary as Back left it — the top, one row open.
     live = { kind: "summary", top: 2000 };
     store.getState().goForward();
     live = { kind: "guide", top: 0 };
@@ -3223,15 +3009,11 @@ describe("useReviewStore page navigation", () => {
     expect(persisted).not.toHaveProperty("openFindings");
     expect(persisted).not.toHaveProperty("history");
     expect(persisted).not.toHaveProperty("docReturn");
-    // The authored doc itself does persist — it is review content, like the layers.
     expect(persisted?.overview).toEqual(OVERVIEW);
   });
 });
 
 describe("useReviewStore comment navigation", () => {
-  // MULTI_STATUS_PATCH file order: added.txt, doomed.txt, greet.ts, img.png,
-  // newname.txt, notes.txt. Three placed comments, one per file, so document order
-  // is added.txt → greet.ts → notes.txt.
   const C_ADDED: Comment = {
     file: "added.txt",
     side: "additions",
@@ -3292,32 +3074,21 @@ describe("useReviewStore comment navigation", () => {
   it("asks the surface to scroll, and only the surface's own report clears the request", () => {
     seedComments([C_ADDED, C_GREET, C_NOTES]);
     store.getState().focusComment(ID_B);
-    // The request is the half that survives the diff pane not being mounted: clicking a
-    // finding on a page focuses it in the very commit the pane mounts, where "did
-    // the focus change" has nothing to compare against (`lib/diff/use-diff-scroll.ts`).
     expect(active().pendingScroll).toEqual({ kind: "comment", commentId: ID_B });
 
-    // A report naming an older request — the reader focused again while the surface was
-    // scrolling — leaves the newer one standing rather than dropping their jump.
     store.getState().scrollServed({ kind: "comment", commentId: ID_A });
     expect(active().pendingScroll).toEqual({ kind: "comment", commentId: ID_B });
 
     store.getState().scrollServed({ kind: "comment", commentId: ID_B });
     expect(active().pendingScroll).toBeNull();
-    // Served, not dismissed: the ring and the counter still read the focus.
     expect(active().activeCommentId).toBe(ID_B);
 
-    // Re-focusing what is already focused is a fresh request, so the panel's row
-    // re-centres a comment the reader has scrolled away from.
     store.getState().focusComment(ID_B);
     expect(active().pendingScroll).toEqual({ kind: "comment", commentId: ID_B });
   });
 
   it("never leaves a scroll owed to a comment nothing is focused on", () => {
     seedComments([C_ADDED, C_GREET, C_NOTES]);
-    // Every way the focus can be dropped, since a request left standing past its focus
-    // would fire at whatever mounts next — the point of writing both through
-    // `commentFocus` rather than by hand.
     const dismissals = [
       () => store.getState().clearActiveComment(),
       () => store.getState().selectFile("notes.txt"),
@@ -3328,16 +3099,11 @@ describe("useReviewStore comment navigation", () => {
       store.getState().focusComment(ID_B);
       dismiss();
       expect(active().activeCommentId).toBeNull();
-      // Navigating to a file leaves a request of its own (`fileFocus`) -- what must never
-      // survive is a jump owed to a *comment*, which is the one this could fire at nothing.
       expect(active().pendingScroll?.kind).not.toBe("comment");
     }
   });
 
   it("focuses a comment authored before a rename onto the file's current path", () => {
-    // MULTI_STATUS_PATCH renames oldname.txt → newname.txt. The comment still names the
-    // old path, but the file focus and the unfold are keyed on the path the loaded diff
-    // carries — the old one matches no file, so it would focus and unfold nothing.
     const beforeRename: Comment = { ...C_ADDED, file: "oldname.txt" };
     seedComments([beforeRename], { collapsedFiles: new Set(["newname.txt"]) });
     store.getState().focusComment(ID_A);
@@ -3346,8 +3112,6 @@ describe("useReviewStore comment navigation", () => {
     expect(active().collapsedFiles.has("newname.txt")).toBe(false);
   });
 
-  // A prose reference's chip. The store's job is the placement: what reaches the surface is
-  // a line that exists, so the hook needs no fallback arm of its own.
   it("follows a reference to a line: unfolds the file, asks for the line, focuses nothing", () => {
     seedComments([C_GREET], {
       collapsedFiles: new Set(["greet.ts"]),
@@ -3363,22 +3127,16 @@ describe("useReviewStore comment navigation", () => {
       line: 5,
       side: "additions",
     });
-    // A folded file renders no lines, so there would be nothing to land on.
     expect(active().collapsedFiles.has("greet.ts")).toBe(false);
-    // A reference is a place, not a finding: leaving the ring and counter up while the
-    // viewport moves elsewhere would be a lie about where the reader is.
     expect(active().activeCommentId).toBeNull();
     expect(active().surface).toBe("diff");
   });
 
   it("falls back to the file when the line has drifted out of the diff", () => {
     seedComments([C_GREET]);
-    // greet.ts's additions hunk covers 1..7; 50 is past everything the diff carries.
     store.getState().focusReference("greet.ts", { side: "additions", startLine: 50, endLine: 50 });
 
     expect(active().selectedFilePath).toBe("greet.ts");
-    // The file, asked for outright: a drifted reference still has to *arrive* somewhere, and
-    // the chip is routinely clicked from the doc, which is the commit the diff pane mounts.
     expect(active().pendingScroll).toEqual({ kind: "file", path: "greet.ts" });
   });
 
@@ -3387,8 +3145,6 @@ describe("useReviewStore comment navigation", () => {
     store.getState().focusReference("greet.ts", null);
 
     expect(active().selectedFilePath).toBe("greet.ts");
-    // The bug this arm used to have: it set the focus and asked for no scroll, so the rail
-    // moved onto the file and the diff pane stayed on the session's recorded position.
     expect(active().pendingScroll).toEqual({ kind: "file", path: "greet.ts" });
     expect(active().surface).toBe("diff");
   });
@@ -3407,11 +3163,11 @@ describe("useReviewStore comment navigation", () => {
   it("wraps at both ends so the walk is a cycle", () => {
     seedComments([C_ADDED, C_GREET, C_NOTES]);
     const { stepComment } = store.getState();
-    stepComment(-1); // from nothing, backward lands on the last
+    stepComment(-1);
     expect(active().activeCommentId).toBe(ID_C);
-    stepComment(1); // last → first
+    stepComment(1);
     expect(active().activeCommentId).toBe(ID_A);
-    stepComment(-1); // first → last
+    stepComment(-1);
     expect(active().activeCommentId).toBe(ID_C);
   });
 
@@ -3428,7 +3184,7 @@ describe("useReviewStore comment navigation", () => {
     const { stepComment } = store.getState();
     stepComment(1);
     expect(active().activeCommentId).toBe(ID_B);
-    stepComment(1); // only one navigable under the solo → wraps back to itself
+    stepComment(1);
     expect(active().activeCommentId).toBe(ID_B);
   });
 
@@ -3442,7 +3198,7 @@ describe("useReviewStore comment navigation", () => {
       },
     ];
     seedComments([C_ADDED, C_GREET], { layers: soloGreet, activeLayerId: "only-greet" });
-    store.getState().focusComment(ID_A); // added.txt is outside the solo
+    store.getState().focusComment(ID_A);
     expect(active().activeLayerId).toBeNull();
     expect(active().activeCommentId).toBe(ID_A);
   });
@@ -3452,7 +3208,6 @@ describe("useReviewStore comment navigation", () => {
     store.getState().focusComment(ID_A);
     store.getState().discardComment(ID_A);
     expect(active().activeCommentId).toBeNull();
-    // Discarding a different comment leaves the focus alone.
     store.getState().focusComment(ID_B);
     store.getState().discardComment("no-such-id");
     expect(active().activeCommentId).toBe(ID_B);
@@ -3469,10 +3224,6 @@ describe("useReviewStore comment navigation", () => {
   });
 
   it("asks for the file's own scroll however the reader picked it — click, j/k or ⇧R", () => {
-    // One spelling for "the reader picked a file" (`fileFocus`), so the doc's rows and the
-    // rail's rows cannot come to differ about whether picking one moves the diff. j/k and ⇧R
-    // are in it because they are live on the doc too — nothing in `App.tsx`'s switch stands
-    // down there — so they are equally the gesture that mounts the pane it has to scroll.
     seedComments([C_GREET]);
     store.getState().selectFile("greet.ts");
     expect(active().pendingScroll).toEqual({ kind: "file", path: "greet.ts" });
@@ -3497,19 +3248,11 @@ describe("useReviewStore comment navigation", () => {
     const persisted = vi.mocked(bridge.updateSession).mock.calls.at(-1)?.[0];
     expect(persisted).not.toHaveProperty("activeCommentId");
     expect(persisted).not.toHaveProperty("pendingScroll");
-    // The file focus half of focusComment does persist.
     expect(persisted?.selectedFilePath).toBe("added.txt");
   });
 });
 
-// The exit gate: the open→anchor→step→round-trip path composed against the real
-// store, import, and serializer seams — proving the pieces cohere on one artifact,
-// not merely that each unit works in isolation.
 describe("exit gate", () => {
-  // One artifact carried through every case: two comments and two ordered layers,
-  // each anchored to `src/keep.ts` (a file the drifted re-derive still carries) and
-  // `src/gone.ts` (a file it drops), so the same anchors place under a frozen patch
-  // and degrade — header-pin and file-absent — under a drifted one.
   const EXIT_ARTIFACT = {
     repo: "/repo",
     base: "main",
@@ -3539,8 +3282,6 @@ describe("exit gate", () => {
     ],
   };
 
-  // The patch the artifact would embed: both files present with hunks over the
-  // authored lines, so every anchor places.
   const FROZEN_PATCH = [
     "diff --git a/src/keep.ts b/src/keep.ts",
     "index 1111111..2222222 100644",
@@ -3565,8 +3306,6 @@ describe("exit gate", () => {
     "",
   ].join("\n");
 
-  // The diff a re-derive returns after drift: `keep.ts` survives but its hunk moved
-  // off the authored lines (5–6 no longer covered), and `gone.ts` is gone entirely.
   const DRIFTED_PATCH = [
     "diff --git a/src/keep.ts b/src/keep.ts",
     "index 1111111..2222222 100644",
@@ -3596,8 +3335,6 @@ describe("exit gate", () => {
     filePath: string,
   ): { lineNumber: number; slot: CommentSlot } | null {
     const item = items.find((entry) => entry.id === filePath);
-    // Walked rather than `.find`ed, because the items now carry moved-block notes too and
-    // the narrowing has to reach the returned slot, not just the predicate.
     for (const annotation of item?.annotations ?? []) {
       const slot = annotation.metadata;
       if (slot.kind === "comment") {
@@ -3632,18 +3369,13 @@ describe("exit gate", () => {
     const frozen = current.reviewDiff?.kind === "frozenPatch";
     expect(frozen).toBe(false);
 
-    // The comment on the surviving file keeps its authored range but pins to the
-    // file header (lineNumber 0), flagged outdated — never misplaced, never dropped.
     const items = buildDiffItems(files, current.comments, { editing: null, draft: null }, frozen);
     const keep = commentAnnotationOn(items, "src/keep.ts");
     expect(keep?.lineNumber).toBe(0);
     expect(keep?.slot).toMatchObject({ kind: "comment", outdated: true });
     expect(keep?.slot.kind === "comment" && keep.slot.comment.startLine).toBe(5);
-    // The comment on the vanished file has no host item — kept in session, off-surface.
     expect(items.some((entry) => entry.id === "src/gone.ts")).toBe(false);
 
-    // Both layers fail soft on a step (outdated, no throw) yet neither leaves the
-    // walkthrough — stepping still visits the full authored order.
     for (const layer of current.layers) {
       expect(resolveLayerScroll(layer, current.layers, files, frozen).kind).toBe("outdated");
     }
@@ -3674,18 +3406,14 @@ describe("exit gate", () => {
     const files = current.diff.phase === "loaded" ? current.diff.files : [];
     const frozen = current.reviewDiff?.kind === "frozenPatch";
     expect(frozen).toBe(true);
-    // A frozen review renders its own patch, off git entirely.
     expect(bridge.getDiff).not.toHaveBeenCalled();
 
-    // Every comment places on its authored line, none outdated.
     const items = buildDiffItems(files, current.comments, { editing: null, draft: null }, frozen);
     const keep = commentAnnotationOn(items, "src/keep.ts");
     const gone = commentAnnotationOn(items, "src/gone.ts");
     expect(keep).toMatchObject({ lineNumber: 5, slot: { outdated: false } });
     expect(gone).toMatchObject({ lineNumber: 3, slot: { outdated: false } });
 
-    // Every layer's first range places too — the layer surface agrees with the
-    // comment surface under a frozen patch.
     for (const layer of current.layers) {
       expect(resolveLayerScroll(layer, current.layers, files, frozen).kind).toBe("placed");
     }
@@ -3711,7 +3439,6 @@ describe("exit gate", () => {
       activeSessionId: ID_A,
     });
 
-    // The vanished repo's review lands in a typed failure — not a crash, not a drop.
     await vi.waitFor(() => {
       expect(slice(ID_A).diff).toEqual({
         phase: "failed",
@@ -3719,7 +3446,6 @@ describe("exit gate", () => {
       });
     });
 
-    // Its sibling review derives cleanly and stays healthy.
     store.getState().activateSession(ID_B);
     await vi.waitFor(() => {
       expect(slice(ID_B).diff.phase).toBe("loaded");
@@ -3732,8 +3458,6 @@ describe("exit gate", () => {
 });
 
 describe("the initial fold seed", () => {
-  /** The fixture diff with a lockfile bolted on, so a load has something to fold and
-   * something to leave alone. */
   const LOCK_PATCH = [
     "diff --git a/bun.lock b/bun.lock",
     "index 5555555..6666666 100644",
@@ -3753,7 +3477,6 @@ describe("the initial fold seed", () => {
   }
 
   it("folds the machine-written files of a plain repo session, and only those", async () => {
-    // No artifact, no layers — the case `skim` cannot reach and the heuristic exists for.
     await openFixtureRepo(bridgeWithLock());
     await vi.waitFor(() => {
       expect(active().diff.phase).toBe("loaded");
@@ -3771,10 +3494,7 @@ describe("the initial fold seed", () => {
     const loaded = active().diff;
     const files = loaded.phase === "loaded" ? loaded.files : [];
 
-    // Still in the diff, so still in the tree, still walkable with j/k, still anchorable.
     expect(files.map((file) => file.path)).toContain("bun.lock");
-    // Unread, and counted: the denominator is the reader's, not the author's, and a folded
-    // file is one they still have to say they are done with.
     expect(active().readFiles.size).toBe(0);
     expect(tallyRead(files, active().readFiles).total).toBe(files.length);
   });
@@ -3788,8 +3508,6 @@ describe("the initial fold seed", () => {
     store.getState().setFileCollapsed("bun.lock", false);
     expect(active().collapsedFiles.size).toBe(0);
 
-    // A second load of the same session — a brush move, a branch switch, a re-derive. The
-    // seed must not run again over a decision the reader has since made.
     store.getState().setBase("main");
     await vi.waitFor(() => {
       expect(active().diff.phase).toBe("loaded");
@@ -3798,9 +3516,6 @@ describe("the initial fold seed", () => {
   });
 
   it("does not re-seed a session restored with the flag already set", async () => {
-    // The relaunch case, and the reason the flag persists beside the folds rather than being
-    // derived from them: an empty `collapsedFiles` on a seeded session means the reader
-    // opened everything back up, not that nothing has been decided yet.
     const bridge = bridgeWithLock();
     await hydrateWith(bridge, {
       sessions: [storedSession(ID_A, "/repo-a", { foldsSeeded: true })],
@@ -3834,8 +3549,6 @@ describe("the initial fold seed", () => {
       expect(slice(ID_A).diff.phase).toBe("loaded");
     });
 
-    // `notes.txt` is ordinary source that the *author* said is not worth reading; `bun.lock`
-    // is what the app worked out on its own. Both fold, from one seed.
     expect([...slice(ID_A).collapsedFiles].toSorted()).toEqual(["bun.lock", "notes.txt"]);
   });
 });
@@ -3910,18 +3623,13 @@ describe("reading progress", () => {
     store.getState().markFileReadAndAdvance();
 
     expect([...active().readFiles.keys()].toSorted()).toEqual(["greet.ts", "img.png"]);
-    // img.png is the next file along and is read, so it is not the next file *owed*: the
-    // whole difference between this key and `r` then `j`.
     expect(active().selectedFilePath).toBe("newname.txt");
   });
 
   it("marks and stays put with nothing unread ahead, rather than wrapping to the top", () => {
-    // notes.txt is the diff's last file.
     store.getState().selectFile("notes.txt");
     store.getState().markFileReadAndAdvance();
 
-    // added.txt and everything between it and here is unread, and the reader is not sent
-    // back to it: they just finished the review.
     expect(active().selectedFilePath).toBe("notes.txt");
     expect([...active().readFiles.keys()]).toEqual(["notes.txt"]);
   });
@@ -3931,8 +3639,6 @@ describe("reading progress", () => {
     store.getState().setActiveLayer("greeting");
     store.getState().markFileReadAndAdvance();
 
-    // doomed.txt sits between the two in the diff and is unread, but the soloed chapter
-    // does not carry it — advancing into it would be the selection leaving the screen.
     expect(active().selectedFilePath).toBe("greet.ts");
   });
 
@@ -3957,8 +3663,6 @@ describe("reading progress", () => {
     store.getState().flushWriteBacks();
     vi.mocked(bridge.updateSession).mockClear();
 
-    // Read already, and the last file: the patch moves nothing, so `setSlice` declines the
-    // write and the write-back that rides on it never happens.
     store.getState().markFileReadAndAdvance();
     store.getState().flushWriteBacks();
     expect(bridge.updateSession).not.toHaveBeenCalled();
@@ -3984,9 +3688,6 @@ describe("reading progress", () => {
     store.getState().setLayerRead("greeting", true);
     store.getState().flushWriteBacks();
 
-    // The marks cross as the wire shape, keyed by path against the signature of what was
-    // read, and the fold that came with each mark rides along — restoring the marks without
-    // the folds would reopen every file the reader had already put away.
     expect(bridge.updateSession).toHaveBeenCalledTimes(1);
     const persisted = vi.mocked(bridge.updateSession).mock.calls[0]?.[0];
     expect(Object.keys(persisted?.readFiles ?? {})).toContain("greet.ts");
@@ -4000,9 +3701,6 @@ describe("reading progress", () => {
     store.getState().flushWriteBacks();
     vi.mocked(bridge.updateSession).mockClear();
 
-    // Already read, marked read again: `markFilesRead` hands back the same map, so the store
-    // never changes and nothing is scheduled. The no-op contract is what keeps a redundant
-    // click from rewriting the review's progress record.
     store.getState().setFileRead("greet.ts", true);
     store.getState().flushWriteBacks();
     expect(bridge.updateSession).not.toHaveBeenCalled();
@@ -4029,7 +3727,6 @@ describe("reading progress", () => {
 
     store.getState().focusComment(ID_A);
     expect(active().collapsedFiles.has("greet.ts")).toBe(false);
-    // The mark itself survives: reading a finding again is not un-reading the file.
     expect(active().readFiles.has("greet.ts")).toBe(true);
   });
 });
@@ -4043,8 +3740,6 @@ describe("copying comments as a prompt", () => {
   } as const;
   const NOTES_ANCHOR = { file: "notes.txt", side: "additions", startLine: 2, endLine: 2 } as const;
 
-  /** The clipboard, stubbed as the renderer's — `writeClipboard` reads it off `globalThis`,
-   * and `vi.unstubAllGlobals` in the shared afterEach takes it back down. */
   function stubClipboard(writeText = vi.fn().mockResolvedValue(undefined)): typeof writeText {
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     return writeText;
@@ -4064,7 +3759,6 @@ describe("copying comments as a prompt", () => {
     expect(payload).toContain("### `greet.ts:5-6`");
     expect(payload).toContain("why not take a formatter?");
     expect(payload).toContain("  return greet(name).toUpperCase();");
-    // The record is what lets the card's glyph answer a keystroke it never saw.
     expect(store.getState().promptCopy).toEqual({
       scope: "comment",
       commentId: target?.id,
@@ -4133,7 +3827,6 @@ describe("copying comments as a prompt", () => {
     const payload = writeText.mock.calls[0]?.[0];
     expect(payload).toContain("2 comments from a code review of");
     expect(payload).toContain("in the soloed layer");
-    // "All" is the review, not what happens to be on screen — the whole point of the scope.
     expect(payload).toContain("outside it");
     expect(payload).toContain("## Greeting");
     expect(payload).toContain("## Other comments");
@@ -4176,8 +3869,6 @@ describe("copying comments as a prompt", () => {
   });
 
   it("copies nothing from a review whose every comment is marked", async () => {
-    // A heading over no blocks reads as a review with no findings, which is the one thing
-    // this payload must never say. Nothing copied, so nothing flashes.
     const writeText = stubClipboard();
     const bridge = makeBridge({});
     await openFixtureRepo(bridge);
@@ -4222,7 +3913,6 @@ describe("locating a review's repository", () => {
     pr: null,
   };
 
-  /** A review opened frozen, where the box's path does not exist. */
   function frozenSession(): Session {
     return storedSession(ID_A, "/home/box/app", {
       reviewDiff: { kind: "frozenPatch", patch: MULTI_STATUS_PATCH },
@@ -4231,7 +3921,6 @@ describe("locating a review's repository", () => {
     });
   }
 
-  /** The same session after main re-seated it on a local checkout. */
   function liveSession(): Session {
     return storedSession(ID_A, "/work/app", {
       reviewDiff: { kind: "refs", base: SHA_A, head: SHA_B },
@@ -4259,7 +3948,6 @@ describe("locating a review's repository", () => {
     expect(slice(ID_A).reviewDiff).toEqual({ kind: "refs", base: SHA_A, head: SHA_B });
     expect(slice(ID_A).repo.path).toBe("/work/app");
     expect(slice(ID_A).readFiles.get("src/a.ts")).toBe("modified::a..b");
-    // Live now, so it derived against git: the commits the frozen pin never asked for.
     expect(slice(ID_A).log?.phase).toBe("loaded");
   });
 
@@ -4383,7 +4071,6 @@ describe("the pull request's fetched head", () => {
     getPullRequestHead.mockResolvedValue({ ok: true, value: SHA_B });
     await store.getState().refreshPullRequestHeads(PR);
     expect(slice(ID_A).prHead).toBe(SHA_B);
-    // Not derived yet: its own derive reads the ref when the reader gets there.
     expect(getPullRequestHead).not.toHaveBeenCalledWith({
       repoPath: "/code/widget",
       pullRequest: PR,
@@ -4437,7 +4124,6 @@ describe("the check against GitHub's diff", () => {
     };
   }
 
-  /** A `checkGitHubDiff` whose first answer waits until the test gives it. */
   function heldCheck() {
     let answer: (response: unknown) => void = () => {};
     const checkGitHubDiff = vi.fn().mockImplementationOnce(
@@ -4467,10 +4153,8 @@ describe("the check against GitHub's diff", () => {
       reviewedHead: SHA_A,
       anchors: [{ id: POSTABLE.id, file: "a.ts", side: "additions", startLine: 1, endLine: 2 }],
     });
-    // Asked again after a fetch of this pull request — in any spelling GitHub would accept.
     await store.getState().refreshPullRequestHeads({ ...PR, owner: "ACME", repo: "Widget" });
     expect(checkGitHubDiff).toHaveBeenCalledTimes(2);
-    // Past main's memo: the fetch may just have seen the pull request move.
     expect(checkGitHubDiff).toHaveBeenLastCalledWith(expect.objectContaining({ fresh: true }));
     expect(checkGitHubDiff.mock.calls[0]?.[0]).not.toHaveProperty("fresh");
   });
@@ -4593,7 +4277,6 @@ describe("the check against GitHub's diff", () => {
     await vi.waitFor(() => {
       expect(held.checkGitHubDiff).toHaveBeenCalled();
     });
-    // What `reseatedSlice` does to the slice: a new origin, read from main's session.
     const reseated = slice(ID_A);
     store.setState({
       sessions: {

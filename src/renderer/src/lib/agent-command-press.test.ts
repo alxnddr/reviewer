@@ -5,10 +5,6 @@ import { PullRequestBase } from "../../../shared/pull-request-ipc";
 import type { RunAnswer } from "../stores/agent-command";
 import { copiesPrompt, pressCommand, pressPlan, runRequest } from "./agent-command-press";
 
-// The one rule every surface that offers Review asks: run the saved command instead of copying
-// when there is one and this run of the app runs it, and fall back to exactly the copy when main
-// refuses.
-
 const ZSH = { name: "zsh", family: "zsh" } as const;
 const SAVED: AgentCommandStatus = {
   command: "review-in-herdr {worktree} {prompt_file} {title}",

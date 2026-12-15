@@ -24,11 +24,9 @@ describe("the agent header", () => {
   });
 
   it("stays out of every invocation that is doing work", () => {
-    // The load-bearing case: a header above `--json` output lands in something's parser.
     expect(wantsAgentHeader(["diff", "--json"])).toBe(false);
     expect(wantsAgentHeader(["emit"])).toBe(false);
     expect(wantsAgentHeader(["skills", "present-review"])).toBe(false);
-    // Per-command help belongs to that command: an agent asking for it already has the verb.
     expect(wantsAgentHeader(["emit", "--help"])).toBe(false);
   });
 

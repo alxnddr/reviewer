@@ -13,23 +13,8 @@ import {
   SealedReviewJson,
 } from "../shared/review-files/review-json";
 
-// The review folder (format 2), serialized for `rvw schema`: one entry per kind of file that holds
-// structured data, each with a JSON Schema derived from the very zod object the folder reader
-// parses it with — `review.json`'s two forms (`review-json.ts`), and each markdown file's front
-// matter (`read.ts`'s `OverviewKeys`, `LayerKeys`, `FindingKeys`), the objects `rvw skills --brief`
-// reads its key rows off. Front matter is read under YAML's failsafe schema, so every value is a
-// string and the emitted types say so (`skim` is the string `"true"`, never a boolean). Two keys
-// the reader reads apart are given their real spelling here instead of zod's: `ranges` (a block
-// scalar, one item per line, or a list of strings) and `at` (a place). The reader refuses an unknown key when
-// authoring, so every front-matter schema is closed. `review-schema.test.ts` runs the result
-// through Ajv over the files `filesOfArtifact` writes, and over files the reader refuses, so the
-// published shape and the read one cannot part.
-
-/** An emitted JSON Schema document. */
 type ReviewJsonSchema = z.core.JSONSchema.BaseSchema;
 
-/** One kind of file in a review folder, and the JSON Schema of what it holds: `review.json`'s
- * document, or a markdown file's front matter (its text, after the front matter, is `text`). */
 export type ReviewFolderFile = {
   readonly path: string;
   readonly holds: "json" | "frontMatter";
@@ -37,7 +22,6 @@ export type ReviewFolderFile = {
   readonly schema: ReviewJsonSchema;
 };
 
-/** The folder form's document: what `rvw schema` prints by default. */
 export type ReviewFolderSchema = {
   readonly title: string;
   readonly description: string;
@@ -56,9 +40,6 @@ const FOLDER_DESCRIPTION = [
   "whether a place sits inside a hunk of the diff is `rvw check`'s to say.",
 ].join(" ");
 
-/** `ranges`, as the reader takes it: the `ranges: |` block tools write, or the list of
- * double-quoted items they write when an item will not fit one line of the block (edge spaces, a
- * line break). */
 const RANGES_SCHEMA: ReviewJsonSchema = {
   anyOf: [
     { type: "string", description: "A `ranges: |` block, one item per line." },
@@ -73,8 +54,6 @@ const AT_SCHEMA: ReviewJsonSchema = {
   description: "A place with lines: `path:12`, `path:12-30` or `path:12-30@deletions`.",
 };
 
-/** A front-matter object's schema, closed, with `overrides` replacing the keys the reader reads
- * apart from zod. */
 function frontMatterSchema(
   keys: z.ZodObject,
   overrides: Readonly<Record<string, ReviewJsonSchema>>,
@@ -91,7 +70,6 @@ function jsonSchemaOf(schema: z.ZodType): ReviewJsonSchema {
   return z.toJSONSchema(schema, { target: "draft-2020-12", io: "input" });
 }
 
-/** The review folder's files and their schemas, in the order the layout lists them. */
 export function reviewFolderSchema(): ReviewFolderSchema {
   const layer = frontMatterSchema(LayerKeys, { ranges: RANGES_SCHEMA });
   const layerText = "the layer's description (document tier); may be empty";

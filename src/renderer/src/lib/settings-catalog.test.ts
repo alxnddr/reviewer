@@ -17,10 +17,6 @@ import {
   settingSections,
 } from "./settings-catalog";
 
-// The catalog's own invariants — the ones the types cannot carry: that it is complete against
-// the schema, that the search finds what a reader would type, and that the groups it renders
-// are the groups it declares.
-
 describe("SETTING_ENTRIES", () => {
   it("has exactly one row per key in the schema, plus the account, the command and the projects folders", () => {
     const rows = SETTING_ENTRIES.map((entry) => entry.key);
@@ -32,7 +28,6 @@ describe("SETTING_ENTRIES", () => {
     ).map((entry) => entry.key);
     expect(keys.toSorted()).toEqual(SETTING_KEYS.toSorted());
     expect(new Set(rows).size).toBe(rows.length);
-    // Main runs the reader's command, so the window can only propose it, never write it.
     expect(SETTING_ENTRIES.filter((entry) => entry.kind === "agentCommand")).toEqual([
       expect.objectContaining({ key: "agentCommand", group: "github" }),
     ]);
@@ -76,7 +71,6 @@ describe("SETTING_ENTRIES", () => {
     expect(prompt?.kind).toBe("text");
     if (prompt?.kind === "text") {
       expect(prompt.placeholders).toEqual([...PROMPT_PLACEHOLDERS]);
-      // The field stops where the schema would refuse, rather than the save silently resetting.
       expect(prompt.maxLength).toBe(PROMPT_TEMPLATE_MAX);
       expect(Settings.safeParse({ pullRequestPrompt: "x".repeat(prompt.maxLength) }).data).toEqual({
         pullRequestPrompt: "x".repeat(prompt.maxLength),
@@ -112,8 +106,6 @@ describe("SETTING_ENTRIES", () => {
   });
 
   it("sends the reader to no page called the overview, which a review no longer has", () => {
-    // A review's pages are the Summary, the Guide and the diff; the overview is only the
-    // artifact's field, which no setting is about.
     for (const entry of SETTING_ENTRIES) {
       expect(entry.description, entry.key).not.toMatch(/\bthe overview\b/iu);
     }
@@ -154,7 +146,6 @@ describe("filterSettings", () => {
   });
 
   it("needs every word, in any order", () => {
-    // Line height is in: its sentence names the font size it multiplies.
     expect(filterSettings(SETTING_ENTRIES, "font diff").map((entry) => entry.key)).toEqual([
       "diffFontFamily",
       "diffFontSize",

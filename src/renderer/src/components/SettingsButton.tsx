@@ -5,9 +5,6 @@ import { ShortcutHint } from "@/components/ui/kbd";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useSettingsStore } from "@/stores/settings";
 
-/** The title bar's way into the settings dialog — where the theme menu used to sit, since the
- * theme is now the first row in there. The hint carries the chord (⌘,) off the registry, so
- * the tooltip and the sheet cannot name two different keys for it. */
 export function SettingsButton(): ReactElement {
   const openDialog = useSettingsStore((state) => state.openDialog);
   return (

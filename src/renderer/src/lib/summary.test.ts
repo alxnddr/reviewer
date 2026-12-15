@@ -61,7 +61,6 @@ describe("summaryModel", () => {
     const unranked = comment();
     const important = comment({ severity: "important" });
     const blockingEarly = comment({ severity: "blocking", startLine: 5, endLine: 5 });
-    // The entries arrive in diff order; the model never re-sorts inside a group.
     const entries = [minor, blockingLate, unranked, important, blockingEarly].map((finding) =>
       placed(finding),
     );
@@ -229,9 +228,6 @@ describe("a row's words", () => {
   });
 
   it("is the first words the body holds when its opening block has none", () => {
-    // A link definition, an image with no alt text, a rule (`---`, or spaced asterisks such as
-    // `**  **`) and an empty fence each leave the shared claim empty, which drew a row with
-    // nothing in its header.
     expect(claimOf("[ref]: https://example.com\n\nSee [the docs][ref] for why.\n\nMore.")).toEqual([
       { code: false, text: "See the docs for why." },
     ]);
@@ -281,9 +277,6 @@ describe("summaryLead", () => {
     expect(summaryLead({ title: "t", body: "" })).toBeNull();
   });
 
-  /** The links a document-tier parse of `text` draws, by kind and target — what the Guide's
-   * renderer makes of it (`Markdown`, tier "document", parses with `parseDocument`). A
-   * `[label][ref]` with no definition in reach parses as its brackets and is not listed. */
   function drawnLinks(text: string): string[] {
     const parsed = parseDocument(text);
     if (!parsed.ok) {
@@ -348,7 +341,6 @@ describe("summaryLead", () => {
   });
 
   it("still finds the paragraph in a body the document parser refuses", () => {
-    // An unclosed tag is a document syntax error; the Guide draws such a body as plain prose.
     expect(summaryLead({ title: "t", body: "Opens plainly.\n\n<Chapter label='x'>" })).toEqual({
       kind: "opening",
       text: "Opens plainly.",
@@ -427,8 +419,6 @@ describe("stepInOrder", () => {
 
 describe("rowToFollow", () => {
   it("follows nothing on the mount: the page is drawn where its return says, focus or no focus", () => {
-    // The mount's own focus is what the page last saw, so a Back to a page left at the top with
-    // its focused row below the first screen stays at the top.
     expect(rowToFollow("c", "c")).toBeNull();
     expect(rowToFollow(null, null)).toBeNull();
   });
@@ -477,13 +467,10 @@ describe("bodyAfterClaim", () => {
     expect(
       bodyAfterClaim("The loader stops early.\n\nSee [the loop][loop].\n\n[loop]: src/load.ts:4"),
     ).toBe("See [the loop][loop].\n\n[loop]: src/load.ts:4");
-    // A body whose only other content is a definition has nothing left to draw.
     expect(bodyAfterClaim("The loader [stops][s] early.\n\n[s]: src/load.ts:4")).toBeNull();
   });
 
   it("drops the block a header with no claim of its own took its words from", () => {
-    // A body opening with a link definition has no claim; the header says the first words
-    // instead, and those are said once too, the definition kept for the link that needs it.
     expect(bodyAfterClaim("[ref]: https://example.com\n\nSee [the docs][ref].\n\nMore.")).toBe(
       "[ref]: https://example.com\n\nMore.",
     );
@@ -491,9 +478,6 @@ describe("bodyAfterClaim", () => {
 });
 
 describe("a row whose body opens with a block of no words", () => {
-  // The header falls back to the first block that holds words; the open row must then draw the
-  // body less that block when the header is all of it, and keep the wordless block where it
-  // stands. Before, the cut judged only the first block, so these rows said their header twice.
   const WORDLESS_OPENINGS = {
     "a rule": "---",
     "an empty fence": "```\n```",

@@ -6,9 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isAlive } from "../gh-fixture";
 import { findGh, fixedGhPaths, resolveShellEnv, shellEnvFrom } from "./shell-env";
 
-// The login-shell read, against stand-in "shells" that are /bin/sh scripts: one that prints a
-// banner around the real answer, one that never returns. Each is a newly written executable, so
-// this file sets the spawn budget `gh.test.ts` explains.
 vi.setConfig({ testTimeout: 120_000 });
 
 const dirs: string[] = [];
@@ -18,7 +15,6 @@ afterEach(() => {
   }
 });
 
-/** A "login shell" that runs `body` and then, if asked, the script it was handed. */
 function fakeShell(body: string): string {
   const dir = mkdtempSync(join(tmpdir(), "rvw-shell-"));
   dirs.push(dir);
@@ -38,8 +34,6 @@ const options = (shell: string, timeoutMs?: number, signal = new AbortController
   ...(timeoutMs === undefined ? {} : { timeoutMs }),
 });
 
-/** A "shell" that starts a sleeper in its group, writes its pid to a file, and waits; with
- * `ignoreTerm`, it shrugs off SIGTERM as a hung startup file might. */
 function hangingShell(ignoreTerm = false): { shell: string; sleeper: () => number } {
   const pidFile = join(tmpdir(), `rvw-shell-pid-${process.pid}-${Date.now()}-${Math.random()}`);
   const shell = fakeShell(
@@ -55,7 +49,6 @@ function hangingShell(ignoreTerm = false): { shell: string; sleeper: () => numbe
   };
 }
 
-/** Polls until the process is gone, or 5 s pass. */
 async function gone(pid: number): Promise<boolean> {
   const until = Date.now() + 5_000;
   while (isAlive(pid) && Date.now() < until) {
@@ -120,7 +113,6 @@ describe("resolveShellEnv", () => {
     const { shell, sleeper } = hangingShell(true);
     const quit = new AbortController();
     const answer = resolveShellEnv(options(shell, 60_000, quit.signal));
-    // Long enough for the shell to have started its sleeper and written the pid.
     await delay(1_000);
     const started = Date.now();
     quit.abort();

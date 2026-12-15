@@ -18,8 +18,6 @@ import {
   type DiagramPalette,
 } from "./mermaid";
 
-/** The `pre` remark-rehype builds for a fence: one `code` child, a `language-*` class when
- * the fence named a language, the block's text with its trailing newline. */
 function fence(language: string | null, text: string): Element {
   return {
     type: "element",
@@ -71,15 +69,12 @@ describe("mermaidSource", () => {
   it("leaves every other block a block", () => {
     expect(mermaidSource(fence("ts", "graph TD\n"))).toBeNull();
     expect(mermaidSource(fence(null, "graph TD\n"))).toBeNull();
-    // A prefix is not the language: `mermaid-js` is somebody's config file, not a diagram.
     expect(mermaidSource(fence("mermaid-js", "graph TD\n"))).toBeNull();
     expect(mermaidSource(undefined)).toBeNull();
   });
 });
 
 describe("MERMAID_CONFIG", () => {
-  // Pinned value by value: each of these is a line whose quiet removal reopens the
-  // directive-override attack the constant's doc describes, and nothing else would notice.
   it("never scans the document, and stays strict", () => {
     expect(MERMAID_CONFIG.startOnLoad).toBe(false);
     expect(MERMAID_CONFIG.securityLevel).toBe("strict");
@@ -89,8 +84,6 @@ describe("MERMAID_CONFIG", () => {
     expect(MERMAID_CONFIG.secure).toEqual(
       expect.arrayContaining(["secure", "securityLevel", "startOnLoad", "maxTextSize"]),
     );
-    // The two mermaid added to its default list after the feature was specified; both are
-    // set below, so both have to be out of a directive's reach.
     expect(MERMAID_CONFIG.secure).toEqual(
       expect.arrayContaining(["suppressErrorRendering", "maxEdges"]),
     );
@@ -110,7 +103,6 @@ describe("MERMAID_CONFIG", () => {
   });
 });
 
-/** Pierre Light's tokens as `readPalette` hands them over: resolved, `#rrggbb`. */
 const LIGHT: DiagramPalette = {
   dark: false,
   colors: {
@@ -183,7 +175,6 @@ describe("diagramThemeVariables", () => {
   });
 
   it("drops the variables of a token that did not resolve, and keeps the rest", () => {
-    // One declined by the parser's guard, one that `readPalette` left out altogether.
     const { border: _border, ...rest } = LIGHT.colors;
     const variables = diagramThemeVariables({
       ...LIGHT,
@@ -226,17 +217,12 @@ describe("themedMermaidConfig", () => {
   });
 
   it("carries the whole hardening, and adds the two theme keys and nothing else", () => {
-    // `initialize` resets mermaid's site config, so a themed config that dropped a hardening
-    // key would un-harden the app on the first theme switch.
     const { theme: _theme, themeVariables: _variables, ...rest } = themedMermaidConfig(LIGHT);
     expect(rest).toEqual(MERMAID_CONFIG);
   });
 });
 
 describe("DIAGRAM_TOKENS", () => {
-  // Against the source, because nothing else can see it: the tokens are names in a
-  // hand-maintained stylesheet, and one renamed there would not fail a build — every diagram
-  // would quietly fall back to mermaid's cream and yellow on that theme.
   const GLOBALS = readFileSync(
     fileURLToPath(new URL("../../../../design/globals.css", import.meta.url)),
     "utf8",
@@ -288,7 +274,6 @@ describe("createDrawnDiagrams", () => {
     const drawn = createDrawnDiagrams();
     drawn.remember("paper", "graph TD; a-->b", svg("one"));
     expect(drawn.recall("paper", "graph TD; a-->b")).toEqual(svg("one"));
-    // Another theme's drawing carries another palette: it is not this diagram.
     expect(drawn.recall("ink", "graph TD; a-->b")).toBeNull();
     expect(drawn.recall("paper", "graph TD; a-->c")).toBeNull();
   });

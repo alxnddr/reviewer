@@ -1,38 +1,8 @@
 import type { Break, Image, Parent, PhrasingContent, Root, RootContent, Text } from "mdast";
 import type { Plugin } from "unified";
 
-// The raw HTML in a pull request's description, read as the prose it shows. GitHub's editor
-// writes HTML into descriptions as a matter of course — a pasted screenshot is
-// `<img width="800" alt="shot" src="https://github.com/user-attachments/…" />`, a template folds
-// its logs into `<details><summary>Logs</summary>…</details>`, a line break is `<br>` — and this
-// renderer draws no HTML (no `rehype-raw`, ever: `components/MermaidDiagram.tsx` is the one place
-// markup derived from artifact text is inserted). Left alone, react-markdown prints each tag as
-// its source. So for the description only (`Markdown`'s `descriptionHtml`), every raw HTML node
-// the parser found becomes markdown nodes before anything renders:
-//
-//   - `<img>` is an image node — which `Markdown` draws as its alt text ("Image" without one),
-//     linked to its address when main would open it (https), and never loads it.
-//   - `<br>` is a hard break.
-//   - `<script>` and `<style>` are dropped with everything inside them, which is code, not words.
-//   - every other tag is dropped and its text kept, so `<summary>Logs</summary>` reads "Logs";
-//     where the HTML stands as a block of its own, a block-level tag (`<details>`, `<summary>`,
-//     `<p>`, `<div>`, a heading…) ends one paragraph and starts the next.
-//   - comments are dropped (`descriptionMarkdown` has already cut the ones it found).
-//   - `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&nbsp;` and numeric references are decoded; any
-//     other named one stays as written.
-//
-// On the tree, not the text, because only the parser knows what is HTML: a `<img>` in a code span
-// or a fence is code, sits in a `code` or `inlineCode` node, and stays exactly as written. A tag
-// the parser split across nodes — inline HTML is one node per tag, with the text between them in
-// text nodes of their own — is read in order across the siblings of one parent: a `<script>`
-// opened in one node drops the text nodes after it until its `</script>`, or until the parent
-// ends when it never closes. Nothing here produces HTML or an attribute other than an image's
-// `alt` and address, so the rendered result is the same React text it was, with fewer `<`.
-
-/** A tag whose content is dropped with it. */
 const DROPPED_CONTENT = new Set(["script", "style"]);
 
-/** Tags that end a paragraph when the HTML stands as a block of its own. */
 const BLOCK_TAGS = new Set([
   "address",
   "article",
@@ -67,16 +37,13 @@ const BLOCK_TAGS = new Set([
   "ul",
 ]);
 
-/** Parents whose children are blocks: an HTML node there is a block of its own. */
 const FLOW_PARENTS = new Set(["root", "blockquote", "listItem", "footnoteDefinition"]);
 
-/** One piece of an HTML node's source. */
 type HtmlToken =
   | { kind: "text"; value: string }
   | { kind: "open"; name: string; attributes: string }
   | { kind: "close"; name: string };
 
-/** A comment, a tag (its name and attribute text), a declaration or a processing instruction. */
 const HTML_TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<(?<closing>\/)?(?<name>[A-Za-z][A-Za-z0-9-]*)(?<attributes>(?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*\/?>|<![^>]*>|<\?[\s\S]*?\?>/gu;
 
@@ -106,7 +73,6 @@ function tokens(html: string): HtmlToken[] {
   return found;
 }
 
-/** One attribute's value, decoded, or null when the tag does not carry it. */
 function attribute(attributes: string, key: string): string | null {
   for (const match of attributes.matchAll(ATTRIBUTE)) {
     if (match.groups?.["key"]?.toLowerCase() === key) {
@@ -128,12 +94,10 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 
 const ENTITY = /&(?:#(?<decimal>\d{1,7})|#[xX](?<hex>[0-9A-Fa-f]{1,6})|(?<named>[A-Za-z]+));/gu;
 
-/** A numeric reference's character, or the reference as written when it names none. */
 function codePoint(code: number, whole: string): string {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 }
 
-/** One character reference as its character, or as written when it is not one decoded here. */
 function entity(whole: string, groups: Record<string, string | undefined> | undefined): string {
   const decimal = groups?.["decimal"];
   if (decimal !== undefined) {
@@ -157,9 +121,6 @@ function decodeEntities(text: string): string {
   return decoded + text.slice(at);
 }
 
-/** What one HTML node reads as: runs of phrasing content, a new run started at each block-level
- * tag. `dropping` is the open `<script>` or `<style>` whose content is being skipped, carried in
- * from the node before and out to the node after. */
 type Reading = { runs: PhrasingContent[][]; dropping: string | null };
 
 function read(html: string, dropping: string | null): Reading {
@@ -205,7 +166,6 @@ function imageOf(attributes: string): Image {
   return { type: "image", url: attribute(attributes, "src") ?? "", alt: alt === "" ? null : alt };
 }
 
-/** A run with its white space folded the way HTML folds it, or null when nothing is left. */
 function tidy(run: readonly PhrasingContent[]): PhrasingContent[] | null {
   const folded = run.flatMap((node): PhrasingContent[] => {
     if (node.type !== "text") {
@@ -226,8 +186,6 @@ function tidy(run: readonly PhrasingContent[]): PhrasingContent[] | null {
   return kept.length === 0 ? null : kept;
 }
 
-/** What replaces one HTML node: paragraphs where it stood as a block, phrasing inside a sentence —
- * where its runs join, a block-level tag there counting for a space. */
 function replacement(reading: Reading, flow: boolean): RootContent[] {
   if (flow) {
     return reading.runs.flatMap((run): RootContent[] => {
@@ -240,9 +198,6 @@ function replacement(reading: Reading, flow: boolean): RootContent[] {
   );
 }
 
-/** Replace every HTML node under `parent`, in order, carrying an open `<script>` or `<style>` from
- * one child to the next and dropping what it covers. Code nodes have no children and are never
- * HTML, so their text is never read. */
 function rewrite(parent: Parent): void {
   const flow = FLOW_PARENTS.has(parent.type);
   let dropping: string | null = null;
@@ -265,10 +220,8 @@ function rewrite(parent: Parent): void {
   parent.children = children;
 }
 
-/** The transform `Markdown` runs on a pull request's description (`descriptionHtml`). */
 export function descriptionHtmlAsProse(tree: Root): void {
   rewrite(tree);
 }
 
-/** The remark plugin around it. */
 export const remarkDescriptionHtml: Plugin<[], Root> = () => descriptionHtmlAsProse;

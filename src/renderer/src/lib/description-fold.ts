@@ -1,12 +1,5 @@
 import { pullRequestLabel, type PullRequest } from "../../../shared/pull-request";
 
-// Whether the reader left a pull request's description open (`components/PullRequestActivity.tsx`),
-// for the rest of the launch, per pull request — held here rather than in the component, because
-// the Summary unmounts every time the reader leaves it, and a fold that closed behind them would
-// move everything under it: the page's return position is in pixels (`DocPage.tsx`'s
-// `useDocPosition`). Not persisted, and not a store: nothing else reads
-// it, and a new launch starts folded, as the description is meant to.
-
 const open = new Set<string>();
 
 function key(pr: PullRequest): string {

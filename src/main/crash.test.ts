@@ -3,9 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The handlers are invoked directly rather than through `process.emit`: emitting a real
-// uncaughtException inside a test runner is caught by the runner's own listener and reported
-// as a failure, and what matters here is what our listener writes, not who else hears it.
 const electron = vi.hoisted(() => ({
   logsDir: "/logs",
   showErrorBox: vi.fn(),
@@ -27,13 +24,9 @@ let installed: [CrashEvent, ProcessListener][] = [];
 function makeLogFile(): string {
   const dir = mkdtempSync(join(tmpdir(), "reviewer-crash-"));
   tempDirs.push(dir);
-  // Inside a directory that does not exist yet — the log path's parent is created on demand,
-  // exactly as it will be on a first run.
   return join(dir, "logs", "main-crash.log");
 }
 
-/** Install, then hand back the two listeners that were added, so a crash can be delivered to
- * them without emitting a process-wide event. */
 function installAndCapture(logFile: string): {
   uncaught: (error: unknown) => void;
   rejection: (reason: unknown) => void;
@@ -92,7 +85,6 @@ describe("installCrashHandlers", () => {
     const log = readFileSync(logFile, "utf8");
     expect(log).toContain("uncaughtException");
     expect(log).toContain("resolved theme is not in the curated set");
-    // The stack, not just the message — the whole point is being able to find the thrower.
     expect(log).toContain("crash.test.ts");
   });
 
@@ -127,7 +119,6 @@ describe("installCrashHandlers", () => {
 
   it("survives a log file it cannot write, without throwing from the handler", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    // A path whose parent cannot be created: `mkdir -p` under a regular file fails.
     const dir = mkdtempSync(join(tmpdir(), "reviewer-crash-"));
     tempDirs.push(dir);
     const blocked = join(dir, "logs");

@@ -5,14 +5,6 @@ import { AgentCommandRow } from "@/components/settings/AgentCommandRow";
 import { Button } from "@/components/ui/button";
 import { useAgentCommandStore } from "@/stores/agent-command";
 
-// Settings ▸ GitHub's "When you press Review": copy a prompt, or run the reader's command. The
-// choice is whether main keeps a command (`stores/agent-command.ts`), and Run a command opens the
-// command's editor (`AgentCommandRow`), which keeps a line only once the reader confirms it in
-// main's own dialog. Run stays chosen while the reader is writing a first line, which main does
-// not know of until it is saved. While a line is saved, Copy a prompt is held and only Remove
-// takes the line away: a radio changes on a stray click or arrow key, and the line it would drop
-// was confirmed in a dialog.
-
 type Mode = "copy" | "run";
 
 export function ReviewPressRow({

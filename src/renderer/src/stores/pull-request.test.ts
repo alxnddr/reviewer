@@ -17,13 +17,8 @@ import {
   validBase,
 } from "./pull-request";
 
-// Review Pull Request…'s state machine, without a window: the steps happen in order, each one
-// answers into the state the dialog draws, and an answer for a pull request the reader has
-// already moved on from is dropped rather than drawn under the wrong one.
-
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 12);
 
-/** The dialog's first-review prompt from `text`, as the dialog builds it with no re-review due. */
 function template(text: string): DialogPrompt {
   return (pr, prepared, history) => promptFor(text, pr, prepared, history);
 }
@@ -38,7 +33,6 @@ const FOUND: PullRequestLocateResponse = {
 
 const INITIAL = usePullRequestStore.getState();
 
-/** The shape of the operation ids the store names its fetches and clones with. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 beforeEach(() => {
@@ -77,7 +71,6 @@ describe("the base field", () => {
     expect(validBase("")).toBeNull();
     expect(validBase("-x")).toBeNull();
     expect(validBase("a b")).toBeNull();
-    // Names BranchName admits and git refuses are field errors too, never a failed fetch.
     expect(validBase("a/.b")).toBeNull();
     expect(validBase("a.lock/b")).toBeNull();
   });
@@ -148,7 +141,6 @@ describe("usePullRequestStore", () => {
     });
     expect(prepared?.prompt).toBe(`review https://github.com/acme/widget/pull/12 at ${SHA_A}`);
     expect(usePullRequestStore.getState().prepared).toEqual(prepared);
-    // The list re-reads, so the new worktree is a row.
     expect(bridge.listPullRequestWorktrees).toHaveBeenCalled();
   });
 
@@ -203,7 +195,6 @@ describe("usePullRequestStore", () => {
         .mockResolvedValue({ ok: true, value: { kind: "notFound" } }),
     });
     const first = usePullRequestStore.getState().locate(PR);
-    // The reader pastes another while the first is still looking.
     usePullRequestStore.setState({ busy: null });
     const other = githubPullRequestOf({ owner: "acme", repo: "gadget" }, 3);
     await usePullRequestStore.getState().locate(other);
@@ -221,7 +212,6 @@ describe("usePullRequestStore", () => {
         .mockResolvedValue({ ok: true, value: { path: "/wt/a-1" } }),
     });
     const store = usePullRequestStore.getState();
-    // Unconfirmed, nothing is removed: the first press only asks.
     await store.removeWorktree("/wt/a-1");
     expect(bridge.removePullRequestWorktree).not.toHaveBeenCalled();
     store.askRemove("/wt/a-1");
@@ -255,7 +245,6 @@ describe("usePullRequestStore", () => {
     const preparing = usePullRequestStore.getState().prepare(template("{pr}"));
     expect(usePullRequestStore.getState().busy).toBe("preparing");
     await usePullRequestStore.getState().cancel();
-    // The cancel names the operation the prepare was started under, and no other.
     const [prepareRequest] = vi.mocked(bridge.preparePullRequest).mock.calls[0] ?? [];
     expect(bridge.cancelPullRequest).toHaveBeenCalledTimes(1);
     expect(bridge.cancelPullRequest).toHaveBeenCalledWith({
@@ -282,7 +271,6 @@ describe("usePullRequestStore", () => {
         )
         .mockResolvedValue({ ok: false, failure: { code: "cancelled" } }),
     });
-    // The overview fetches acme/widget#12; the dialog then works on another pull request.
     const overview = usePullRequestStore.getState().fetchNewCommits(PR, "main");
     await vi.waitFor(() => expect(bridge.preparePullRequest).toHaveBeenCalledTimes(1));
     const other = githubPullRequestOf({ owner: "acme", repo: "gadget" }, 3);
@@ -324,7 +312,6 @@ describe("usePullRequestStore", () => {
     expect(bridge.locatePullRequestCheckout).toHaveBeenCalledTimes(1);
     expect(usePullRequestStore.getState().busy).toBeNull();
 
-    // Another pull request is the dialog's to look up while that fetch runs.
     const other = githubPullRequestOf({ owner: "acme", repo: "gadget" }, 3);
     await usePullRequestStore.getState().locate(other);
     expect(bridge.locatePullRequestCheckout).toHaveBeenLastCalledWith({ pullRequest: other });
@@ -355,7 +342,6 @@ describe("usePullRequestStore", () => {
     await usePullRequestStore.getState().locate(PR);
     expect(await usePullRequestStore.getState().prepare(template("{pr}"))).toBeNull();
     expect(usePullRequestStore.getState()).toMatchObject({ busy: null, failure: unexpected });
-    // Nothing is left for a Cancel to name.
     await usePullRequestStore.getState().cancel();
     expect(bridge.cancelPullRequest).not.toHaveBeenCalled();
   });
@@ -404,7 +390,6 @@ describe("usePullRequestStore", () => {
           }),
       ),
     });
-    // The checkout first: the local guess stands until GitHub answers…
     await usePullRequestStore.getState().locate(PR);
     expect(usePullRequestStore.getState().base).toBe("main");
     expect(usePullRequestStore.getState().info).toEqual({ phase: "loading" });
@@ -413,7 +398,6 @@ describe("usePullRequestStore", () => {
     expect(usePullRequestStore.getState().info).toEqual({ phase: "loaded", info: github.value });
     expect(bridge.getGitHubPullRequest).toHaveBeenCalledWith({ pullRequest: PR });
 
-    // …and GitHub first: the checkout lands on GitHub's base directly.
     usePullRequestStore.setState(INITIAL, true);
     stubBridge({
       locatePullRequestCheckout: vi.fn().mockImplementation(async () => {
@@ -481,7 +465,6 @@ describe("the overview's Fetch new commits", () => {
     });
     expect(bridge.listPullRequestWorktrees).toHaveBeenCalledTimes(1);
     expect(usePullRequestStore.getState().refetch).toBeNull();
-    // The dialog's own state is not the overview's.
     expect(usePullRequestStore.getState().busy).toBeNull();
     expect(usePullRequestStore.getState().target).toBeNull();
   });

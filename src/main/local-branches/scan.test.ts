@@ -9,9 +9,6 @@ import { storeProjectFolders } from "./folders";
 import { branchLocation } from "./locations";
 import { scanLocalBranches } from "./scan";
 
-// The projects scan against real repositories: one found three folders down, one hidden under
-// `node_modules`, and a linked worktree inside the projects folder that is the same repository.
-
 vi.setConfig({ testTimeout: 30_000 });
 
 const ME = "me@test.local";
@@ -39,7 +36,6 @@ function git(cwd: string, args: readonly string[], env: Record<string, string> =
   }).trim();
 }
 
-/** A commit on a new branch from main, `daysAgo` old, written by `email`. */
 function branch(name: string, daysAgo: number, email = ME): void {
   const date = new Date(Date.now() - daysAgo * DAY_MS).toISOString();
   git(app, ["switch", "--quiet", "-c", name, "main"]);
@@ -122,7 +118,6 @@ describe("scanLocalBranches", () => {
   it("measures a branch against origin's default branch when local main was never pulled", async () => {
     const repo = join(root, "pulled", "svc");
     repoAt(repo);
-    // Upstream moved on by two commits that local main never got; the branch is one past upstream.
     git(repo, ["switch", "--quiet", "-c", "upstream"]);
     for (const n of ["u1", "u2"]) {
       writeFileSync(join(repo, `${n}.txt`), n);

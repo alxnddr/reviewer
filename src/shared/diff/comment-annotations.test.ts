@@ -17,9 +17,6 @@ import {
 import { RENAMES_PATCH, TWO_HUNKS_PATCH } from "./fixtures";
 import { parsePatch } from "./patch";
 
-// One modification hunk over new-file lines 10..14 (additions) and old-file
-// lines 10..12 (deletions), so a comment can be placed on a covered line or
-// drifted off the end of it.
 const PATCH = [
   "diff --git a/src/foo.ts b/src/foo.ts",
   "index 1111111..2222222 100644",
@@ -37,8 +34,6 @@ const PATCH = [
 
 const FILES = parsePatch(PATCH, "test");
 
-// `src/old-edit.txt` → `src/edit.txt` (one hunk over old/new lines 1..5) and
-// `src/old-pure.txt` → `src/pure.txt` (no hunks at all).
 const RENAMED = parsePatch(RENAMES_PATCH, "test");
 
 const NO_UI: CommentUiState = { editing: null, draft: null };
@@ -55,13 +50,11 @@ function comment(overrides: Partial<Comment> = {}): Comment {
   };
 }
 
-/** The single diff item and its annotation list, for a one-file diff. */
 function annotationsOf(comments: Comment[], ui: CommentUiState = NO_UI) {
   const [item] = buildDiffItems(FILES, comments, ui, false);
   return { item, annotations: item?.annotations ?? [] };
 }
 
-/** One named file's annotation list, for a diff with more than one file. */
 function annotationsOfFile(
   items: ReturnType<typeof buildDiffItems>,
   path: string,
@@ -91,9 +84,6 @@ describe("buildDiffItems", () => {
   });
 
   it("places every anchor on its authored line against a frozen embedded patch, never outdated", () => {
-    // A frozen review embeds the exact diff its anchors were authored on, so a range
-    // no re-derived hunk would cover still lands — the diff cannot have drifted. Same
-    // comment that pins to the header under `derived`, placed here.
     const wouldDrift = comment({ startLine: 90, endLine: 90 });
     const [item] = buildDiffItems(FILES, [wouldDrift], NO_UI, true);
     const annotations = item?.annotations ?? [];
@@ -118,8 +108,6 @@ describe("buildDiffItems", () => {
   });
 
   it("hosts a comment authored before a rename on the renamed file, on its old-file line", () => {
-    // The deletions side is old-file coordinates, which is exactly what an anchor
-    // written against `src/old-edit.txt` carries — so the rename costs it nothing.
     const authored = comment({
       file: "src/old-edit.txt",
       side: "deletions",
@@ -132,13 +120,10 @@ describe("buildDiffItems", () => {
     expect(edited[0]?.lineNumber).toBe(2);
     const slot = edited[0]?.metadata as Extract<CommentSlot, { kind: "comment" }>;
     expect(slot.outdated).toBe(false);
-    // And on no other file: the old path is not a second home for it.
     expect(annotationsOfFile(items, "src/pure.txt")).toHaveLength(0);
   });
 
   it("hosts a comment authored before a pure rename at the renamed file's header", () => {
-    // A pure rename carries no hunks, so nothing can cover the range — but the file is
-    // right there, so the comment pins to its header rather than vanishing.
     const authored = comment({ file: "src/old-pure.txt", startLine: 2, endLine: 2 });
     const items = buildDiffItems(RENAMED, [authored], NO_UI, false);
     const renamed = annotationsOfFile(items, "src/pure.txt");
@@ -163,8 +148,6 @@ describe("buildDiffItems", () => {
   });
 
   it("gives a contested path to the file that carries it now, not the one renamed away from it", () => {
-    // `src/shared.txt` was renamed to `src/moved.txt` while a new file took the name:
-    // the comment belongs to the file that *is* `src/shared.txt` today.
     const collision = [
       "diff --git a/src/shared.txt b/src/moved.txt",
       "similarity index 100%",
@@ -217,8 +200,6 @@ describe("buildDiffItems", () => {
       const slot = annotations[0]?.metadata as Extract<CommentSlot, { kind: "comment" }>;
       return { version: item?.version, editing: slot.editing };
     };
-    // Each field is its own rendering — the body's editor replaces the card, the postable's
-    // opens inside it — so switching from one to the other has to repaint too.
     expect(new Set([idle, slotFor("body").version, slotFor("postable").version]).size).toBe(3);
     expect(slotFor("body").editing).toBe("body");
     expect(slotFor("postable").editing).toBe("postable");
@@ -344,7 +325,6 @@ describe("pickAddAnchor", () => {
     return { id: "src/foo.ts", range };
   }
   const dragged = selection({ start: 11, end: 13, side: "additions" });
-  // The one hunk of `src/foo.ts`, covering additions 10..14 / deletions 10..12.
   const hunks = FILES[0]?.fileDiff.hunks ?? [];
 
   it("commits the drag range when the clicked + sits inside it", () => {
@@ -392,8 +372,6 @@ describe("pickAddAnchor", () => {
   });
 
   it("commits the whole range when one hunk already covers it", () => {
-    // The clamp is a ceiling, not a rewrite: a range wholly inside its hunk is
-    // committed exactly as dragged, endpoints included.
     const wholeHunk = selection({ start: 10, end: 14, side: "additions" });
     const anchor = pickAddAnchor(
       "src/foo.ts",
@@ -405,23 +383,15 @@ describe("pickAddAnchor", () => {
   });
 });
 
-// A drag can cross a hunk boundary — hunks render contiguously, separated only by a
-// visual row — and the range it yields spans collapsed context no single hunk covers,
-// so `resolveAnchor` would call the new comment outdated the instant it was made. The
-// committed anchor is clamped to the hunk the `+` was clicked in instead, and every
-// case below is asserted to place against the very diff it was authored on.
 describe("pickAddAnchor across a hunk boundary", () => {
-  // Two hunks over additions 1..6 and 27..33, with 7..26 collapsed between them.
   const [twoHunks] = parsePatch(TWO_HUNKS_PATCH, "test");
   const path = "src/two-hunks.txt";
   const hunks = twoHunks?.fileDiff.hunks ?? [];
-  // Dragged from the tail of the first hunk into the head of the second.
   const across: CodeViewLineSelection = {
     id: path,
     range: { start: 5, end: 28, side: "additions" },
   };
 
-  /** Whether the anchor places on the diff it was just authored against. */
   function places(anchor: ReviewAnchor | null): boolean {
     return (
       anchor !== null &&
@@ -459,10 +429,6 @@ describe("pickAddAnchor across a hunk boundary", () => {
   });
 
   it("clamps a bottom-up drag, whose endpoints Pierre reports reversed", () => {
-    // The same gesture run upwards: Pierre reports `anchor → current`, so the range
-    // arrives as {start: 28, end: 5}. Ordered on the way in (`selectionRange`), it
-    // clamps like any other — unordered, its bounds would compare backwards and the
-    // whole cross-hunk range would sail through.
     const upwards: CodeViewLineSelection = {
       id: path,
       range: { start: 28, end: 5, side: "additions" },
@@ -482,10 +448,6 @@ describe("pickAddAnchor across a hunk boundary", () => {
   });
 
   it("leaves the range as picked when the clicked line belongs to no hunk", () => {
-    // Expanded context: Pierre reveals the collapsed lines but widens no hunk span, so
-    // there is nothing to clamp to. The range stays as dragged rather than being moved
-    // to a hunk the reader never pointed at — it does not place, but neither would a
-    // single-line add on that same expanded line.
     const anchor = pickAddAnchor(path, { lineNumber: 15, side: "additions" }, across, hunks);
     expect(anchor).toEqual({ file: path, side: "additions", startLine: 5, endLine: 28 });
     expect(places(anchor)).toBe(false);

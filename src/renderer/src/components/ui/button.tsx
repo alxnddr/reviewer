@@ -9,17 +9,12 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary font-medium text-primary-foreground hover:bg-primary/85",
-        // The mock-up's secondary button: a strong hairline on the popover fill with a faint
-        // shadow, medium like the primary so a row's two buttons read as one family.
         outline:
           "border-border-strong bg-popover font-medium text-foreground shadow-xs hover:bg-muted aria-expanded:bg-muted",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
-        // Ghost's twin for the app's chrome — the titlebar, the rails, the panel headers:
-        // muted ink, and the border tone as the wash, because `bg-muted` is invisible on
-        // `bg-sidebar`.
         chrome:
           "text-text-muted hover:bg-border hover:text-foreground aria-expanded:bg-border aria-expanded:text-foreground",
         destructive:

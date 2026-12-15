@@ -17,14 +17,8 @@ import {
 } from "./fixtures";
 import { GRAPHQL } from "./graphql-documents";
 
-// The boundary's guarantees, each against a fake transport: what is sent, where it may go, how
-// long it may take, how much is read, and which code every kind of answer becomes. No network.
-
 const NOW = 1_791_000_000_000;
 
-/** A promise that only ever rejects, once `signal` has aborted — a transport, or a body, that
- * never answers on its own. Polled rather than subscribed: the poll is the whole of what the
- * fake needs, and a millisecond's granularity is far inside every timeout here. */
 async function untilAborted(signal: AbortSignal | null | undefined): Promise<never> {
   for (;;) {
     if (signal?.aborted === true) {
@@ -76,8 +70,6 @@ describe("apiUrl", () => {
   it("keeps every segment one segment, and refuses a path the parser would move", () => {
     expect(apiPath("repos", "a/b", "c d", 3)).toBe("/repos/a%2Fb/c%20d/3");
     expect(apiUrl(apiPath("repos", "a/b", "c d", 3))?.pathname).toBe("/repos/a%2Fb/c%20d/3");
-    // Each of these would otherwise resolve or split into a different request than the one named:
-    // `apiPath("repos", ".", "..", "x")` used to become https://api.github.com/x.
     expect(apiUrl(apiPath("repos", ".", "..", "x"))).toBeNull();
     expect(apiUrl("/repos/../x")).toBeNull();
     expect(apiUrl("/repos/a\\..\\x")).toBeNull();
@@ -153,7 +145,6 @@ describe("createGitHubClient", () => {
 
   it("never turns a GET into a POST, whatever rides along on the call", async () => {
     const { client: github, calls } = client(() => jsonResponse("{}"));
-    // A cast or a spread that smuggles a body onto a call: dropped, not sent.
     const smuggled = { ...call(), json: { event: "x" }, graphql: { document: "q", variables: {} } };
     await github.send(smuggled);
     for (const sent of calls) {
@@ -265,14 +256,12 @@ describe("createGitHubClient", () => {
       const result = await client(() => response).client.send(call());
       return result.ok ? null : result.failure.code === "rateLimited" && result.failure.resetAt;
     };
-    // GitHub's clock is a day ahead of this machine's; the reset is ten minutes after its `Date`.
     const githubNow = NOW + 86_400_000;
     expect(
       await resetAt(
         limited(String((githubNow + 600_000) / 1000), new Date(githubNow).toUTCString()),
       ),
     ).toBe(NOW + 600_000);
-    // A reset GitHub's clock already passed, a reset days out, a number no epoch is.
     expect(await resetAt(limited(String(NOW / 1000 - 3600)))).toBe(NOW + 60_000);
     expect(await resetAt(limited(String(NOW / 1000 + 86_400 * 3)))).toBe(NOW + 3_600_000);
     const absurd = await resetAt(limited("1e300"));
@@ -289,16 +278,13 @@ describe("createGitHubClient", () => {
     );
     await github.send(call({ resource: "search" }));
     limited = false;
-    // Same limit, before the reset: answered without a request.
     expect(await github.send(call({ resource: "search" }))).toEqual({
       ok: false,
       failure: { code: "rateLimited", resetAt: NOW + 60_000 },
     });
     expect(calls).toHaveLength(1);
-    // Another limit is not shut by it.
     expect((await github.send(call({ resource: "core" }))).ok).toBe(true);
     expect(calls).toHaveLength(2);
-    // After the reset, asking again.
     now = NOW + 60_000;
     expect((await github.send(call({ resource: "search" }))).ok).toBe(true);
     expect(calls).toHaveLength(3);
@@ -321,7 +307,6 @@ describe("createGitHubClient", () => {
           new ReadableStream<Uint8Array>({
             async pull(controller) {
               controller.enqueue(new TextEncoder().encode("{"));
-              // The next chunk never comes: the read only ends when the timeout aborts it.
               await untilAborted(init.signal).catch((error: unknown) => controller.error(error));
             },
           }),
@@ -356,7 +341,6 @@ describe("createGitHubClient", () => {
       ok: false,
       failure: { code: "tooLarge" },
     });
-    // An endless body read two chunks in — past 1024 bytes — and no further.
     expect(pulled).toBeLessThan(5);
   });
 
@@ -388,7 +372,6 @@ describe("createGitHubClient", () => {
 });
 
 describe("createGitHubClient: releasing the request", () => {
-  /** A transport that records each call's signal, so a test can see the request was let go. */
   function recording(respond: () => Response) {
     const signals: AbortSignal[] = [];
     const fake = fakeTransport((_url, init) => {
@@ -414,7 +397,6 @@ describe("createGitHubClient: releasing the request", () => {
         ),
     );
     expect(await github.send(call())).toEqual({ ok: false, failure: { code: "tooLarge" } });
-    // Under Electron, cancelling the stream alone left the socket open until quit.
     expect(signals[0]?.aborted).toBe(true);
   });
 
@@ -435,8 +417,6 @@ describe("createGitHubClient: releasing the request", () => {
   });
 
   it("answers network for a transport that rejects a redirect instead of returning it", async () => {
-    // What Electron's `net.fetch` does with `redirect: "manual"` — and why the app's transport is
-    // `net-transport.ts`: a renamed repository would otherwise read as "could not be reached".
     const { github } = recording(() => {
       throw new TypeError("Redirect was cancelled");
     });
@@ -469,7 +449,6 @@ describe("createGitHubClient: conditional requests", () => {
     );
     await github.send(call());
     await github.send(call({ media: "diff" }));
-    // The diff's first ask carries no tag: the JSON's tag is not the diff's.
     expect(calls[1]?.init.headers).not.toHaveProperty("If-None-Match");
   });
 

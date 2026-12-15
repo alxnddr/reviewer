@@ -13,9 +13,6 @@ import {
   type ToldPullRequest,
 } from "./queue-watch";
 
-// What counts as news for main's background check (`shared/queue-watch.ts`), one test per row of
-// the design's table, then the cases the table leaves out, then the words.
-
 const LOGIN = "sam";
 const T1 = 1_000;
 const T2 = 2_000;
@@ -38,7 +35,6 @@ function told(
   return { pullRequest: PR, title: TITLE, reason, ...overrides };
 }
 
-/** The state after a first check of `queue`: the baseline every later case steps from. */
 function baseline(...items: GitHubQueueItem[]): SeenQueue {
   return watchStep(null, LOGIN, queueOf(...items), [], T1).next;
 }
@@ -133,8 +129,6 @@ describe("watchStep, the design's table", () => {
   });
 
   it("compares the next success with the last successful check when a check fails in between", () => {
-    // A failed check (gh, the network, the recents listing) makes no step: the watcher keeps
-    // `previous` as it was, so what arrived during the failure is told at the next success.
     const last = baseline();
     const step = watchStep(last, LOGIN, queueOf(ASKED), [], T3);
     expect(step.told).toEqual([told(REQUESTED)]);
@@ -175,9 +169,6 @@ describe("watchStep, the design's table", () => {
 
 describe("watchStep, the cases the table leaves out", () => {
   it("tells a second request at the same commit once the reader's submitted review there answered the first", () => {
-    // Requested again at HEAD, the reader submits at HEAD (waiting), then the author asks once
-    // more without pushing. The reason is the same `requestedAgain` at HEAD both times, so a
-    // `remembered` that outlived the reader's own answer would hide a real new request.
     const mine = { state: "commented", at: "2026-12-07T10:00:00Z", commit: HEAD } as const;
     const again = item({ mine, requested: true });
     const answered = item({ mine: { ...mine, at: "2026-12-08T10:00:00Z" } });
@@ -254,7 +245,6 @@ describe("watchStep, the remembered reasons", () => {
     return pullRequestKey(githubPullRequestOf({ owner: "acme", repo: "widget" }, number));
   }
 
-  /** A state that remembers `REMEMBERED_MAX` pull requests, #1000 the oldest. */
   function full(): SeenQueue {
     const remembered = new Map<PullRequestKey, NeedsReviewReason>();
     for (let n = 1000; n < 1000 + REMEMBERED_MAX; n++) {
@@ -386,9 +376,6 @@ describe("notificationText", () => {
   });
 
   it("keeps the body under 256 bytes of UTF-8, cutting the last title first", () => {
-    // Line one is 29 bytes, the line break 1, line two's name and colon 16: 46 bytes. Under 256
-    // leaves 209 for the second title, which is 80 three-byte characters (240 bytes): 68 of them
-    // and the three-byte ellipsis fit (207), 69 would not (210).
     const short = told(REQUESTED, { title: "Short title" });
     const wide = told(REQUESTED, { pullRequest: OTHER, title: "語".repeat(80) });
     const body = notificationText([short, wide]).body;
@@ -400,16 +387,12 @@ describe("notificationText", () => {
     const wide = told(REQUESTED, { title: "😀".repeat(80) });
     const wider = told(REQUESTED, { pullRequest: OTHER, title: "😀".repeat(80) });
     const body = notificationText([wide, wider]).body;
-    // The second title is dropped with its colon; the first keeps what fits beside both names:
-    // 255 - 18 ("acme/widget #482: ") - 15 ("\nacme/widget #7") - 3 (the ellipsis) = 219 bytes,
-    // 54 four-byte characters.
     expect(body).toBe(`acme/widget #482: ${"😀".repeat(54)}…\nacme/widget #7`);
     expect(utf8Bytes(body)).toBeLessThan(256);
   });
 
   it("keeps one long multi-byte title under the limit", () => {
     const body = notificationText([told(REQUESTED, { title: "😀".repeat(80) })]).body;
-    // 255 - 18 - 3 = 234 bytes: 58 four-byte characters.
     expect(body).toBe(`acme/widget #482: ${"😀".repeat(58)}…`);
   });
 });

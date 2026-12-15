@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { PullRequest } from "../../../shared/pull-request";
 import { tabHint, tabName, tabNames, type TabSubject } from "./tab-name";
 
-// The strip's names, proven headless — including the part that only exists because of the
-// neighbours, which is the half a single-tab test cannot see.
-
 function subject(overrides: Partial<TabSubject> = {}): TabSubject {
   return {
     repoName: "reviewer",
@@ -60,8 +57,6 @@ describe("tabNames", () => {
   });
 
   it("falls through to the branch when the project cannot separate them", () => {
-    // The same change reviewed twice off one repo: the project is identical, so qualifying
-    // with it would leave both tabs reading the same thing.
     expect(
       tabNames([
         subject({ title: "Bump the parser", head: "fix/parser" }),
@@ -71,7 +66,6 @@ describe("tabNames", () => {
   });
 
   it("separates two checkouts of one project by the folder above them", () => {
-    // Nothing else can: both are called `reviewer`, and neither is a review.
     expect(
       tabNames([
         subject({ title: null, head: null }),

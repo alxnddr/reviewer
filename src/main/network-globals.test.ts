@@ -3,10 +3,6 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// What `network-globals.ts` promises, run: importing it leaves main with no network global, and
-// it is the first thing `index.ts` runs. The import is dynamic so the assertions before it see
-// the globals Node gave this worker.
-
 describe("network-globals", () => {
   it("deletes Node's network globals on import", async () => {
     expect(typeof globalThis.fetch).toBe("function");

@@ -9,14 +9,6 @@ import { buildRvwApplication } from "./app";
 import type { LocalContext } from "./context";
 import { REPO_ROOT, runCli, writeSealedFolder, type CliResult } from "./fixtures";
 
-// The `rvw` surface driven the way the shipped entrypoint drives it — through Stricli's
-// `run` against the real application — but bound to capturing streams so the whole
-// exit-code contract (0 ready / 1 problems / 2 cannot-run) and both output channels are
-// asserted in-process, no spawn. Routing, `--help`, `--json`, and every artifact-shaped verb's
-// behavior resolve here; the live-range verbs need a real repo (`live-range.test.ts`,
-// `emit.test.ts`), `index.test.ts` proves the same codes on a real process, and
-// `portability.test.ts` proves the bundle carries them into a foreign repo.
-
 const PATCH = [
   "diff --git a/src/foo.ts b/src/foo.ts",
   "index 1111111..2222222 100644",
@@ -57,8 +49,6 @@ const VALID: ReviewArtifact = {
   ],
 };
 
-// The same artifact with the comment dragged off every hunk — the mis-anchor the
-// validator must catch with its exact locator.
 const MIS_ANCHORED: ReviewArtifact = {
   ...VALID,
   comments: [
@@ -66,16 +56,12 @@ const MIS_ANCHORED: ReviewArtifact = {
   ],
 };
 
-/** Write an artifact as the sealed folder `rvw emit` writes and return its path, so check reads
- * real files exactly as it does in production. */
 function artifactFile(artifact: ReviewArtifact): string {
   const root = join(mkdtempSync(join(tmpdir(), "reviewer-cli-")), "artifact.reviewer");
   writeSealedFolder(root, artifact);
   return root;
 }
 
-/** The `{ok:false,error:{code,message}}` document every verb owes a `--json` caller on a
- * cannot-run, parsed back so a test asserts on the code rather than on prose. */
 function errorEnvelope(result: CliResult): { code: string; message: string } {
   const parsed = JSON.parse(result.stdout) as {
     ok: boolean;
@@ -90,7 +76,6 @@ describe("rvw dispatch surface", () => {
     const help = await runCli(["--help"]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("rvw");
-    // --json is accepted on check without being mistaken for the positional artifact.
     const json = await runCli(["check", artifactFile(VALID), "--json"]);
     expect(json.code).toBe(0);
     expect(JSON.parse(json.stdout)).toEqual({
@@ -112,7 +97,6 @@ describe("rvw dispatch surface", () => {
   });
 
   it("reads the draft folder when check is given no path, and says where it looked when none is there", async () => {
-    // `runCli`'s cwd is the temp dir, outside any checkout: no `.rvw/review/`, so nothing to read.
     const result = await runCli(["check", "--json"]);
     expect(result.code).toBe(2);
     expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, error: { code: "noDraft" } });
@@ -150,9 +134,6 @@ describe("rvw dispatch surface", () => {
   });
 
   it("no longer routes the verbs that were folded into check and diff", async () => {
-    // `validate` is `check` without its second half, `coverage` is `check --coverage`, and
-    // `anchors` is `diff --json`. Each stays deleted rather than lingering as an alias: an
-    // agent choosing between two spellings of one verb is an agent that can choose wrong.
     for (const gone of ["validate", "coverage", "anchors"]) {
       expect((await runCli([gone, artifactFile(VALID)])).code).toBe(2);
     }
@@ -163,8 +144,6 @@ describe("rvw dispatch surface", () => {
   });
 
   it("points every authoring surface at the guide: emit's and schema's help", async () => {
-    // An agent that goes straight to `rvw emit --help` never sees the bare-`rvw` header that
-    // names the skill, so the verbs it does read name it themselves.
     for (const verb of ["emit", "schema"]) {
       const help = await runCli([verb, "--help"]);
       expect(help.stdout).toContain("rvw skills present-review");
@@ -174,10 +153,6 @@ describe("rvw dispatch surface", () => {
   });
 
   it("answers --version and -v with package.json's version and the file it is running from", async () => {
-    // Read off disk rather than imported, so this is the version the app ships under and not
-    // the same constant the CLI already believes. The path half is what makes the flag worth
-    // having — `src/main/cli-install.ts` can report that some other `rvw` won the PATH, and this
-    // is the only way to ask which one just ran — so it is asserted to name a file that exists.
     const { version } = JSON.parse(readFileSync(join(REPO_ROOT, "package.json"), "utf8")) as {
       version: string;
     };
@@ -192,9 +167,6 @@ describe("rvw dispatch surface", () => {
   });
 
   it("maps a command body that throws to exit 2 (cannot-run), not Stricli's positive throw code", async () => {
-    // Stricli reports an uncaught command throw as CommandRunError = 1; without the app's
-    // determineExitCode that would be misread as our "ran, found problems" (1). This proves
-    // the seam every later verb's git/fs body relies on: an unexpected throw is shell-cannot-run.
     const throwing = buildCommand<Record<string, never>, [], LocalContext>({
       docs: { brief: "throws on run" },
       parameters: { flags: {} },
@@ -210,9 +182,6 @@ describe("rvw dispatch surface", () => {
   });
 });
 
-// The same PATCH universe: src/foo.ts additions {11,12,13} + deletion {11}, src/bar.ts
-// addition {2} — five coverable changed lines. FULLY_COVERED spans every one; GAP leaves
-// all of foo in no layer.
 const FULLY_COVERED: ReviewArtifact = {
   ...VALID,
   layers: [
@@ -229,7 +198,6 @@ const FULLY_COVERED: ReviewArtifact = {
   ],
 };
 
-// VALID's lone layer covers only src/bar.ts addition 2, so all of src/foo.ts is a gap.
 const GAP: ReviewArtifact = VALID;
 
 describe("rvw check — the validation half", () => {
@@ -237,8 +205,6 @@ describe("rvw check — the validation half", () => {
     const result = await runCli(["check", artifactFile(VALID)]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("valid — every anchor places");
-    // The default run answers one question. A coverage number nobody asked for is context the
-    // caller pays for and did not want.
     expect(result.stdout).not.toContain("coverage");
     expect(result.stderr).toBe("");
   });
@@ -248,7 +214,6 @@ describe("rvw check — the validation half", () => {
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("does not place");
     expect(result.stderr).toContain("src/foo.ts additions 50-50");
-    // Coverage never ran: a mis-anchored artifact has nothing sound to measure.
     expect(result.stdout).not.toContain("coverage");
   });
 
@@ -320,8 +285,6 @@ describe("rvw check — the validation half", () => {
   });
 
   it("refuses a content-free artifact whose patch is not a diff, never `ready to hand over`", async () => {
-    // The pre-handoff gate is the tamper defence: an artifact carrying prose where its diff
-    // belongs, and no layer or comment to expose it, must not be blessed as valid and complete.
     const notADiff: ReviewArtifact = {
       ...FULLY_COVERED,
       patch: "this is not a diff at all",
@@ -361,9 +324,6 @@ describe("rvw check --coverage — the scoring half", () => {
   });
 
   it("prints the uncovered spans only as ranges to paste under a layer's ranges: |", async () => {
-    // The text report once flattened every span as a locator (`src/foo.ts additions 11-13`), ~200
-    // lines a reader could do nothing with. A span is now printed only as the line that fixes it,
-    // indented as a `ranges: |` item, so the block pastes under the key as it stands.
     const text = await runCli(["check", artifactFile(GAP), "--coverage"]);
     expect(text.stdout).not.toContain("src/foo.ts additions 11-13");
     expect(text.stdout).toContain(
@@ -393,28 +353,21 @@ describe("rvw check --coverage — the scoring half", () => {
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("f00.ts");
     expect(result.stdout).toContain("f09.ts");
-    // Eleventh onward is a count, not a rollup line each — the whole point of the cap. (Its
-    // uncovered lines are still printed below, as ranges to paste.)
     expect(result.stdout).not.toMatch(/^ {2}\S+ +f10\.ts \(/mu);
     expect(result.stdout).toContain("… and 4 more file(s)");
 
-    // --json is unaffected: a caller that wants all fourteen asks for the document.
     const json = await runCli(["check", artifactFile(wide), "--coverage", "--json"]);
     const report = JSON.parse(json.stdout) as { coverage: { files: unknown[] } };
     expect(report.coverage.files).toHaveLength(14);
   });
 
   it("does not warn a review that authored no layers — it is not incomplete, it is a different review", async () => {
-    // With layers optional, "a coverable changed line is in no layer" is the *expected* state of
-    // a comments-only review. Warning about it every time would make the common path noisy.
     const commentsOnly: ReviewArtifact = { ...VALID, layers: [] };
     const result = await runCli(["check", artifactFile(commentsOnly), "--coverage"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("coverage 0% (0/5 changed lines)");
     expect(result.stderr).toBe("");
 
-    // The opt-in gate still means what it says: a caller that asked for complete coverage and
-    // wrote no layers has not got it.
     const gated = await runCli(["check", artifactFile(commentsOnly), "--require-complete"]);
     expect(gated.code).toBe(1);
     expect(gated.stderr).toContain("incomplete");
@@ -447,9 +400,6 @@ describe("rvw check --coverage — the scoring half", () => {
   });
 
   it("exits 2 when a refs-only artifact's diff cannot be re-derived — nothing to validate or score", async () => {
-    // `rvw check` re-derives the diff from the artifact's own branch. A refs-only artifact
-    // whose source repo is absent cannot re-derive, so neither the placement check nor coverage
-    // can run: a shell-cannot-run (exit 2), distinct from "ran, not ready".
     const patchless: ReviewArtifact = { ...FULLY_COVERED, patch: undefined };
     const result = await runCli(["check", artifactFile(patchless), "--coverage"]);
     expect(result.code).toBe(2);
@@ -458,8 +408,6 @@ describe("rvw check --coverage — the scoring half", () => {
   });
 });
 
-/** An artifact over a diff of `count` one-line files, none of them in a layer — the shape that
- * makes the rollup cap visible. */
 function wideArtifact(count: number): ReviewArtifact {
   const patch = Array.from({ length: count }, (_, index) => {
     const name = `f${String(index).padStart(2, "0")}.ts`;
@@ -483,9 +431,6 @@ function wideArtifact(count: number): ReviewArtifact {
   };
 }
 
-// Every verb that takes `--json` owes a JSON caller a structured failure on exit 2 too — an
-// agent that opted out of prose should never have to parse a stderr line to learn why the shell
-// could not run. The codes are the contract; the messages are not.
 describe("the --json failure envelope", () => {
   it("names an unreadable artifact rather than leaving check's caller a bare stderr line", async () => {
     const missing = join(tmpdir(), "reviewer-cli-does-not-exist.reviewer.zip");
@@ -535,7 +480,6 @@ describe("rvw schema", () => {
     expect(text.code).toBe(0);
     expect(text.stdout).toContain("well-formed, not necessarily valid");
     expect(text.stdout).toContain("`rvw skills --brief`");
-    // --json must stay a clean document: a trailing note would break `rvw schema --json > f`.
     const json = await runCli(["schema", "--json"]);
     expect(() => JSON.parse(json.stdout) as unknown).not.toThrow();
   });
@@ -608,10 +552,6 @@ describe("rvw skills", () => {
   });
 });
 
-// `rvw open` only launches — the app validates the review's contents. Its pre-launch path
-// checks (extension, existence, kind) are what these assert, because they are the arms that
-// resolve without spawning `/usr/bin/open`; the launch decision itself is proven pure in
-// `launch.test.ts`, and driving a real launch would depend on whether Reviewer is installed.
 describe("rvw open", () => {
   it("refuses a path that is not a review before touching disk, a .reviewer.json among them", async () => {
     for (const name of ["notes.txt", "change.reviewer.json"]) {

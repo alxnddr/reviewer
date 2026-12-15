@@ -66,58 +66,6 @@ import { useReviewStore } from "@/stores/review";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
-// File ▸ Review Pull Request… (⇧⌘P): someone else's pull request, made ready for the reader's
-// own agent (`next-features.md`, B3). Paste its address; the dialog finds a checkout of its
-// repository the app already knows (or asks for one, or — as a last resort — clones one),
-// fetches the pull request into it with the reader's own git credentials, gives it a worktree,
-// and copies a prompt that tells the agent where to review and how to hand the findings back.
-// The agent is the reader's to run: Reviewer prepares the checkout and hands over words. Those
-// words name the pull request's history, a file main writes once the worktree is made
-// (`stores/pull-request.ts`'s `promptHistoryFor`); when it cannot be written the prompt says there
-// is none and the result says so in one line. Show prompt draws the text that was copied, the
-// history's path in it. With the reader's command saved, the fetch runs it instead of copying
-// (`lib/agent-command-press.ts`, the queue's and the overview's rule too): a muted line under the
-// button says so before the press, and the result draws how the run went (`CommandRunLine`).
-//
-// **Two ways in, one dialog.** It lives in File and the `?` sheet, and the start screen's queue
-// opens it on a pull request when a row's Review cannot go straight through (no base from
-// GitHub, no checkout known): the row then hands over its address (`setInput`, `locate`), the
-// paste's own path. The screen draws no button that opens it empty (`StartScreen.tsx`).
-//
-// **No list of pull requests here.** The start screen draws the reader's queue, GitHub's answer
-// as their gh, so a second list of the same pull requests here would only disagree with it.
-//
-// **The slab, not the glass lens** (`ui/dialog.tsx`): this asks questions — which pull request,
-// which base — and is dismissed once answered. Sized like Settings rather than the default
-// card, because it carries a list.
-//
-// **One column of sections, in the order the work goes:** the address, then the checkout it
-// resolved to and the base to compare against, then the prepared worktree and its prompt, then
-// every worktree made so far with the way to remove each.
-//
-// **GitHub as a refinement.** The pull request's title, state, author and branches come from
-// GitHub's API (`main/github/`), asked as the reader's gh; without gh signed in they are not
-// asked. Nothing in the flow waits on them — a
-// private repository's pull request is pasted and fetched with the reader's own git credentials
-// exactly as before, with the base guessed locally and a line saying why GitHub did not answer.
-//
-// Sections read the store (`stores/pull-request.ts`), the rail's rule (`ReviewRail.tsx`): each
-// is mounted once and names its own state; a worktree row is drawn per item and takes props.
-//
-// **Every pull request named here opens on GitHub.** The one found is drawn the way the overview
-// draws it, its name as the link and GitHub's facts under it (`pullRequestName`,
-// `pullRequestFacts`, so the two cannot spell it apart); a worktree row carries an icon beside
-// the name, its own button next to the row's, not one nested in it. The result
-// after a fetch has no Open on GitHub of its own: it was the third way to the same page in one
-// dialog, under the name that already links there.
-//
-// **The result fits the smallest window.** After a fetch the reader wants two facts, that the
-// worktree is made and that the prompt is on the clipboard, and both must be in view at 800×500.
-// So paths are one line (`lib/short-path.ts`, the whole path on hover), the sha is seven
-// characters as everywhere else, the base branch's explanation is the label's tooltip rather
-// than two lines under the field, and the prompt, already on the clipboard, is folded behind Show
-// prompt instead of printed in full in the code font.
-
 export function PullRequestDialog(): ReactElement {
   const open = usePullRequestStore((state) => state.open);
   const openDialog = usePullRequestStore((state) => state.openDialog);
@@ -147,12 +95,10 @@ export function PullRequestDialog(): ReactElement {
   );
 }
 
-/** A section's heading, in the settings sheet's register. */
 function SectionTitle({ children }: { children: ReactNode }): ReactElement {
   return <h3 className="text-xs text-text-muted">{children}</h3>;
 }
 
-/** A sentence that explains a refusal, under the control it is about. */
 function Problem({ children }: { children: ReactNode }): ReactElement {
   return (
     <p role="alert" className="text-sm leading-snug text-destructive">
@@ -161,19 +107,14 @@ function Problem({ children }: { children: ReactNode }): ReactElement {
   );
 }
 
-/** The most characters a path is drawn with (`lib/short-path.ts`): one line beside the checkout's
- * remote and Use another…, and inside the result's sentence, at the smallest window. */
 const PATH_MAX = 44;
 
-/** Where the prompt template is, as the clipboard sentence names it. */
 const PROMPT_SETTINGS_PLACE = "Settings ▸ GitHub";
 
 function Spinner(): ReactElement {
   return <LoaderCircle aria-hidden="true" className="animate-spin" />;
 }
 
-/** The address field. Read as it is typed, so a problem is named before anything is asked of
- * main; Enter or Find looks the checkout up. */
 function AddressSection(): ReactElement {
   const input = usePullRequestStore((state) => state.input);
   const setInput = usePullRequestStore((state) => state.setInput);
@@ -224,8 +165,6 @@ function AddressSection(): ReactElement {
   );
 }
 
-/** Where the pull request will be fetched: the checkout found (with its remote, and the base to
- * compare against), or — when none is known — the two ways to name one. */
 function CheckoutSection(): ReactElement | null {
   const target = usePullRequestStore((state) => state.target);
   const checkout = usePullRequestStore((state) => state.checkout);
@@ -242,8 +181,6 @@ function CheckoutSection(): ReactElement | null {
   if (target === null) {
     return null;
   }
-  // A failure before any checkout is known (a located directory refused, a clone that failed)
-  // is told here; once one is known, the prepare section owns the failures.
   const ownFailure = checkout.kind !== "found" && failure !== null && prepared === null;
 
   return (
@@ -256,7 +193,6 @@ function CheckoutSection(): ReactElement | null {
         <div className="flex items-center gap-2">
           <FolderGit2 aria-hidden="true" className="size-4 shrink-0 text-text-muted" />
           <TooltipHint content={checkout.checkout.repo.path} side="top" align="start">
-            {/* The ids here are how `scripts/app-drive-github.mjs` reads the dialog in the built app. */}
             <p
               id="pull-request-checkout"
               className="min-w-0 flex-1 truncate text-sm text-foreground"
@@ -288,8 +224,6 @@ function CheckoutSection(): ReactElement | null {
               {busy === "picking" && <Spinner />}
               Locate Repository…
             </Button>
-            {/* The fallback, never the default: a second copy of a repository the reader
-                already has somewhere is worse than being asked where it is. */}
             <Button
               variant="ghost"
               disabled={busy !== null || overviewFetching}
@@ -300,9 +234,6 @@ function CheckoutSection(): ReactElement | null {
             </Button>
             {busy === "cloning" && <CancelButton />}
           </div>
-          {/* Accurate about what "partial" saves: the clone's own checkout of the default
-              branch downloads every file there; what waits is every *other* version's
-              contents — the pull request's changed files arrive when its worktree is made. */}
           <p className="text-xs text-text-faint">
             A clone is partial: the history and the default branch&apos;s files now, any other
             version of a file only when something needs it.
@@ -314,9 +245,6 @@ function CheckoutSection(): ReactElement | null {
   );
 }
 
-/** The base, the fetch, and what came of it: the worktree and the prompt, copied the moment it
- * exists. One component for the button and the result so the one copy flash
- * (`useCopyFeedback`) answers both the automatic copy and the Copy button after it. */
 function PrepareSection(): ReactElement | null {
   const target = usePullRequestStore((state) => state.target);
   const checkout = usePullRequestStore((state) => state.checkout);
@@ -338,28 +266,16 @@ function PrepareSection(): ReactElement | null {
   const close = usePullRequestStore((state) => state.close);
   const recents = useRecentReviewsStore((state) => state.reviews);
   const refreshRecents = useRecentReviewsStore((state) => state.refresh);
-  // What the reader has reviewed here, for Open existing review and the prompt's action: a disk
-  // read, once per opening (the dialog's content mounts with it).
   useEffect(() => {
     void refreshRecents();
   }, [refreshRecents]);
-  // The status is selected and the plan derived here: a selector that builds an object would hand
-  // React a new snapshot on every read, which loops.
   const plan = pressPlan(useAgentCommandStore((state) => state.status));
   const runCommand = useAgentCommandStore((state) => state.run);
   const { copied, confirm } = useCopyFeedback();
-  // Whether the automatic copy landed, so the line over the prompt says so only when it did.
   const [onClipboard, setOnClipboard] = useState(false);
-  // What became of the reader's command on the last fetch here (`lib/agent-command-press.ts`).
   const [command, setCommand] = useState<PressCommand | null>(null);
-  // The prompt is on the clipboard already; reading it is the exception, so it starts folded.
   const [promptShown, setPromptShown] = useState(false);
   const resultBox = useRef<HTMLDivElement>(null);
-  // The worktree lands at the foot of a body that scrolls, under everything the reader filled in
-  // to get there; at a small window the result (the worktree made, Copy, the clipboard sentence)
-  // would sit under the dialog's edge. It is brought into view whole when it appears, and again
-  // when the clipboard sentence lands in it a moment later, which at a narrow dialog wraps its row
-  // onto a second line. Not when the prompt is unfolded: then the reader is scrolling it.
   useEffect(() => {
     if (prepared !== null) {
       resultBox.current?.scrollIntoView({ block: "nearest" });
@@ -370,8 +286,6 @@ function PrepareSection(): ReactElement | null {
     return null;
   }
   const validated = validBase(base);
-  // A review of this pull request is already among the recents: opening it is beside fetching
-  // again, never instead of it — the pull request may have moved since.
   const reviewed = reviewedHere(recents, target);
 
   const copy = (text: string): void => {
@@ -380,7 +294,6 @@ function PrepareSection(): ReactElement | null {
         setOnClipboard(true);
         confirm();
       },
-      // A refused clipboard costs the check and the line; the prompt is on screen to select.
       () => setOnClipboard(false),
     );
   };
@@ -392,9 +305,6 @@ function PrepareSection(): ReactElement | null {
     }
     setOnClipboard(false);
     setCommand(null);
-    // The prompt the queue's row would copy for this pull request (`queueActionFor`): its
-    // re-review since the commit an earlier review read, else a first review. From the queue as it
-    // stands for the login gh is signed in as, so a queue that is not loaded is a first review.
     const login = connectedLogin(githubStatus);
     const queue = login === null ? null : queueFor(queueEntry, login);
     const action = queueActionFor(queue?.phase === "loaded" ? queue.value : null, recents, target);
@@ -403,12 +313,9 @@ function PrepareSection(): ReactElement | null {
       if (result === null) {
         return;
       }
-      // An open review of this pull request now has a newer head to warn about.
       void refreshPullRequestHeads(target);
       const title = info.phase === "loaded" ? info.info.title : "";
       const author = info.phase === "loaded" ? info.info.author : null;
-      // The reader's command runs instead of the copy when one is saved; a refused run falls back
-      // to the copy (`lib/agent-command-press.ts`, the queue's and the callout's rule too).
       const pressed = await pressCommand(
         pressPlan(useAgentCommandStore.getState().status),
         runRequest({
@@ -424,9 +331,6 @@ function PrepareSection(): ReactElement | null {
         runCommand,
       );
       setCommand(pressed);
-      // Copied only into a dialog that is still up: a fetch left running behind a closed dialog
-      // must not overwrite the clipboard minutes later, under whatever the reader copied since.
-      // The prompt waits in the dialog, with its Copy, for when they reopen it.
       if (copiesPrompt(pressed) && usePullRequestStore.getState().open) {
         copy(result.prompt);
       }
@@ -436,9 +340,6 @@ function PrepareSection(): ReactElement | null {
   return (
     <section className="flex flex-col gap-3">
       <form className="flex flex-col gap-1.5" onSubmit={run}>
-        {/* The explanation is the label's tooltip: two lines under the field pushed the result
-            under the dialog's edge at the smallest window, and the field is right far more
-            often than it needs explaining. The dotted underline says there is more to read. */}
         <TooltipHint
           content={baseNote(
             suggestedBase(checkout.suggested, info)?.from ?? null,
@@ -492,7 +393,6 @@ function PrepareSection(): ReactElement | null {
           )}
         </div>
         {busy === "preparing" && <CancelNote />}
-        {/* Said before the press, because the press no longer copies once a command runs. */}
         {plan.kind === "run" && busy !== "preparing" && (
           <p className="text-xs text-text-muted">{dialogRunLine(plan)}</p>
         )}
@@ -511,8 +411,6 @@ function PrepareSection(): ReactElement | null {
           className="flex flex-col gap-2 rounded-xl bg-muted p-3"
         >
           <TooltipHint content={prepared.result.worktree} side="top" align="start">
-            {/* The sentence may wrap ("already up to date" is long); the path inside it may not,
-                and the sha is never cut. */}
             <p className="flex min-w-0 items-start gap-2 text-sm text-foreground">
               <GitPullRequest
                 aria-hidden="true"
@@ -544,19 +442,14 @@ function PrepareSection(): ReactElement | null {
               </span>
             )}
           </div>
-          {/* What the reader's command came to, when this fetch ran it or fell back from it, or
-              this pull request's run started from the queue. */}
           {command?.kind !== "none" && (
             <CommandRunLine
               target={pullRequestTarget(target)}
               press={command}
               onClipboard={onClipboard}
-              // The result's own Copy prompt is beside it already.
               prompt={null}
             />
           )}
-          {/* The prompt was still built and copied; this says it names no history file
-              (`shared/prompt-history.ts`). */}
           {prepared.historyNotice !== null && (
             <p id="pull-request-history-notice" className="text-xs text-text-muted">
               {prepared.historyNotice}
@@ -575,10 +468,8 @@ function PrepareSection(): ReactElement | null {
                 promptShown && "rotate-90",
               )}
             />
-            {/* A verb, so it says what a click does now; the chevron says which way it is. */}
             {promptShown ? "Hide prompt" : "Show prompt"}
           </button>
-          {/* Ligatures off for the reason the Settings field gives (`TextControl`). */}
           {promptShown && (
             <p className="font-mono text-code leading-5 break-words whitespace-pre-wrap text-foreground [font-variant-ligatures:none] select-text">
               {prepared.prompt}
@@ -590,13 +481,8 @@ function PrepareSection(): ReactElement | null {
   );
 }
 
-/** GitHub's failure to answer about the pull request, and who it was asked as. */
 type Unanswered = { failure: GitHubFailure };
 
-/** Where the prefilled base came from, said plainly — unless GitHub said, it is the one guess
- * in the dialog — and the name the prompt will give it: the remote-tracking branch the fetch
- * refreshes. When GitHub was asked and did not answer, the guess says why it is a guess, for
- * whoever it was asked as. */
 function baseNote(
   from: BaseSuggestion["from"] | null,
   remote: string,
@@ -623,14 +509,9 @@ function baseNote(
 
 type PullRequestHeadingProps = {
   pr: PullRequest;
-  /** What GitHub said of it, or null while it has not (or would not). */
   info: GitHubPullRequestInfo | null;
 };
 
-/** The pull request found, as the overview names it: its name as the link to it on GitHub, then
- * GitHub's title, and under them what GitHub says of it (state, author, branches), so the reader
- * sees they pasted the one they meant before anything is fetched. The name and the facts line
- * are `lib/pull-request-names.ts`'s, so the dialog and the overview say it alike. */
 function PullRequestHeading({ pr, info }: PullRequestHeadingProps): ReactElement {
   const now = useCoarseNow();
   const hint = openPullRequestHint(pr);
@@ -675,10 +556,6 @@ function worktreeSentence(change: WorktreeChange): string {
   }
 }
 
-/** Stops the fetch or clone in flight (main lets git clean up, then stops it). A checkout
- * already under way is let finish — a half-made worktree is worse than a late one — so once
- * pressed the button says it is cancelling and the line under the form says why it may take a
- * moment (`CancelNote`). */
 function CancelButton(): ReactElement {
   const cancel = usePullRequestStore((state) => state.cancel);
   const cancelling = usePullRequestStore((state) => state.cancelling);
@@ -704,8 +581,6 @@ function CancelNote(): ReactElement | null {
   ) : null;
 }
 
-/** A failure under the control it is about — a cancel quietly, as the reader's own act rather
- * than an error. */
 function FailureLine({ failure }: { failure: PullRequestFailure }): ReactElement {
   return failure.code === "cancelled" ? (
     <p className="text-sm text-text-muted">{pullRequestFailureMessage(failure)}</p>
@@ -714,7 +589,6 @@ function FailureLine({ failure }: { failure: PullRequestFailure }): ReactElement
   );
 }
 
-/** Every worktree made so far, each with its Remove. */
 function WorktreesSection(): ReactElement {
   const worktrees = usePullRequestStore((state) => state.worktrees);
   const removing = usePullRequestStore((state) => state.removing);
@@ -758,8 +632,6 @@ function WorktreesSection(): ReactElement {
   );
 }
 
-/** What a row says about its worktree when that is anything but "clean, detached, ours": one or
- * two plain sentences, what git says of it and what Reviewer does about it. */
 function worktreeState(row: PullRequestWorktree): string | null {
   if (row.checkout === null) {
     return "git does not list this as a worktree of its repository. If it is not needed, delete the folder by hand.";
@@ -777,10 +649,6 @@ function worktreeState(row: PullRequestWorktree): string | null {
   }
 }
 
-/** One worktree. Remove is offered on one that holds nothing only — a worktree with changes or
- * stray commits holds work that is somebody's, and the row says why the button is not there
- * rather than letting main refuse it. Remove asks first, in place: it deletes the directory,
- * and with it the ignored files nothing else counts (a build, an installed `node_modules`). */
 function WorktreeRow({
   row,
   removing,

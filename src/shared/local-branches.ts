@@ -8,37 +8,21 @@ import {
   type QueueRun,
 } from "./review-queue";
 
-// Where the reader stands on each of their own branches: the projects scan
-// (`local:branches`) joined with the reviews made here, each branch given one stage. Pure and
-// node-free; the start screen draws it (`components/BranchRows.tsx`). A branch's lifecycle is not
-// a pull request's, so these are their own stages, with the queue's press and run shapes.
-//
-// **A review is of a branch** when its head is the branch's name and it was written in one of the
-// repository's working trees or in main's own worktree of the branch: the rule main's history of
-// the branch reads by (`main/local-branches/prepare.ts`).
-
 export type BranchStage =
   | { kind: "unreviewed" }
-  /** Review was pressed at the tip `pressedAt` ms since the epoch, and no review of it has
-   * arrived. */
   | { kind: "agentWorking"; pressedAt: number; action: QueuePressAction }
-  /** A review of the tip arrived and nobody has read into it. */
   | { kind: "ready"; review: RecentReview }
   | { kind: "reading"; review: RecentReview; read: number; total: number }
-  /** Every file of the review of the tip is read. */
   | { kind: "reviewed"; review: RecentReview }
-  /** The newest review read `since`, an older commit than the tip. */
   | { kind: "newCommits"; since: CommitSha };
 
 export type BranchRow = {
   branch: LocalBranch;
   repo: LocalRepo;
-  /** The reviews of the branch here, newest first. */
   reviews: readonly RecentReview[];
   stage: BranchStage;
 };
 
-/** The reviews of `branch` among `recents`, in the list's order (newest first). */
 export function branchReviews(
   branch: LocalBranch,
   repo: LocalRepo,
@@ -53,9 +37,6 @@ export function branchReviews(
   );
 }
 
-/** The stage of `branch`. A press counts only at the tip it was made at, until a review of that
- * tip written since the press arrives, or the run it started ends and `AGENT_WORKING_MS` has
- * passed: a run still out is still the agent working. */
 export function branchStage(
   branch: LocalBranch,
   reviews: readonly RecentReview[],
@@ -71,7 +52,6 @@ export function branchStage(
     if (arrived !== undefined) {
       return arrivedStage(arrived);
     }
-    // A press's time is taken before it starts the command, so a run started since is its own.
     const ownRun = run !== null && run.startedAt >= press.at ? run : null;
     const runOut = ownRun !== null && !ownRun.ended;
     const runEnded = ownRun !== null && ownRun.ended;
@@ -100,7 +80,6 @@ function arrivedStage(review: RecentReview): BranchStage {
   return { kind: "reading", review, read: progress.read, total: progress.total };
 }
 
-/** Every branch of `scan`, newest commit first, joined with its reviews and given its stage. */
 export function branchRows(
   scan: LocalBranchesResponse,
   recents: readonly RecentReview[],

@@ -10,10 +10,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { pullRequestFailureMessage } from "@/lib/pull-request-failure-message";
 import { answered } from "@/stores/pull-request";
 
-// The one question a row's Review asks the first time for a repository with no known checkout:
-// where the reader's copy is, or whether to clone one. Main remembers the answer per repository
-// (`main/pull-request/checkouts.ts`), so the press then goes on by itself (`onFound`).
-
 type CheckoutSheetProps = {
   pr: PullRequest | null;
   onFound: (pr: PullRequest) => void;
@@ -67,7 +63,6 @@ export function CheckoutSheet({ pr, onFound, onClose }: CheckoutSheetProps): Rea
     settle(pr, await answered(() => bridge.clonePullRequestRepo({ pullRequest: pr, operation })));
   };
 
-  // A clone answers `cancelled` once main has stopped it, which settles the sheet.
   const cancelClone = (operation: PullRequestOperation): void => {
     const bridge = window.reviewer;
     if (!bridge) {

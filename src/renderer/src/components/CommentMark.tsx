@@ -5,16 +5,10 @@ import { Button } from "@/components/ui/button";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-// The reader's discard of a finding, drawn once for the card, the rail and the Summary. It is
-// greyscale where `CommentMeta`'s severity is coloured: hue is what the review said, ink is what
-// the reader did, and it keeps the discard apart from the warning-toned Outdated row.
-
 function DiscardGlyph({ className }: { className?: string }): ReactElement {
   return <CircleSlash aria-hidden="true" className={cn("size-3 shrink-0", className)} />;
 }
 
-/** The discard as the card and the Summary show it: a quiet "Discarded" line, with the reader's
- * note under it. Null for a kept finding, so it reserves nothing. */
 export function CommentMark({
   discard,
   className,
@@ -40,11 +34,7 @@ export function CommentMark({
   );
 }
 
-/** The discard where there is room for a glyph and nothing else: the rail row and the Post to
- * GitHub sheet. The words travel in the row's hover hint (`commentMarkLabel`). */
 export function CommentMarkGlyph(): ReactElement {
-  // `--text-muted`, not the fainter step: the row it sits in is already dimmed, and a faint glyph
-  // inside a dimmed row was invisible on screen.
   return (
     <span className="shrink-0 text-text-muted">
       <DiscardGlyph />
@@ -52,7 +42,6 @@ export function CommentMarkGlyph(): ReactElement {
   );
 }
 
-/** The discard as a sentence for the rail's hover hint, or null for a kept finding. */
 export function commentMarkLabel(
   discard: CommentDiscard | null,
   onPullRequest: boolean,
@@ -65,7 +54,6 @@ export function commentMarkLabel(
   return `You discarded this.${held}${note}`;
 }
 
-/** The card toolbar's one glyph for triage: Discard a kept finding, Restore a discarded one. */
 export function DiscardToggle({
   discarded,
   onToggle,

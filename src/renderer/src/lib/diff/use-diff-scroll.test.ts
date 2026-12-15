@@ -8,22 +8,6 @@ import type { LivePosition } from "@/lib/history";
 import type { PendingScroll } from "@/lib/scroll";
 import { useDiffScroll, type DiffScroll, type DiffScrollOptions } from "./use-diff-scroll";
 
-// What is worth testing about this hook is the one thing a pure function cannot hold: which
-// of five effects wins a commit that two of them want. That ranking is made of React itself
-// — declaration order, mount-seeded refs, and one request the hook consumes — so the test
-// drives the real hook rather than a re-derivation of its rules. The consumed request is
-// here because a ref-compare cannot see the commit that mounts it, which is the commit a
-// click on a page makes; `commit()` below models the store clearing it by passing
-// `pendingScroll: null` on the next commit, exactly as `scrollServed` does.
-//
-// The renderer's suites run in a plain node environment (no DOM, so no `react-dom/client`
-// and no render harness to borrow), but a hook is only a sequence of dispatcher calls: give
-// it a dispatcher and a commit loop and it runs anywhere. That is all `react` is replaced
-// with below — hook state indexed by call position, deps compared with `Object.is`, and a
-// commit that flushes layout effects before passive ones, in the order they were declared,
-// the way React's own commit phase does. Nothing here models rendering, because the hook
-// renders nothing.
-
 // oxlint-disable react-hooks/rules-of-hooks -- the hook is driven through the dispatcher below, not from a component
 
 const react = vi.hoisted(() => {
@@ -36,7 +20,6 @@ const react = vi.hoisted(() => {
   const passive: Pending[] = [];
   let cursor = 0;
 
-  /** The state for the hook call at this position, and whether its deps moved. */
   function slot(deps: Deps): { cell: Cell; stale: boolean } {
     const index = cursor;
     cursor += 1;
@@ -98,14 +81,12 @@ const react = vi.hoisted(() => {
         layout.push({ cell, create });
       }
     },
-    /** One commit: the render, then the layout effects, then the passive ones. */
     commit(render: () => void): void {
       cursor = 0;
       render();
       flush(layout);
       flush(passive);
     },
-    /** Runs every live cleanup — the tab switch this hook flushes its capture on. */
     unmount(): void {
       for (const cell of cells) {
         cell.cleanup?.();
@@ -125,9 +106,7 @@ let targets: CodeViewScrollTarget[] = [];
 let onScrollTop = vi.fn<(scrollTop: number) => void>();
 let onScrollServed = vi.fn<(pending: PendingScroll) => void>();
 let handleRef: { current: CodeViewHandle<DiffSlot> | null };
-/** The reader the hook lent the store, if it is still registered. */
 let placeReader: (() => LivePosition) | null = null;
-/** The items the fake surface carries — what `getItem` answers for. */
 const SURFACE_ITEMS = new Set(["a.ts", "b.ts", "c.ts"]);
 
 beforeEach(() => {
@@ -137,12 +116,6 @@ beforeEach(() => {
   onScrollServed = vi.fn<(pending: PendingScroll) => void>();
   placeReader = null;
   handleRef = {
-    // Only the scroll half of the handle is reachable from this hook (and `getItem`, which the
-    // anchor return asks before it aims); the rest of CodeView's imperative API belongs to the
-    // search and gutter paths. `getInstance` answers nothing: with no DOM there is no container
-    // to watch, so a served jump is not held on its target here (`aimAt`, which the app driver
-    // proves instead), and the place reader reports no anchor — reading a live pane is DOM work,
-    // and the decision it feeds is `anchorAt`'s.
     current: {
       scrollTo: (target: CodeViewScrollTarget): void => {
         targets.push(target);
@@ -174,7 +147,6 @@ function outdated(id: string, path: string): CommentNavEntry {
   return { comment: comment(id, path, 1), path, status: "outdated", line: null };
 }
 
-/** The store's own request for one comment — what `commentFocus` writes. */
 function focus(commentId: string): PendingScroll {
   return { kind: "comment", commentId };
 }
@@ -206,19 +178,12 @@ function commit(overrides: Partial<DiffScrollOptions> = {}): DiffScroll {
 
 describe("useDiffScroll", () => {
   it("restores the persisted position on mount, and nothing else scrolls", () => {
-    // A focused file is live on this activation too; the recorded position outranks it,
-    // and its guard is seeded with it.
     commit({ restoreScrollTop: 320, selectedFilePath: "b.ts" });
 
     expect(targets).toEqual([{ type: "position", position: 320, ...INSTANT }]);
   });
 
   it("serves a comment focused before this surface existed — a page's click", () => {
-    // The regression this hook's request half exists for: a page replaces the diff
-    // pane, so opening a finding from it focuses the comment in the very commit that
-    // mounts the surface. Nothing changed *while* mounted, so the compare-based guards
-    // see nothing — and the reader used to land on the recorded position with the card
-    // nowhere on screen. The outstanding request outranks that restore and is consumed.
     commit({ restoreScrollTop: 320, selectedFilePath: "b.ts", pendingScroll: focus("c2") });
 
     expect(targets).toEqual([
@@ -231,9 +196,6 @@ describe("useDiffScroll", () => {
     commit({ selectedFilePath: "b.ts", pendingScroll: focus("c2") });
     react.unmount();
     targets = [];
-    // Back from another tab: the focus is still on c2 (the ring and the counter still
-    // read it), but its scroll was served before the switch, so the surface restores
-    // where the reader actually left off rather than yanking them back to the card.
     commit({ restoreScrollTop: 900, selectedFilePath: "b.ts", pendingScroll: null });
 
     expect(targets).toEqual([{ type: "position", position: 900, ...INSTANT }]);
@@ -248,7 +210,6 @@ describe("useDiffScroll", () => {
   it("re-committing the mount's own values scrolls nothing", () => {
     commit({ restoreScrollTop: 320, selectedFilePath: "b.ts" });
     targets = [];
-    // The value-compare, not a fire-once flag: a StrictMode replay looks exactly like this.
     commit({ restoreScrollTop: 320, selectedFilePath: "b.ts" });
 
     expect(targets).toEqual([]);
@@ -257,8 +218,6 @@ describe("useDiffScroll", () => {
   it("focuses a comment's line rather than jumping to its file", () => {
     commit();
     targets = [];
-    // `focusComment` writes the request and the file in one store write, so both props
-    // change in the same commit. Exactly one scroll fires, and it is the precise one.
     commit({ pendingScroll: focus("c2"), selectedFilePath: "b.ts" });
 
     expect(targets).toEqual([
@@ -267,10 +226,6 @@ describe("useDiffScroll", () => {
     expect(onScrollServed.mock.calls).toEqual([[focus("c2")]]);
   });
 
-  // The bug 024 was: a file picked from the tour doc — a chapter's file row, a bare-path
-  // reference — set the focus and asked for nothing, so the mount's restore took the commit
-  // and the reader stayed on the position the session had recorded, with the rail claiming
-  // they had arrived. The request is what the compare below cannot make on its own mount.
   it("serves a file picked on the mount that is the click, over the recorded position", () => {
     const file: PendingScroll = { kind: "file", path: "b.ts" };
     commit({ pendingScroll: file, selectedFilePath: "b.ts", restoreScrollTop: 320 });
@@ -282,15 +237,11 @@ describe("useDiffScroll", () => {
   it("claims the file jump, so a file request scrolls once and not twice", () => {
     commit({ selectedFilePath: "a.ts" });
     targets = [];
-    // The store writes the request and the focus together, so both props change in one
-    // commit and both effects are live. The request runs first and claims `lastJumpedPath`.
     commit({ pendingScroll: { kind: "file", path: "b.ts" }, selectedFilePath: "b.ts" });
 
     expect(targets).toEqual([{ type: "item", id: "b.ts", align: "start", ...INSTANT }]);
   });
 
-  // A prose reference's chip, from the Guide: the same request route, and the same one
-  // scroll — but the place arrives already resolved, so the hook looks nothing up.
   it("serves a line request outright, and claims the file jump so only it fires", () => {
     const line: PendingScroll = { kind: "line", path: "b.ts", line: 44, side: "deletions" };
     commit({ pendingScroll: line, selectedFilePath: "b.ts", restoreScrollTop: 320 });
@@ -327,10 +278,6 @@ describe("useDiffScroll", () => {
   it("ignores a focused id no entry hosts, and leaves the file jump to run", () => {
     commit();
     targets = [];
-    // Soloed out, unplaceable, or discarded between the write and this commit: the
-    // focus effect finds nothing, so it claims nothing and the file jump still fires.
-    // The request is consumed anyway — nothing will ever host it, and left standing it
-    // would fire at whatever mounts next.
     commit({ pendingScroll: focus("gone"), selectedFilePath: "b.ts" });
 
     expect(targets).toEqual([{ type: "item", id: "b.ts", align: "start", ...INSTANT }]);
@@ -347,13 +294,10 @@ describe("useDiffScroll", () => {
     commit({ activeLayerId: "layer-1" });
     expect(targets).toEqual([]);
 
-    // Clearing back to the full diff is a change too, and starts it at its top.
     commit({ activeLayerId: null });
     expect(targets).toEqual([{ type: "position", position: 0, ...INSTANT }]);
   });
 
-  // Back or Forward to a place on the diff: the item that held the viewport's top, and the pixels
-  // into it. Pierre's item target subtracts its offset, so the sign flips on the way in.
   it("serves an anchor as the anchored item plus the offset into it", () => {
     const anchor: PendingScroll = { kind: "anchor", path: "b.ts", offset: 640 };
     commit({ pendingScroll: anchor, selectedFilePath: "a.ts", restoreScrollTop: 320 });
@@ -365,9 +309,6 @@ describe("useDiffScroll", () => {
   });
 
   it("claims the focus the return restored, so the file jump does not follow it", () => {
-    // The anchor's file (the one at the viewport's top) is not the focused file, and the return
-    // moved the focus in the same write: without the claim the file-jump effect would scroll
-    // to the top of a.ts after the anchor had put the reader where they were.
     commit({ selectedFilePath: "c.ts" });
     targets = [];
     commit({
@@ -390,8 +331,6 @@ describe("useDiffScroll", () => {
   });
 
   it("a request that arrives with a layer change outranks the reset to the top", () => {
-    // Back to a place in another chapter changes the layer and asks for the anchor in one
-    // write. The reset is declared last, so it used to be the scroll Pierre kept.
     commit({ activeLayerId: "layer-1" });
     targets = [];
     const anchor: PendingScroll = { kind: "anchor", path: "b.ts", offset: 300 };
@@ -401,8 +340,6 @@ describe("useDiffScroll", () => {
       { type: "item", id: "b.ts", align: "start", offset: -300, ...INSTANT },
     ]);
 
-    // And the layer is claimed all the same: the request clearing on the next commit is no
-    // change of layer, so nothing resets then either.
     targets = [];
     commit({ activeLayerId: "layer-2", pendingScroll: null });
     expect(targets).toEqual([]);
@@ -420,7 +357,6 @@ describe("useDiffScroll", () => {
     const scroll = commit();
     scroll.onScroll(180);
     scroll.onScroll(240);
-    // Debounced, so nothing is written until the window closes or the view goes away.
     expect(onScrollTop).not.toHaveBeenCalled();
 
     react.unmount();
@@ -438,8 +374,6 @@ describe("useDiffScroll", () => {
   it("re-centres on demand without a new request", () => {
     const scroll = commit({ pendingScroll: focus("c1") });
     targets = [];
-    // The floating counter's re-centre: pure viewport, so re-running it after the
-    // reader has scrolled off must not need a fresh focus first.
     scroll.scrollToComment(FIRST);
     scroll.scrollToComment(FIRST);
 

@@ -53,36 +53,8 @@ import { usePullRequestStore } from "@/stores/pull-request";
 import { queueFor, useReviewQueueStore } from "@/stores/review-queue";
 import { useSettingsStore } from "@/stores/settings";
 
-// Settings ▸ GitHub's command, under "When you press Review"'s Run a command
-// (`ReviewPressRow.tsx`, whose Remove takes it away): not a setting. Main runs the line, so main keeps it, and only once the reader confirms it in a dialog
-// main shows itself (`main/agent-command/handlers.ts` says why); this row edits a draft the window
-// keeps in memory (`stores/agent-command.ts`), proposes it on Save…, and draws what main reports.
-// It reads the stores itself: the dialog draws it once and it names main's state. Which of its states it is in is `lib/agent-command-row.ts`'s, one test per state.
-//
-// **Blur does not save.** Saving opens main's dialog, and a dialog that appears because focus
-// moved (the reader clicked a chip, or the search field) is a surprise. ⏎ and ⌘⏎ press Save…;
-// Esc puts the saved line back and leaves the sheet open, the other fields' rule. The field is one
-// line that wraps: ⏎ never types a newline, and a pasted one stays visible with the "one line
-// only" problem under it, so the reader can see what to fix.
-//
-// **The preview is the whole truth, and the reassurance before the dialog.** It draws the argument
-// list exactly as main will hand it over (`shared/agent-command.ts`'s `argvOf`): the program, then
-// one box per argument, and inside a box each value boxed again, filled from the reader's own
-// queue (its first pull request), else from an invented one (`lib/agent-command-preview.ts`). A
-// reader who writes `"Read {prompt_file} and do what it says."` sees one box holding the sentence
-// and the file, so a value sitting inside a string another program will read is in plain sight. A
-// value's box shows what fits; its tooltip the whole value. There is no "what your shell gets"
-// fold any more: no shell reads the line, so the boxes are all there is to check. A line the
-// reading refuses draws no preview, only what it refuses and what to type instead.
-//
-// **No test run.** A real run opens a real workspace and starts a real agent session, which is
-// exactly what pressing Review does, with the same line under it saying how it went. So the row's
-// only check is whether the login shell finds the line's program, asked by main after each save
-// and each time Settings opens, and Review is the test.
-
 type AgentCommandRowProps = { label: string };
 
-/** The five values a chip adds; the rest are in All values. */
 const CHIPS: readonly CommandValueName[] = ["worktree", "prompt_file", "prompt", "title", "label"];
 
 const PLACEHOLDER = "my-review {worktree} {prompt_file} {title}";
@@ -98,15 +70,12 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
   const setDraft = useAgentCommandStore((state) => state.setDraft);
   const propose = useAgentCommandStore((state) => state.propose);
   const check = useAgentCommandStore((state) => state.check);
-  // A draft in the store as the row mounts was left there when Settings last closed.
   const [draftFromBefore] = useState(() => useAgentCommandStore.getState().draft !== null);
   const [valuesOpen, setValuesOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
 
   const { heading: preview, values } = usePreview();
 
-  // Each opening asks main again, and has the login shell look for the program again: the reader
-  // may have installed it since.
   useEffect(() => {
     const store = useAgentCommandStore.getState();
     void store.load().then(() => {
@@ -115,7 +84,6 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
         void useAgentCommandStore.getState().check();
       }
     });
-    // The worktrees made so far say where main keeps its folders, for the preview's paths.
     const pullRequests = usePullRequestStore.getState();
     if (pullRequests.worktrees.phase === "idle") {
       void pullRequests.refreshWorktrees();
@@ -165,8 +133,6 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
         autoCapitalize="off"
         autoCorrect="off"
         rows={1}
-        // Ligatures off for the reason the prompt fields give (`TextControl`): a flag's space is
-        // the point.
         className={cn(
           "min-h-9 resize-none font-mono text-code leading-5 [font-variant-ligatures:none] md:text-code",
           !editable && "opacity-60",
@@ -177,15 +143,11 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
             event.preventDefault();
             save();
           } else if (event.key === "Escape") {
-            // Esc puts the saved line back, and not the whole sheet down.
             event.stopPropagation();
             setDraft(null);
           }
         }}
       />
-      {/* What the login shell said of the saved line, or why this run runs none, sits under the
-          line it is about: at 800×500 the preview pushed it below the sheet's fold, and which
-          file Review starts, or why none, is the one sentence the reader opened Settings for. */}
       {(state.kind === "saved" || state.kind === "unavailable" || state.kind === "refused") && (
         <SavedLine state={state} onCheck={check} />
       )}
@@ -224,7 +186,6 @@ export function AgentCommandRow({ label }: AgentCommandRowProps): ReactElement {
   );
 }
 
-/** The field's text in each state. */
 function fieldText(state: CommandRowState): string {
   switch (state.kind) {
     case "loading":
@@ -240,8 +201,6 @@ function fieldText(state: CommandRowState): string {
   }
 }
 
-/** The preview's pull request and values: the reader's first queued pull request, else the
- * example. The queue, the worktrees and the template are read here and handed to the pure half. */
 function usePreview(): { heading: string; values: PreviewValues } {
   const login = useGitHubStore((state) =>
     state.status?.kind === "connected" ? state.status.login : null,
@@ -270,7 +229,6 @@ function Chevron({ open }: { open: boolean }): ReactElement {
   );
 }
 
-/** Examples ▾: fills the draft with a line to start from; Discard brings the saved one back. */
 function ExamplesMenu({
   disabled,
   onPick,
@@ -305,7 +263,6 @@ function ExamplesMenu({
   );
 }
 
-/** All values: every placeholder, what it is, its variable, and what it holds now. */
 function ValuesTable({ values }: { values: PreviewValues }): ReactElement {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-md border border-border px-3 py-2 text-xs">
@@ -333,8 +290,6 @@ function ValuesTable({ values }: { values: PreviewValues }): ReactElement {
   );
 }
 
-/** The argument list as main will hand it over: the program, then one box per argument, each
- * value boxed again inside its argument; and what a box means. */
 function Preview({
   heading,
   reading,
@@ -352,8 +307,6 @@ function Preview({
           {reading.program}
         </span>
         {reading.line.arguments.map((word, index) => (
-          // The arguments are the draft's, left to right, redrawn whole on each keystroke: an
-          // argument's place is all that names it.
           <ArgumentBox key={index} pieces={previewArgument(word, values)} />
         ))}
       </p>
@@ -367,11 +320,8 @@ function Preview({
   );
 }
 
-/** One argument: a bordered box, its text as typed and each value a filled box inside it. An empty
- * argument is an empty box, still one argument. */
 function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElement {
   return (
-    // `data-command-argument` is the driver's handle on a box (`scripts/app-drive-command.mjs`).
     <span
       data-command-argument
       className="inline-flex min-h-6 max-w-full min-w-4 flex-wrap items-center gap-y-0.5 rounded border border-border bg-background px-1 leading-5 whitespace-pre-wrap"
@@ -385,7 +335,6 @@ function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElem
           <TooltipHint key={index} content={piece.value.whole} side="top" align="start">
             <span
               className={cn(
-                // A value never breaks across lines: split in two it would read as two pieces.
                 "inline-block rounded-sm bg-foreground/[0.08] px-1 whitespace-nowrap text-foreground",
                 piece.value.empty && "font-sans text-xs text-text-faint italic",
               )}
@@ -399,8 +348,6 @@ function ArgumentBox({ pieces }: { pieces: readonly PreviewPiece[] }): ReactElem
   );
 }
 
-/** What the shared reading says of a draft: what it refuses in the destructive ink, or the notes
- * on a line it accepts in the muted one. */
 function Problems({
   reading,
   line,
@@ -434,7 +381,6 @@ function Problems({
   }
 }
 
-/** Under everything: the buttons while editing, and the wait for main's dialog. */
 function RowFoot({
   state,
   onSave,
@@ -484,8 +430,6 @@ function RowFoot({
   }
 }
 
-/** Under a saved line: what the login shell said of its program, why this build will not run
- * it, or why this run of the app runs none. */
 function SavedLine({
   state,
   onCheck,
@@ -514,14 +458,6 @@ function SavedLine({
   }
 }
 
-/** What the login shell said of a saved line's program, drawn by its tone.
- *
- * **A program the shell can't find is a warning box**, the overview's moved callout's recipe
- * (`WARNING_CALLOUT`): it is the one answer here the reader must act on, or Review's run of
- * their line fails, and drawn as muted text with no mark it read as a neutral note beside the found
- * state's check. Check again follows the sentence as words in the same paragraph rather than an
- * item of its own, so it stays on the sentence's last line whenever that line has room, at
- * 800×500 too, instead of wrapping onto a line of its own. */
 function CheckAnswer({
   words,
   onCheck,
@@ -581,8 +517,6 @@ function CheckAnswer({
   }
 }
 
-/** A saved line this build will not run: a warning in the moved callout's recipe, because Review
- * now copies the prompt instead and the reader set the command up not to; then each reason. */
 function StoredRefusal({
   state,
 }: {

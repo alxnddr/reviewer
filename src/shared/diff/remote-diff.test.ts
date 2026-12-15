@@ -12,12 +12,6 @@ import {
 import { ANALYSIS_CACHE_KEY, parsePatch } from "./patch";
 import { anchorsOutsideDiff, diffGeometry, type IdentifiedAnchor } from "./remote-diff";
 
-// The B4 comparison, proven against real pairs of diffs that disagree: the same change aligned
-// by two diff algorithms, and the same pull request diffed against a fresh and a stale base.
-// Each case is stated both ways round, because the point is that an anchor the reader's diff
-// places can be one the host's diff does not — the local side has to place for the case to
-// mean anything.
-
 const myersFiles = parsePatch(MYERS_PATCH, ANALYSIS_CACHE_KEY);
 const histogramFiles = parsePatch(HISTOGRAM_PATCH, ANALYSIS_CACHE_KEY);
 const hostFiles = parsePatch(STALE_BASE_HOST_PATCH, ANALYSIS_CACHE_KEY);
@@ -41,11 +35,8 @@ describe("anchorsOutsideDiff", () => {
 
   it("flags lines a histogram diff shows that the host's myers diff collapses away", () => {
     const anchors = [
-      // In both: inside myers' first hunk and histogram's only one.
       anchor("both", { file: "src/loop.c", startLine: 9, endLine: 10 }),
-      // Context in histogram's hunk, between myers' two.
       anchor("gap", { file: "src/loop.c", startLine: 14, endLine: 17 }),
-      // One hunk in histogram, two in myers: a range is never placed across a collapsed gap.
       anchor("across", { file: "src/loop.c", startLine: 12, endLine: 19 }),
     ];
     expect(anchorsOutsideDiff(anchors, histogram)).toEqual([]);
@@ -55,7 +46,6 @@ describe("anchorsOutsideDiff", () => {
   it("flags what a stale base adds: the base's own file, and the hunk lines it widened", () => {
     const anchors = [
       anchor("base-file", { file: "src/config.ts", startLine: 1, endLine: 1 }),
-      // New-file line 1 is only in the stale diff's widened first hunk.
       anchor("widened", { file: "src/list.txt", startLine: 1, endLine: 1 }),
       anchor("pr-line", { file: "src/list.txt", startLine: 5, endLine: 5 }),
       anchor("pr-tail", { file: "src/list.txt", startLine: 18, endLine: 19 }),
@@ -66,8 +56,6 @@ describe("anchorsOutsideDiff", () => {
   });
 
   it("asks the anchor's own side", () => {
-    // Myers' second hunk is old-file 18..30 against new-file 18..27: line 29 exists only on the
-    // old side.
     const old = anchor("old", {
       file: "src/loop.c",
       side: "deletions",
@@ -103,7 +91,6 @@ describe("anchorsOutsideDiff", () => {
       anchor("past", { file: name, startLine: 11, endLine: 11 }),
     ];
     expect(anchorsOutsideDiff(anchors, local)).toEqual(["past"]);
-    // The regression: every comment on the file read as outside GitHub's diff.
     expect(anchorsOutsideDiff(anchors, github)).toEqual(["past"]);
   });
 
@@ -121,7 +108,6 @@ index 1111111..2222222 100644
         ANALYSIS_CACHE_KEY,
       ),
     );
-    // As the agent wrote it (the escaped name it saw), and as a person would write it.
     const anchors = [
       anchor("escaped", { file: String.raw`say "hi".txt` }),
       anchor("plain", { file: 'say "hi".txt' }),

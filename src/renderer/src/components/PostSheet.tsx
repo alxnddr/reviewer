@@ -76,75 +76,25 @@ import { draftFor, usePostSheetStore } from "@/stores/post-sheet";
 import { factsKey, usePullRequestFactsStore } from "@/stores/pull-request-facts";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
-// The Post to GitHub sheet: every comment of the review on screen that has text for the author,
-// as it would be posted, in four groups — Ready, Held back, On GitHub, Can't post — with Post and
-// Hold back on each ready one, Include on a held-back one, Remove draft on a pending one, and one
-// primary button that posts the Ready group. It is the answer to "review all, hold some back,
-// then post at once, or one at a time, or some one at a time and then the rest, without
-// duplication": the rows and the button's batch are one reading of the comments, the marks and
-// the posting state (`lib/github-posting.ts`'s `postSheet`), so a comment posted from its row or
-// its card moves to On GitHub and drops out of the count in the same render.
-//
-// **One selection, and it is the comment's discard** (`lib/github-posting.ts`'s header has the
-// argument). Hold back writes a discard through `setCommentDiscard`, the store action the card's
-// Discard writes through; Include restores it. No checkbox, nothing kept here.
-//
-// **Post as drafts, or submit.** The footer posts the Ready group as pending drafts, or opens the
-// submit panel in place of the list: comment, approve or request changes, an optional summary, a
-// line saying what goes, and Submit, which posts the same group and then submits the reader's
-// pending review. That Submit is the only control in the app that submits (the pull request
-// block's Submit review… opens this panel); no shortcut reaches it.
-//
-// **The same doors as the card and the rail.** Post, Post N and Remove draft call the store's
-// `postComments` and `removePendingComment`, so a pull request that moved past the reviewed commit
-// raises the one `HeadMovedDialog` (`GitHubPosting.tsx`), drawn over this sheet: there is no
-// second head-moved path.
-//
-// **Opaque, not glass**: it is a list to read closely before it goes to another person, not a
-// panel to check something against the diff behind it. `max-w-2xl`, and the list scrolls between
-// a fixed header and footer, so the primary button is in reach at the minimum window.
-//
-// **Without a way to post** (no connection, a run main refuses posting for, a sign-in lost while
-// it is open) the rows are still listed so the reader can read and hold them back, the one
-// sentence that says why is drawn over them with its Settings link, and no row offers Post.
-//
-// **Two doors open it**, both for the review on screen and both named Post to GitHub…, because a
-// door is named for the one sheet it opens: the rail foot's (`GitHubPosting.tsx`), drawn while
-// anything can be posted or is on GitHub, and the Summary's (`PostReadyButton`, on its Findings
-// heading, "Post 3 to GitHub…"), drawn only while a comment is ready.
-//
-// **What is not here**: a File menu item or a shortcut (the owner asked for fewer ways in), the
-// pull request's moved warning (the head-moved question already asks it, at the post), and
-// avatars of other commenters.
-
 const EMPTY_COMMENTS: Comment[] = [];
 
-/** Everything the posting surfaces draw for the review on screen, or null for one that names no
- * pull request. */
 export type PostingView = {
   sessionId: SessionId;
   pr: PullRequest;
   posting: PostingState;
   sheet: PostSheetModel;
   status: GitHubStatus | null;
-  /** Whether the window may post here: `canPost`, and a review with a record to post through. */
   canPostHere: boolean;
-  /** Who main would post as now. */
   reader: GitHubReader;
-  /** Whether GitHub says the reader opened this pull request, which they can only comment on. */
   ownPullRequest: boolean;
 };
 
-/** The posting view of the review on screen, read from the stores and never asked of GitHub:
- * the open conversations on a comment's lines are the activity the overview already loaded, and
- * none until it has. */
 export function usePostingView(): PostingView | null {
   const sessionId = useReviewStore((state) => state.activeSessionId);
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
   const reviewedHead = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.reviewedHead ?? null,
   );
-  // A review opened before per-review records existed cannot post (`noRecord`).
   const recorded = useReviewStore((state) => selectActiveSlice(state)?.reviewPath != null);
   const comments = useReviewStore((state) => selectActiveSlice(state)?.comments ?? EMPTY_COMMENTS);
   const posting = useReviewStore((state) => selectActiveSlice(state)?.posting ?? null);
@@ -196,15 +146,11 @@ export function usePostingView(): PostingView | null {
   };
 }
 
-/** Opens the sheet on its submit panel for the review on screen, with the last submit's outcome
- * forgotten. The pull request block's Submit review… and the sheet's own footer use it. */
 export function useOpenSubmitPanel(): (sessionId: SessionId) => void {
   const open = usePostSheetStore((state) => state.open);
   const dropDraft = usePostSheetStore((state) => state.dropDraft);
   const clearSubmission = useReviewStore((state) => state.clearSubmission);
   return (sessionId) => {
-    // A submit that went while the sheet was closed spent its summary and choice too: kept, they
-    // would offer the same review again, and a second press would publish a second one.
     if (useReviewStore.getState().sessions[sessionId]?.posting.submission?.phase === "submitted") {
       dropDraft(sessionId);
     }
@@ -213,8 +159,6 @@ export function useOpenSubmitPanel(): (sessionId: SessionId) => void {
   };
 }
 
-/** Why the window offers no Post here, as the sentence that says so, or null while it does —
- * or while there is nothing to post. */
 function blockedReason(view: PostingView): string | null {
   const { posting, sheet, status, pr } = view;
   const anythingToPost = sheet.readyCount > 0;
@@ -225,14 +169,12 @@ function blockedReason(view: PostingView): string | null {
       : null;
   }
   if (anythingToPost && !view.canPostHere && canPost(status, pr)) {
-    // Covered, but the review has no record to post through.
     const noRecord: GitHubPostFailure = { code: "noRecord" };
     return githubPostFailureMessage(noRecord, view.reader);
   }
   return null;
 }
 
-/** Whether `PostingStatus` has anything to say. */
 export function postingStatusShown(view: PostingView): boolean {
   return (
     view.posting.busy ||
@@ -244,23 +186,16 @@ export function postingStatusShown(view: PostingView): boolean {
 
 type PostingStatusProps = {
   view: PostingView;
-  /** Called before Settings opens from a link in these lines, for a caller inside a dialog. */
   onBeforeSettings?: () => void;
   lineClassName?: string;
 };
 
-/** What posting is doing or why it cannot, in the lines the rail's foot and the sheet both draw:
- * a post on its way; the failure that stopped the last one; the states not checked against
- * GitHub just now; why no Post is offered. Each line once, each sentence from
- * `lib/github-failure-message.ts` or `lib/github-connection.ts`, so the two surfaces cannot word
- * one state two ways. */
 export function PostingStatus({
   view,
   onBeforeSettings,
   lineClassName,
 }: PostingStatusProps): ReactElement {
   const { posting, pr, reader } = view;
-  // A failure is worded for who it was asked as: a refused sign-in makes another reader since.
   const asked = posting.askedAs ?? reader;
   const stopped = stoppedLine(posting, asked);
   const unverified = unverifiedReason(posting);
@@ -277,16 +212,12 @@ export function PostingStatus({
           </span>
         )
       )}
-      {/* The states shown are the record's last word when GitHub could not be asked just now —
-          said quietly, so they are not read as fact. */}
       {!posting.busy && unverified !== null && (
         <span className={cn(lineClassName, "text-text-faint")}>
           Not checked against GitHub just now:{" "}
           <WithSettingsLink text={githubPostFailureMessage(unverified, reader)} {...link} />
         </span>
       )}
-      {/* Comments written for the author, and nothing that can post them: said once, with the
-          way to change it, rather than a disabled Post on every row. */}
       {!posting.busy && blocked !== null && (
         <span className={cn(lineClassName, "text-text-faint")}>
           <WithSettingsLink text={blocked} {...link} />
@@ -296,18 +227,10 @@ export function PostingStatus({
   );
 }
 
-/** Whether the Summary offers its way into the sheet: while the window can post here and at
- * least one comment is ready. Held back, pending and unpostable comments alone do not earn it:
- * the pull request block's pending line already says what is on GitHub, and the rail's foot is
- * the way in to them. */
 export function readyToPostOffered(view: PostingView): boolean {
   return view.canPostHere && view.sheet.readyCount > 0;
 }
 
-/** The Summary's way in, on its Findings heading: Post N to GitHub…, the rail foot's name for the
- * same sheet with the count it would send in it — the sheet's Ready group, so the number on the
- * button and the batch the sheet's own button sends cannot disagree. The page mounts it only
- * while `readyToPostOffered`. */
 export function PostReadyButton({ view }: { view: PostingView }): ReactElement {
   const open = usePostSheetStore((state) => state.open);
   return (
@@ -327,8 +250,6 @@ const GROUP_TITLES: { [Group in PostSheetGroup]: string } = {
 
 const GROUP_ORDER: readonly PostSheetGroup[] = ["ready", "heldBack", "onGitHub", "cannotPost"];
 
-/** The sheet itself, for the review it was opened for while that review is on screen. Mounted
- * once, at the app's root, beside `HeadMovedDialog`. */
 export function PostSheet(): ReactElement {
   const view = usePostingView();
   const openFor = usePostSheetStore((state) => state.openFor);
@@ -344,12 +265,6 @@ export function PostSheet(): ReactElement {
         }
       }}
     >
-      {/* `p-0 gap-0`: the header, the list and the footer pad themselves, so the list can scroll
-          edge to edge between them. */}
-      {/* Focus lands on the list, not on its first control: the first row's location would
-          open its tooltip over the heading, and the primary button would make Enter post. From
-          the list, Tab reaches every row's controls and then the footer's button, and the
-          arrows and PgDn scroll it. */}
       <DialogContent
         initialFocus={list}
         className="flex max-h-[calc(100%-2rem)] flex-col gap-0 p-0 sm:max-w-2xl"
@@ -414,7 +329,6 @@ function sheetTitle(submitting: boolean, submitted: boolean): string {
   return submitted ? "Review submitted on" : "Submit your review on";
 }
 
-/** The comments, by group, and the footer that posts them as drafts or opens the submit panel. */
 function CommentsPanel({ view, onClose, listRef }: SheetBodyProps): ReactElement {
   const { pr, posting, sheet, canPostHere } = view;
   const postComments = useReviewStore((state) => state.postComments);
@@ -432,15 +346,12 @@ function CommentsPanel({ view, onClose, listRef }: SheetBodyProps): ReactElement
           <SheetGroup key={group} group={group} view={view} onClose={onClose} />
         ))}
       </div>
-      {/* No footer at all when it would hold nothing: an empty grey band reads as a control
-          that failed to draw. */}
       {(sheet.pending > 0 || canPostHere) && (
         <DialogFooter className="mx-0 mb-0 items-center border-border px-5 py-3 sm:justify-between">
           <span className="flex items-center gap-2 text-xs text-text-muted">
             {sheet.pending > 0 && (
               <span className="mr-1">{countLabel(sheet.pending, "draft")} pending</span>
             )}
-            {/* Without a way to submit from here, GitHub's own Submit is the way. */}
             {sheet.pending > 0 && !canPostHere && (
               <TooltipHint
                 content={`Open the Files tab of ${pullRequestLabel(pr)}, where you submit your review`}
@@ -495,12 +406,8 @@ const SUBMIT_CHOICES: readonly { submitAs: ReviewSubmission; label: string; hint
   { submitAs: "requestChanges", label: "Request changes", hint: "Needs changes before merging." },
 ];
 
-/** The submit panel: how the review goes, an optional summary, what goes with it, and Submit —
- * the one press in the app that submits a review. */
 function SubmitPanelBody({ view }: { view: PostingView }): ReactElement {
   const { sheet, posting, sessionId } = view;
-  // The kept draft, read whole: a selector that built the default would be a new object on every
-  // call, which React reads as a store that never settles.
   const draft = draftFor(
     usePostSheetStore((state) => state.draft),
     sessionId,
@@ -519,7 +426,6 @@ function SubmitPanelBody({ view }: { view: PostingView }): ReactElement {
   const sending = posting.submission?.phase === "sending";
   const failure = posting.submission?.phase === "failed" ? posting.submission.failure : null;
   const note = submitNote(failure, model.blocked, posting.askedAs ?? view.reader);
-  // The panel opens on the choice already made, so arrow keys move between the three.
   useEffect(() => {
     chosen.current?.focus();
   }, []);
@@ -609,8 +515,6 @@ function SubmitPanelBody({ view }: { view: PostingView }): ReactElement {
   );
 }
 
-/** The panel's one line under what goes: why the last submit did not go, else why this choice
- * cannot go yet (the own pull request's refusal is said beside the choices). */
 function submitNote(
   failure: GitHubPostFailure | null,
   blocked: SubmitPanelModel["blocked"],
@@ -624,7 +528,6 @@ function submitNote(
     : null;
 }
 
-/** What the panel says once the review went: as what, how many comments, and the way to it. */
 function SubmittedPanel({
   sessionId,
   pr,
@@ -637,8 +540,6 @@ function SubmittedPanel({
   onClose: () => void;
 }): ReactElement {
   const dropDraft = usePostSheetStore((state) => state.dropDraft);
-  // The submitted review's summary is spent, however the submit got here (a moved head's
-  // "Submit anyway" included): the next one starts empty.
   useEffect(() => {
     dropDraft(sessionId);
   }, [dropDraft, sessionId]);
@@ -663,7 +564,6 @@ function SubmittedPanel({
 
 type SheetGroupProps = { group: PostSheetGroup; view: PostingView; onClose: () => void };
 
-/** One group under its heading and count, or nothing when it is empty. */
 function SheetGroup({ group, view, onClose }: SheetGroupProps): ReactElement | null {
   const rows = rowsIn(view.sheet.rows, group);
   if (rows.length === 0) {
@@ -686,8 +586,6 @@ function SheetGroup({ group, view, onClose }: SheetGroupProps): ReactElement | n
 
 type SheetRowProps = { row: PostSheetRow; view: PostingView; onClose: () => void };
 
-/** One comment: where it is (a link to its card), what it offers, the text as it would be
- * posted, and a quiet line about its state on GitHub. */
 function SheetRow({ row, view, onClose }: SheetRowProps): ReactElement {
   const { comment } = row;
   const focusComment = useReviewStore((state) => state.focusComment);
@@ -719,8 +617,6 @@ function SheetRow({ row, view, onClose }: SheetRowProps): ReactElement {
   );
 }
 
-/** The row's state beside its actions: the discard that holds it back, where it is on GitHub, or
- * why it cannot go. Nothing for a ready one. */
 function RowState({ row, view }: { row: PostSheetRow; view: PostingView }): ReactElement | null {
   switch (row.group) {
     case "ready":
@@ -780,7 +676,6 @@ function RowState({ row, view }: { row: PostSheetRow; view: PostingView }): Reac
   }
 }
 
-/** The row's buttons, as `postSheet` decided them. */
 function RowActions({ row, view }: { row: PostSheetRow; view: PostingView }): ReactElement {
   return (
     <>
@@ -793,9 +688,6 @@ function RowActions({ row, view }: { row: PostSheetRow; view: PostingView }): Re
 
 type RowActionProps = { action: PostSheetAction; commentId: string; view: PostingView };
 
-/** One of a row's buttons. Post and Remove draft stand down while a post or a removal is on its
- * way; a discard can be set at any time, as on the card. A switch with no `default`, so a new
- * action is a compile error here until it is drawn. */
 function RowAction({ action, commentId, view }: RowActionProps): ReactElement {
   const setCommentDiscard = useReviewStore((state) => state.setCommentDiscard);
   const postComments = useReviewStore((state) => state.postComments);
@@ -856,8 +748,6 @@ function RowAction({ action, commentId, view }: RowActionProps): ReactElement {
   }
 }
 
-/** The quiet lines under a row's text: other people's open conversations on its lines, and what
- * stopped its last post. */
 function RowNotes({ row, view, onClose }: SheetRowProps): ReactElement | null {
   const conversation =
     row.group === "ready" || row.group === "heldBack" ? conversationNote(row.conversations) : null;
@@ -885,9 +775,6 @@ function RowNotes({ row, view, onClose }: SheetRowProps): ReactElement | null {
   );
 }
 
-/** A ready row's last failure: its own sentence on the row when it was this comment's alone, or
- * the card's quiet "Not posted" with the sentence in its tooltip when the whole post failed —
- * which the lines over the list already say once. */
 function failureLine(
   row: Extract<PostSheetRow, { group: "ready" }>,
   view: PostingView,
@@ -902,13 +789,10 @@ function failureLine(
   };
 }
 
-/** The text as it would be posted, three lines high until the reader asks for all of it. */
 function ClampedText({ text, dimmed }: { text: string; dimmed: boolean }): ReactElement {
   const [expanded, setExpanded] = useState(false);
   const [clamped, setClamped] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
-  // Whether the clamp hides anything is a measurement, so it is taken after layout; a text that
-  // fits draws no "Show all".
   useLayoutEffect(() => {
     const block = ref.current;
     if (block !== null && !expanded) {
@@ -922,8 +806,6 @@ function ClampedText({ text, dimmed }: { text: string; dimmed: boolean }): React
         text={text}
         className={cn(
           "space-y-2 self-stretch text-sm break-words text-foreground select-text",
-          // Three lines by height, not `line-clamp`: a fenced block or a list inside the
-          // text is its own box, which a line clamp does not reach into.
           !expanded && "max-h-[3lh] overflow-hidden",
         )}
       />

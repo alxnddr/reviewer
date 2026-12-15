@@ -22,16 +22,6 @@ import { loadReview, readReviewSource, type ReviewLoad } from "./read";
 import { digestOf, sealedFiles, writeReviewFolder, writeReviewZip } from "./write";
 import { zipReview } from "./zip";
 
-// The two forms of one review read as one review. Every fixture (the hand-made artifact holding
-// every edge, and the seeded generator's three hundred) is written as a sealed folder and as its
-// zip, on a real disk, and `loadReview` reads both back to the artifact in either mode. Then the zip's determinism and digest, the
-// zips other tools make (Finder's Compress, `ditto`), the review's own path as a link, and the
-// writers' refusals. The refusals of hostile input are `hostile.test.ts`.
-
-// One directory for the file's scratch, removed by one `rm` at the end: a root and an `rm` per
-// scratch cost this suite 324 spawns and 2.5 s idle in its `afterAll`, past the 10 s hook timeout
-// under a full run. One `rm` of everything takes 0.6 s idle; `CLEANUP_MS` leaves room for a loaded
-// machine.
 const CLEANUP_MS = 60_000;
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), "rvw-store-")));
 let scratches = 0;
@@ -55,7 +45,6 @@ function sealed(files: ReviewFiles): ReviewFiles {
   return result.files;
 }
 
-/** The two forms of a review in a fresh directory, each holding `files` sealed. */
 async function bothForms(files: ReviewFiles): Promise<{ folder: string; zip: string }> {
   const root = scratch();
   const paths = { folder: join(root, "a.reviewer"), zip: join(root, "a.reviewer.zip") };
@@ -296,8 +285,6 @@ describe("zips other tools make", () => {
         maxBuffer: REVIEW_MAX_BYTES,
       });
       expect(run.status).toBe(0);
-      // The shape this test exists for: on a pipe, Info-ZIP sets the descriptor flag and writes
-      // the size into the local header but zeros for the CRC and the compressed size.
       expect(localSums(run.stdout, "a.reviewer/review.json")).toMatchObject({
         descriptor: true,
         crc: 0,
@@ -313,8 +300,6 @@ describe("zips other tools make", () => {
   );
 });
 
-/** The descriptor flag and the three values in the local header of the entry named `name`, found
- * by scanning for its signature; null when no header names it. */
 function localSums(
   zip: Buffer,
   name: string,
@@ -377,7 +362,6 @@ describe("the review's own path", () => {
   });
 });
 
-/** `touch -t`'s `[[CC]YY]MMDDhhmm[.SS]` for a local time. */
 function stamp(date: Date): string {
   const two = (value: number): string => String(value).padStart(2, "0");
   return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}.${two(date.getSeconds())}`;
@@ -401,8 +385,6 @@ describe("the writers", () => {
 
   it("leave nothing at the destination or beside it when a write fails", async () => {
     const root = scratch();
-    // The second file's name is longer than a file system allows, so the folder fails halfway,
-    // with `review.json` and `findings/` already written.
     const halfway = new Map([
       ["review.json", new Uint8Array([1])],
       [`findings/${"a".repeat(300)}.md`, new Uint8Array([2])],
@@ -431,8 +413,6 @@ describe("the writers", () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  /** `count` empty files in `findings/`: one entry more than `count` as a folder, two as a zip,
-   * which also holds its top folder. */
   function crowd(count: number): ReviewFiles {
     return new Map(
       Array.from({ length: count }, (_, index) => [`findings/${index}.md`, new Uint8Array()]),
@@ -501,7 +481,6 @@ describe("the writers", () => {
         code: "tooLarge",
         measure: "onDisk",
       });
-      // Random bytes do not compress, so the zip is its files plus every header: past the cap.
       const noise = new Uint8Array(REVIEW_MAX_BYTES - 64);
       for (let start = 0; start < noise.length; start += RANDOM_FILL_LIMIT) {
         getRandomValues(noise.subarray(start, start + RANDOM_FILL_LIMIT));
@@ -516,12 +495,8 @@ describe("the writers", () => {
   );
 });
 
-/** `getRandomValues` fills at most this many bytes per call. */
 const RANDOM_FILL_LIMIT = 65_536;
 
-/** Deflating 32 MiB that will not compress: 1–2 s alone, 8 s inside a full run and 5 s beside a
- * second one, so the default 5 s is too close. */
 const INCOMPRESSIBLE_ZIP_MS = 60_000;
 
-/** Zipping ten thousand entries twice to see them refused: 1.4 s inside a full run. */
 const CROWD_MS = 30_000;

@@ -3,8 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// theme.ts drives `nativeTheme`; electron-store, one import further down, only needs electron's
-// default export to be destructurable — it falls back to the `cwd` this test hands it.
 const electron = vi.hoisted(() => ({
   nativeTheme: { themeSource: "system", shouldUseDarkColors: false },
 }));
@@ -77,7 +75,6 @@ describe("theme selection", () => {
 
     expect(getUserSettings()).toEqual({ theme: "nord", diffFontSize: 15 });
 
-    // And a write of the reader's settings leaves the flag standing.
     setUserSettings({ diffWrap: true });
     configureAppStore({ directory: dir });
     expect(getUserSettings()).toEqual({ diffWrap: true });
@@ -91,19 +88,14 @@ describe("theme selection", () => {
     const dir = makeStoreDir();
     writeSettingsFile(dir, { theme: "nord" });
 
-    // The three calls startup makes: the pre-paint background, the themeSource assignment before
-    // the first window, and the renderer's theme:get.
     const background = getWindowBackground();
     applyPersistedTheme();
     expect(getThemeSelection()).toBe("nord");
 
-    // Only one of them may have touched the disk, which is observable by moving the disk out from
-    // under them: a re-reading implementation would start answering "dracula" here.
     writeSettingsFile(dir, { theme: "dracula" });
     expect(getThemeSelection()).toBe("nord");
     expect(getWindowBackground()).toBe(background);
 
-    // …and the file really did change, so the assertions above are about the cache.
     configureAppStore({ directory: dir });
     expect(getThemeSelection()).toBe("dracula");
     expect(getWindowBackground()).not.toBe(background);

@@ -7,10 +7,6 @@ import { RELADRAW_MAX_SOURCE, refuseReladraw } from "../../../shared/reladraw";
 import { readFence } from "./mermaid";
 import { svgDataUrl } from "./reladraw";
 
-// The window's half of drawing a reladraw fence: the image a drawing becomes, and that the source
-// the app draws is the very string the gate checked. The theme it is drawn in is
-// `shared/reladraw.ts`'s, tested there; its size and zoom are `lib/diagram-view.ts`'s.
-
 describe("svgDataUrl", () => {
   it("encodes the SVG's UTF-8 bytes, so any label survives", () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>Größe → 数据</text></svg>';
@@ -28,7 +24,6 @@ describe("svgDataUrl", () => {
 });
 
 describe("the source the app draws is the source rvw checked", () => {
-  /** Every `pre` the rendered tree holds, in document order. */
   function pres(node: Nodes): Element[] {
     if (node.type === "element" && node.tagName === "pre") {
       return [node];
@@ -36,10 +31,6 @@ describe("the source the app draws is the source rvw checked", () => {
     return "children" in node ? node.children.flatMap((child) => pres(child)) : [];
   }
 
-  /** What each side reads off one field: the gate off the mdast tree (`diagramFences`), the
-   * renderer off the hast `pre` that tree becomes (`readFence`, then `fenceSource`) — the real
-   * `mdast-util-to-hast` `react-markdown` runs, so the newline its code handler adds is the real
-   * one. */
   function bothReadings(text: string): { gate: string[]; app: string[] } {
     const parsed = parseDocument(text);
     if (!parsed.ok) {

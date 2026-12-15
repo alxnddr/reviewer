@@ -4,12 +4,6 @@ import type {
 } from "../../../../shared/github-ipc";
 import type { GitHubStatus } from "../../../../shared/github-posting";
 
-// GitHub's answers as the renderer receives them, for the store and `lib/` suites that read
-// them. One builder per shape, so a field added to the wire is one edit here, and a test names
-// only the fields it is about.
-
-/** One pull request as `github:pull-request` answers it: an open one, from a branch of the base
- * repository, by `mira`. */
 export function pullRequestInfo(
   overrides: Partial<GitHubPullRequestInfo> = {},
 ): GitHubPullRequestInfo {
@@ -33,16 +27,12 @@ export function pullRequestInfo(
   };
 }
 
-/** `github:status` with gh signed in as `login`. */
 export function connectedAs(login = "octocat"): GitHubStatus {
   return { kind: "connected", login };
 }
 
-/** `github:status` with gh not found. */
 export const NOT_INSTALLED: GitHubStatus = { kind: "notInstalled" };
 
-/** What `github:pull-request-activity` answers for an open pull request nobody has looked at
- * yet: its checks passing, no reviews, nobody asked, no threads, closing nothing. */
 export function pullRequestActivity(
   overrides: Partial<GitHubPullRequestActivity> = {},
 ): GitHubPullRequestActivity {

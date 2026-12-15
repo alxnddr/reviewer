@@ -9,8 +9,6 @@ import { queueFor, useReviewQueueStore, type QueueEntry } from "../stores/review
 import { NO_POSTING } from "./github-posting";
 import { rereadGitHubSignIn } from "./github-recheck";
 
-// What follows a re-ask that finds gh signed in anew.
-
 describe("a re-read, after a post GitHub refused gh's sign-in for", () => {
   const SESSION = "11111111-1111-4111-8111-111111111111";
   const COMMENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -77,9 +75,6 @@ describe("the review queue across sign-ins", () => {
     expect(queueFor(useReviewQueueStore.getState().entry, "lee")).toBeNull();
   });
 
-  // The start screen asks for the login gh is signed in as the moment the new status lands (its
-  // effect), and the sign-in follow-up runs once the ask of the status returns: which one runs
-  // first is React's scheduling, so neither order may lose the new login's queue.
   const NEW_SIGN_IN = [
     ["a re-read on focus or main's word", () => rereadGitHubSignIn(null)],
   ] as const;
@@ -121,7 +116,6 @@ describe("the review queue across sign-ins", () => {
       useReviewQueueStore.setState({ entry: SAMS });
 
       await follow();
-      // Nothing of sam's is drawn for lee in between.
       expect(queueFor(useReviewQueueStore.getState().entry, "lee")).toBeNull();
       await useReviewQueueStore.getState().load("lee");
 

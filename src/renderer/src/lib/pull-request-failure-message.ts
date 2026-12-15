@@ -4,15 +4,6 @@ import type { PullRequestFailure } from "../../../shared/pull-request-ipc";
 import type { RefetchFailure } from "../stores/pull-request";
 import { gitFailureMessage } from "./git-failure-message";
 
-// The sentences Review Pull Request… and the overview's Fetch new commits show, composed here from the codes main answers with —
-// the rule every failure in the app follows (`lib/git-failure-message.ts`,
-// `lib/review-open-failure-message.ts`). Each says what happened and, where there is one, what
-// to do next; none of them guesses at a cause the code does not carry.
-
-/** Why a pasted text names no pull request the dialog can act on. `number` is the dialog's own
- * case on top of the shared parse's two: `rvw emit --pr 12` can complete a bare number from the
- * checkout it runs in, but the dialog has no checkout yet — finding one is what the pull
- * request's `owner/repo` is *for* — so a number alone is refused with the spellings that work. */
 export type PullRequestInputProblem = PullRequestParseFailure | "number";
 
 export function pullRequestInputMessage(problem: PullRequestInputProblem): string {
@@ -59,8 +50,6 @@ export function pullRequestFailureMessage(failure: PullRequestFailure): string {
   }
 }
 
-/** The two kinds of work a worktree can hold, told apart because what to do about each
- * differs: files are committed, stashed or discarded; commits need a branch to live on. */
 function worktreeDirtyMessage(path: string, reason: "uncommitted" | "commits"): string {
   switch (reason) {
     case "uncommitted":
@@ -70,14 +59,6 @@ function worktreeDirtyMessage(path: string, reason: "uncommitted" | "commits"): 
   }
 }
 
-/** A worktree git holds locked, told apart by the lock's reason. `initializing` is the lock
- * `worktree add` holds while it writes the tree, so one still held is a checkout that never
- * finished: its files may be truncated, and the way out is to remove it. Any other lock — or a
- * bare one — was put there by someone on purpose (`git worktree lock`, say for a worktree on a
- * removable drive), and nothing about it says the tree is incomplete, so it is not the app's to
- * suggest deleting: the sentence says how to unlock it, and stops. The commands name the real
- * paths, quoted, and run from the checkout with `-C`, so each pastes into a terminal as it is —
- * the worktrees live under `~/Library/Application Support`, whose space a bare path would split. */
 function worktreeLockedMessage(path: string, checkout: string, reason: string): string {
   if (reason === "initializing") {
     return `git has ${path} locked because a checkout into it never finished, so it was left alone. Its files may be incomplete. If nothing in it is yours, remove it with: ${lockCommand(path, checkout, reason)}. Then try again.`;
@@ -85,8 +66,6 @@ function worktreeLockedMessage(path: string, checkout: string, reason: string): 
   return `git has ${path} locked${reason === "" ? "" : ` (${reason})`}, so it was left alone. If it no longer needs to be, unlock it with: ${lockCommand(path, checkout, reason)}. Then try again.`;
 }
 
-/** The command that clears a lock: unlock and remove for a checkout that never finished, unlock
- * alone for any other. */
 function lockCommand(path: string, checkout: string, reason: string): string {
   const git = `git -C ${shellWord(checkout)} worktree`;
   const unlock = `${git} unlock ${shellWord(path)}`;
@@ -95,17 +74,10 @@ function lockCommand(path: string, checkout: string, reason: string): string {
     : unlock;
 }
 
-/** `word` as one POSIX shell word: single-quoted, with each `'` closed, escaped and reopened. */
 function shellWord(word: string): string {
   return `'${word.replaceAll("'", "'\\''")}'`;
 }
 
-/** Why the overview's Fetch new commits did not fetch, as its moved callout draws it: what
- * happened (in warning ink), what to do next when there is something, and the worktree's path for
- * the tooltip. The callout sits in a 720px column of prose, where an absolute path under
- * `~/Library/Application Support` wrapped the sentence to three lines, so the sentence names the
- * worktree by its pull request and the path waits in the tooltip. A lock's command is the one
- * exception: it is the remedy, pasted into a terminal, so it carries its real paths. */
 export type RefetchFailureWords = { problem: string; remedy: string | null; path: string | null };
 
 export function refetchFailureWords(failure: RefetchFailure, pr: PullRequest): RefetchFailureWords {
@@ -129,8 +101,6 @@ export function refetchFailureWords(failure: RefetchFailure, pr: PullRequest): R
   }
 }
 
-/** The flow's failures a fetch into an existing worktree can meet, worded about `worktree` (`worktree
- * for #12`); the rest in the dialog's own sentence. */
 function flowRefetchWords(failure: PullRequestFailure, worktree: string): RefetchFailureWords {
   const asDialogSays = (): RefetchFailureWords => ({
     problem: pullRequestFailureMessage(failure),

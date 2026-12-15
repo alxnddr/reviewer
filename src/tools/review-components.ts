@@ -9,19 +9,6 @@ import {
 import { DIAGRAM_FENCES, DIAGRAM_LANGUAGES, type DiagramLanguage } from "../shared/diagrams";
 import { RELADRAW_GUIDE, RELADRAW_GUIDE_VERSION, type GuideSection } from "./reladraw-guide";
 
-// What `rvw components` prints: the component catalog (`shared/document-components.ts`) as an
-// author reads it — every tag, where it may stand, what it holds, its attributes and an example
-// — plus the handful of rules that are true of every tag. Derived from the catalog, never
-// written beside it, for the reason `rvw schema` is derived from the zod contract: the
-// hand-written copy is the one that drifts. The attribute rows are read off each tag's own
-// schema through `z.toJSONSchema`, so an enum gaining a value or an attribute gaining a
-// description reaches the docs with no edit here.
-//
-// Pure and I/O-free like the rest of `src/tools/`: the CLI verb (`cli/commands/components.ts`)
-// only writes what this returns.
-
-/** One attribute as the docs state it. `values` is the closed set when the schema has one;
- * `default` is what an omitted attribute reads as. */
 export type AttributeDoc = {
   name: string;
   required: boolean;
@@ -30,7 +17,6 @@ export type AttributeDoc = {
   description: string | null;
 };
 
-/** One tag as the docs state it — the `--json` element, and what the text form prints. */
 export type ComponentDoc = {
   name: TagName;
   placement: TagPlacement;
@@ -40,19 +26,13 @@ export type ComponentDoc = {
   example: string;
 };
 
-/** One diagram fence as the docs state it (`shared/diagrams.ts`'s `DIAGRAM_FENCES`). A diagram is
- * a fence rather than a tag, so it is listed beside the tags rather than among them. */
 export type FenceDoc = {
   language: DiagramLanguage;
   description: string;
-  /** Whether `rvw emit` / `rvw check` draw it before writing, and refuse one that does not draw. */
   checked: boolean;
   example: string;
 };
 
-/** The whole `--json` document: where tags may be written, the rules every tag follows, the
- * catalog, the fenced diagrams drawn in the same prose, and the reladraw cheat sheet
- * (`tools/reladraw-guide.ts`) for the version the gate draws with. */
 export type ComponentCatalogDoc = {
   fields: string[];
   rules: string[];
@@ -61,12 +41,8 @@ export type ComponentCatalogDoc = {
   reladraw: { version: string; sections: readonly GuideSection[] };
 };
 
-/** The artifact fields that are document-tier prose — the only places a tag is read. Named as
- * a draft names them, since that is what an author is editing. */
 const DOCUMENT_FIELDS = ["overview.body", "layers[].description"];
 
-/** What is true of every tag, said once rather than per tag. Each line is a rule the gate
- * enforces (`tools/review-validator.ts`), stated as the way to write it. */
 const RULES = [
   "Tags are read in overview.body and in a layer's description, nowhere else: a comment's body, evidence and postable stay plain markdown.",
   "A tag's name is PascalCase and from this list. HTML (<br>, <kbd>, <details>) is refused — write markdown instead.",
@@ -84,8 +60,6 @@ const RULES = [
   "rvw emit and rvw check refuse a tag the app cannot draw, with its line and column inside the field's string.",
 ];
 
-/** The slice of JSON Schema an attribute row is read from. Parsed rather than cast: it is
- * zod's output, and a shape it stops producing should fail here, loudly, in a test. */
 const AttributesJsonSchema = z.object({
   properties: z
     .record(
@@ -100,8 +74,6 @@ const AttributesJsonSchema = z.object({
   required: z.array(z.string()).default([]),
 });
 
-/** A tag's attributes as rows, from its schema's *input* side — the strings an author writes,
- * before a location becomes a path and a span. */
 function attributeDocs(name: TagName): AttributeDoc[] {
   const schema = AttributesJsonSchema.parse(
     z.toJSONSchema(DOCUMENT_TAGS[name].attributes, { io: "input" }),
@@ -140,7 +112,6 @@ export function componentCatalog(): ComponentCatalogDoc {
   };
 }
 
-/** What a tag holds, in the words the text form uses. */
 function holds(children: TagChildren): string {
   switch (children) {
     case "markdown":
@@ -160,8 +131,6 @@ function attributeLine(attribute: AttributeDoc): string {
   return `    ${attribute.name}  ${values}  (${presence})`;
 }
 
-/** The catalog as text, one line per array element: a heading, each tag, the diagrams, the
- * reladraw cheat sheet, then the rules. */
 export function componentCatalogText(catalog: ComponentCatalogDoc = componentCatalog()): string[] {
   const lines = [`Components — tags the app draws in ${catalog.fields.join(" and ")}`, ""];
   for (const component of catalog.components) {
@@ -178,9 +147,6 @@ export function componentCatalogText(catalog: ComponentCatalogDoc = componentCat
   return lines;
 }
 
-/** The entries `rvw components <name>…` asks for: a tag by its name, a diagram fence by its
- * language, each matched without regard to case (`diff` is `<Diff>`), in the order asked.
- * `unknown` lists the names that matched nothing, for the verb to refuse with the valid ones. */
 export type CatalogSelection = {
   components: ComponentDoc[];
   fences: FenceDoc[];
@@ -207,7 +173,6 @@ export function selectCatalogEntries(
   return selection;
 }
 
-/** Every name `selectCatalogEntries` takes, tags first: what a refusal lists. */
 export function catalogEntryNames(catalog: ComponentCatalogDoc = componentCatalog()): string[] {
   return [
     ...catalog.components.map((component) => component.name),
@@ -215,9 +180,6 @@ export function catalogEntryNames(catalog: ComponentCatalogDoc = componentCatalo
   ];
 }
 
-/** The chosen entries as text: each tag and fence as the whole catalog prints it — the reladraw
- * cheat sheet with the reladraw fence, since that is what writing one needs — then one line
- * saying where the rules every tag follows are. */
 export function catalogSelectionText(
   selection: CatalogSelection,
   catalog: ComponentCatalogDoc = componentCatalog(),

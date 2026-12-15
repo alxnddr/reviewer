@@ -19,13 +19,6 @@ import { createRecentReads } from "./recent";
 import type { RepoRelocations } from "./relocations";
 import { repinReviewSessions } from "./source";
 
-// dialog/drop answer through the invoke; here we drive the exported entry functions directly
-// against a spy store. electron is mocked only so the module (which imports BrowserWindow/dialog
-// for the dialog paths) loads under vitest — and so Locate Repository…'s picker can be answered.
-// git is real: the repo an artifact names is checked by an actual `rev-parse --show-toplevel`,
-// its refs by `rev-parse --verify`, and an embedded patch against the diff the app itself derives,
-// all against fixture directories — so a test that passes is a repo git itself accepted, not one
-// a stub agreed to.
 vi.mock("electron", () => ({
   BrowserWindow: { getFocusedWindow: (): null => null },
   dialog: { showOpenDialog: vi.fn() },
@@ -48,21 +41,13 @@ const FIXTURE_ENV = {
 const runner = createGitRunner();
 
 let root: string;
-/** A real work tree — the only repo an artifact is allowed to name. */
 let repo: string;
-/** A second work tree with a history of its own: a repository, but not this review's. */
 let stranger: string;
-/** A plain directory standing in for the hostile target (`~/.ssh` and friends). */
 let secrets: string;
-/** The two commits every artifact below reviews: `base` adds `src/a.ts`, `head` changes it. */
 let base: string;
 let head: string;
-/** The diff the app itself derives for `base...head` — what an `--embed-patch` artifact carries,
- * captured through the same runner the open path checks with, so the two cannot disagree over a
- * git config this machine happens to have. */
 let patch: string;
 
-/** Where the review was written — a box path that does not exist on this machine. */
 const BOX_REPO = "/home/box/src/app";
 const MISSING_SHA = "c".repeat(40);
 
@@ -79,8 +64,6 @@ function initRepo(path: string, contents: string): void {
 }
 
 beforeAll(async () => {
-  // realpath because macOS tmpdir is symlinked (/var → /private/var) and
-  // `rev-parse --show-toplevel` reports the physical path.
   root = realpathSync(mkdtempSync(join(tmpdir(), "reviewer-handlers-")));
 
   repo = join(root, "app");
@@ -118,12 +101,8 @@ afterEach(() => {
 });
 
 const CREATED_ID = "33333333-3333-4333-8333-333333333333";
-/** The session a dedupe check finds, distinct from CREATED_ID so a test cannot pass by
- * accidentally creating one. */
 const OPEN_ID = "44444444-4444-4444-8444-444444444444";
 
-/** A well-formed artifact reviewing `base...head` of the repo it claims — the field its author
- * chose, and the one most of these are about. `extra` overrides the rest: a patch, a ref. */
 function artifactFor(repoPath: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({
     repo: repoPath,
@@ -137,10 +116,6 @@ function artifactFor(repoPath: string, extra: Record<string, unknown> = {}): str
 
 type Opened = Parameters<SessionStore["createFromReview"]>[1];
 
-/** A store that keeps what it is given: `createFromReview` adds, `update` replaces, and the
- * dedupe lookup and `list` answer from both — the open path reads back what it wrote (a re-seat
- * finds the session a dedupe matched), so a store that always said "not open" could not
- * exercise it. */
 function spyStore(initial: readonly Session[] = []): {
   store: SessionStore;
   createFromReview: ReturnType<typeof vi.fn<SessionStore["createFromReview"]>>;
@@ -185,8 +160,6 @@ function spyStore(initial: readonly Session[] = []): {
   return { store, createFromReview, update };
 }
 
-/** A progress store with nothing recorded — the state every one of these opens starts from.
- * `progress.ts` owns the reading and writing; these tests only need it to be present. */
 function emptyProgress(): ProgressStore {
   return {
     read: () => Promise.resolve(NO_PROGRESS),
@@ -199,7 +172,6 @@ function emptyProgress(): ProgressStore {
   };
 }
 
-/** Relocations as a plain map: what the store-backed ones keep, without the disk. */
 function memoryRelocations(
   initial: Record<string, string> = {},
 ): RepoRelocations & { entries: Map<string, string> } {
@@ -233,7 +205,6 @@ function open(path: string, repoPath: string | null = null): ReviewOpenRequest {
   return { path, repo: repoPath };
 }
 
-/** The artifact `text` written at `name` as the sealed `.reviewer.zip` `rvw emit --zip` writes. */
 function writeReview(name: string, text: string): string {
   const sealed = sealedFiles(filesOfArtifact(ReviewArtifact.parse(JSON.parse(text))));
   const zipped = sealed.ok ? zipReview(sealed.files, "a.reviewer") : null;
@@ -246,7 +217,6 @@ function writeReview(name: string, text: string): string {
   return path;
 }
 
-/** The directory the next Locate Repository… picker answers with. */
 function pickNext(directory: string | null): void {
   vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce(
     directory === null
@@ -281,13 +251,10 @@ describe("openReviewFromPath", () => {
       value: { kind: "opened", sessionId: CREATED_ID, created: true },
     });
     expect(createFromReview.mock.calls[0]?.[1].repo).toEqual({ path: repo, name: basename(repo) });
-    // The origin is what an export re-emits, so it stays exactly what was authored.
     expect(createFromReview.mock.calls[0]?.[0].repo.path).toBe(join(repo, "src"));
   });
 
   it("refuses an artifact naming a directory that is not a git work tree", async () => {
-    // The C1 case: the artifact's author picks the repo, so a review pointing at
-    // ~/.ssh would otherwise make those files readable through git:file-contents.
     const { store, createFromReview } = spyStore();
     const path = writeReview("hostile.reviewer.zip", artifactFor(secrets));
 
@@ -329,8 +296,6 @@ describe("openReviewFromPath", () => {
   });
 
   it("refuses an artifact naming a file rather than a directory", async () => {
-    // A file cannot be a spawn cwd at all (the runner refuses it before spawn,
-    // where node would throw synchronously) — so this must be a typed failure.
     const { store, createFromReview } = spyStore();
     const file = join(secrets, "id_rsa");
     const path = writeReview("file.reviewer.zip", artifactFor(file));
@@ -370,8 +335,6 @@ describe("openReviewFromPath", () => {
 
 describe("a review that carries its own diff", () => {
   it("opens off its patch alone when the repo it names is not on this machine", async () => {
-    // The `--embed-patch` handoff: written on a box, read where the box's path means nothing.
-    // Nothing about rendering a frozen patch touches the repo, so the repo must not be asked for.
     const { store, createFromReview } = spyStore();
     const path = writeReview("frozen.reviewer.zip", artifactFor(BOX_REPO, { patch }));
 
@@ -383,7 +346,6 @@ describe("a review that carries its own diff", () => {
     });
     const opened = createFromReview.mock.calls[0]?.[1];
     expect(opened?.reviewDiff).toEqual({ kind: "frozenPatch", patch });
-    // Carried as authored, unvalidated — and unread: nothing git-backed runs on a frozen pin.
     expect(opened?.repo.path).toBe(BOX_REPO);
   });
 
@@ -410,13 +372,10 @@ describe("a review that carries its own diff", () => {
     expect(response.ok).toBe(true);
     const opened = createFromReview.mock.calls[0]?.[1];
     expect(opened?.reviewDiff).toEqual({ kind: "frozenPatch", patch });
-    // The repo *is* here and validated, so it is the one the session sits on.
     expect(opened?.repo.path).toBe(repo);
   });
 
   it("stays frozen when its refs resolve but spell a different diff than its patch", async () => {
-    // The app's own working-tree export: `base === head`, with the uncommitted diff embedded.
-    // Both refs resolve, and rendering them live would show an empty diff under every anchor.
     const { store, createFromReview } = spyStore();
     const path = writeReview("worktree.reviewer.zip", artifactFor(repo, { patch, base: head }));
 
@@ -429,8 +388,6 @@ describe("a review that carries its own diff", () => {
 describe("a review written in a Review Pull Request… worktree", () => {
   const WORKTREE_PR = { host: "github.com", owner: "acme", repo: "widget", number: 12 } as const;
   const NAMED_PR = { host: "github.com", owner: "acme", repo: "widget", number: 99 } as const;
-  /** The real worktrees directory, and a link to it standing in for a configured path that goes
-   * through a symlink — git records the real one, so the two must still be matched. */
   let worktrees: string;
   let linked: string;
   let checkout: string;
@@ -484,8 +441,6 @@ describe("relocating a review's repository", () => {
 
     expect(session?.reviewDiff).toEqual({ kind: "refs", base, head });
     expect(session?.source.repo.path).toBe(repo);
-    // Remembered as the toplevel, for the authored path — so every review of this checkout
-    // opens live from here on, not only this one.
     expect(relocations.entries.get(BOX_REPO)).toBe(repo);
   });
 
@@ -513,7 +468,6 @@ describe("relocating a review's repository", () => {
   });
 
   it("keeps a remembered checkout that only lacks the commits so far", async () => {
-    // A worktree waiting on a fetch is still where the repo lives.
     const { store } = spyStore();
     const relocations = memoryRelocations({ [BOX_REPO]: repo });
     const path = writeReview(
@@ -636,7 +590,6 @@ describe("locateReviewRepo", () => {
       value: { kind: "canceled" },
     });
     expect(stored(store)?.reviewDiff?.kind).toBe("frozenPatch");
-    // A closed tab asks nothing: the picker is never shown for it.
     expect(await locateReviewRepo(deps, { kind: "session", sessionId: OPEN_ID })).toEqual({
       ok: true,
       value: { kind: "canceled" },
@@ -662,7 +615,6 @@ describe("locateReviewRepo", () => {
 });
 
 describe("one tab per artifact", () => {
-  /** A session that is already open on `path` — what `findByReviewPath` will match. */
   function openOn(path: string): Session {
     return {
       id: OPEN_ID,
@@ -689,8 +641,6 @@ describe("one tab per artifact", () => {
 
     const response = await openReviewFromPath(depsFor(store), open(path));
 
-    // Two tabs over one review would each hold their own marks and each write the same
-    // progress record, so whichever was closed last would silently win.
     expect(response).toEqual({
       ok: true,
       value: { kind: "opened", sessionId: OPEN_ID, created: false },
@@ -718,7 +668,6 @@ describe("one tab per artifact", () => {
     const path = writeReview("x.txt", artifactFor(repo));
     const { store } = spyStore([openOn(path)]);
 
-    // The dedupe check sits *after* the guard: a bad path fails exactly the way it always did.
     const response = await openReviewFromPath(depsFor(store), open(path));
 
     expect(response).toEqual({ ok: false, failure: { code: "wrongExtension" } });
@@ -738,8 +687,6 @@ describe("one tab per artifact", () => {
 
     await openReviewFromPath(depsFor(store, { progress }), open(path));
 
-    // Closing a tab and reopening the review resumes rather than restarts: the session
-    // arrives already carrying where its reader stopped, keyed on the path it was read from.
     expect(createFromReview).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ path: realpathSync(path), progress: recorded }),
@@ -805,8 +752,6 @@ describe("importReviewSessionFromArg", () => {
 });
 
 describe("repinReviewSessions", () => {
-  // Against the real session store: the re-pin reads the list, spawns git, then writes back
-  // through `update`, and the claim is about what a relaunch finds on disk-backed state.
   let storeDirs: string[] = [];
 
   afterEach(() => {

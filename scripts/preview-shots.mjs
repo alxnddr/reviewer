@@ -2,24 +2,6 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 
-// Screenshots of the browser preview's seeded scenes (`src/renderer/src/dev/preview.ts`), for
-// looking at a screen nobody has run the app to reach. It starts nothing: the preview server is
-// the caller's, on the port `vite.preview.config.mts` pins (13580), so one server serves any
-// number of runs and a run never leaves a process behind. `PREVIEW_PORT` names another port, for
-// a second server started with `--port` beside one already running (two checkouts at once).
-//
-//   node scripts/preview-shots.mjs [--dark] [--sizes 1280x800,800x500] <outDir> <state[@selector[|text]]>...
-//
-// Each state is shot at 1440×900 and 1280×800, the two window sizes the app is most read at,
-// or at the sizes `--sizes` names (800×500 is the smallest window the app allows), as
-// `<state>-<width>x<height>.png`. `@selector` hovers the first match before the shot, for a
-// control that only appears on hover (a comment card's toolbar); `@selector|text` types `text`
-// into it instead, for a state only a typed query reaches (the start screen's search); and
-// `@selector!` clicks it, for a state only a press reaches (a menu open). `--dark`
-// shoots under a dark system appearance, which the app's default theme follows, as
-// `<state>-<width>x<height>-dark.png`. A state the harness does not know fails the run rather than
-// saving a screenshot of nothing.
-
 const ORIGIN = `http://localhost:${process.env.PREVIEW_PORT ?? "13580"}`;
 const DEFAULT_VIEWPORTS = [
   { width: 1440, height: 900 },
@@ -88,9 +70,6 @@ async function shoot(outDir, states) {
         if (selector !== null && text !== null) {
           await page.locator(selector).first().fill(text);
         } else if (selector !== null && clicks) {
-          // Clicked, then scrolled to the top of its scroller, so what the click opened below it
-          // is in the frame; unless the click took the control away (Notify me goes once
-          // pressed), when there is nothing to scroll to.
           await page.locator(selector).first().click();
           await page
             .locator(selector)
@@ -98,7 +77,6 @@ async function shoot(outDir, states) {
         } else if (selector !== null) {
           await page.locator(selector).first().hover();
         }
-        // Past the hover's opacity transition and the diff worker's first highlight.
         await page.waitForTimeout(600);
         const suffix = dark ? "-dark" : "";
         const file = join(outDir, `${state}-${viewport.width}x${viewport.height}${suffix}.png`);

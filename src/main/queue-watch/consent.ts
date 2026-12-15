@@ -8,13 +8,6 @@ import type { AutoReviewConfirmResponse } from "../../shared/queue-watch-ipc";
 import type { AutoReviewFrom, AutoReviewMaxLines, AutoReviewSettings } from "../../shared/settings";
 import type { ConfirmationDialog } from "../agent-command/handlers";
 
-// Review automatically runs the reader's command with no press, so turning it on is confirmed in
-// main's own dialog, as the command itself is: `autoReview` is a `Settings` key the window writes,
-// and script in the window could otherwise turn it on with any limits. Main keeps what the reader
-// confirmed (the line and the limits) in its own key, and reviews on its own only within it
-// (`shared/auto-review.ts`'s `autoReviewAllowed`). Electron-free, the store and the dialog handed
-// in.
-
 export type ConsentStore = {
   read: () => AutoReviewConsent | null;
   write: (consent: AutoReviewConsent | null) => void;
@@ -22,7 +15,6 @@ export type ConsentStore = {
 
 export type AutoReviewConsentDeps = {
   store: ConsentStore;
-  /** The line main would run, or null for none this run of the app runs. */
   line: () => string | null;
   exposed: () => boolean;
   confirm: (dialog: ConfirmationDialog) => Promise<boolean>;
@@ -30,10 +22,7 @@ export type AutoReviewConsentDeps = {
 
 export type AutoReviewConsentHandlers = {
   current: () => AutoReviewConsent | null;
-  /** Main's dialog for `limits`, unless what the reader confirmed already covers them. */
   confirm: (limits: AutoReviewLimits) => Promise<AutoReviewConfirmResponse>;
-  /** After the window wrote its settings: off forgets the consent, and a tighter setting narrows
-   * it, so loosening again asks again. */
   followSettings: (settings: AutoReviewSettings) => void;
 };
 
@@ -63,7 +52,6 @@ function linesWords(maxLines: AutoReviewMaxLines): string {
   return maxLines === "off" ? "of any size" : `up to ${LINES.format(maxLines)} changed lines`;
 }
 
-/** The dialog for `limits`: the question with the limits in it, then the line, verbatim. */
 export function autoReviewDialog(line: string, limits: AutoReviewLimits): ConfirmationDialog {
   const again = limits.newCommits ? ", and again when new commits are pushed" : "";
   const named =

@@ -6,18 +6,12 @@ import { detectMovedBlocks, type MovedBlock } from "./moved";
 import { movedAnnotationsByFile, movedSlotKey, type MovedSlot } from "./moved-annotations";
 import { ANALYSIS_CACHE_KEY, parsePatch } from "./patch";
 
-// The three decisions in `moved-annotations.ts` are the three things worth pinning: both ends
-// are annotated, an end whose partner is off screen draws nothing, and a moved note precedes
-// a comment that shares its line. Everything is driven off real detection over a real patch
-// rather than hand-built blocks, so a change to either half shows up here.
-
 const NO_UI: CommentUiState = { editing: null, draft: null };
 
 const FILES = parsePatch(MOVED_BLOCK_PATCH, ANALYSIS_CACHE_KEY);
 const BLOCKS = detectMovedBlocks(FILES);
 const DRAWN = new Set(FILES.map((file) => file.path));
 
-/** Every annotation as `path side:line → other (n)`, which is the whole of one note. */
 function summarize(
   byFile: ReadonlyMap<string, { side: string; lineNumber: number; metadata: MovedSlot }[]>,
 ): string[] {
@@ -41,8 +35,6 @@ describe("movedAnnotationsByFile", () => {
   });
 
   it("draws neither end when one of them is not on screen", () => {
-    // What a soloed chapter does to a move that left it: the note would be a link to a file
-    // the surface is not rendering, so the pair is dropped rather than half-shown.
     expect(movedAnnotationsByFile(BLOCKS, new Set(["src/moved-to.ts"])).size).toBe(0);
   });
 
@@ -114,14 +106,10 @@ describe("buildDiffItems with moved blocks", () => {
     const noted = annotated.find((item) => item.id === "src/moved-to.ts");
     expect(bare?.annotations).toEqual([]);
     expect(noted?.annotations).toHaveLength(1);
-    // The version is what CodeView reconciles on: without this the surface would keep the
-    // item it already drew and the note would never appear.
     expect(noted?.version).not.toBe(bare?.version);
   });
 
   it("leaves the moved lines ordinary additions and deletions", () => {
-    // The acceptance criterion the detection half was built around, re-checked from the
-    // render side: annotating a block changes nothing about the file it annotates.
     const items = buildDiffItems(FILES, [], NO_UI, false, "unified", undefined, undefined, BLOCKS);
     const plain = buildDiffItems(FILES, [], NO_UI, false);
     for (const [index, item] of items.entries()) {
@@ -130,7 +118,6 @@ describe("buildDiffItems with moved blocks", () => {
   });
 });
 
-/** A block that names a file no diff carries — the shape a stale detection would produce. */
 const STRANGER: MovedBlock = {
   from: { file: "src/gone.ts", side: "deletions", startLine: 1, endLine: 3 },
   to: { file: "src/moved-to.ts", side: "additions", startLine: 3, endLine: 5 },

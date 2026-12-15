@@ -3,15 +3,6 @@ import { parsePatch, type PatchFile } from "../../../shared/diff/patch";
 import type { ReviewLayer } from "../../../shared/review";
 import { generatedFolds, initialFolds, isMachineWritten, skimFolds } from "./initial-folds";
 
-// The fold heuristic, one rule at a time. It is worth testing this way and only this way: the
-// whole argument for folding anything without being asked is that the rules are few and each
-// one is obviously right, so each one gets a case that would fail if it stopped being.
-//
-// Pure in, pure out — parsed patch files and layers. No store, no document, no fs.
-
-/** One added file, from its literal new-side lines. The named fixtures in
- * `shared/diff/fixtures.ts` are all hand-written source, which is exactly what these rules
- * must *not* fire on; the content rules need a file whose first lines are the test's point. */
 function added(path: string, lines: readonly string[]): string {
   return [
     `diff --git a/${path} b/${path}`,
@@ -42,8 +33,6 @@ const PLAIN = ["export const x = 1;", "export const y = 2;"];
 describe("isMachineWritten", () => {
   it("leaves hand-written source alone — the rule that matters most", () => {
     expect(isMachineWritten(fileAt("src/app.ts", PLAIN))).toBe(false);
-    // A name that merely *mentions* one of the rules is not the rule: `lockfile.ts` is
-    // source about lockfiles, and `sitemap.ts` ends in "map" only as a word.
     expect(isMachineWritten(fileAt("src/lockfile.ts", PLAIN))).toBe(false);
     expect(isMachineWritten(fileAt("src/sitemap.ts", PLAIN))).toBe(false);
   });
@@ -70,13 +59,9 @@ describe("isMachineWritten", () => {
 
   it("folds a one-line file whose one line is a bundle, whatever it is called", () => {
     expect(isMachineWritten(fileAt("dist/bundle.js", ["x".repeat(501)]))).toBe(true);
-    // The threshold protects the ordinary one-line file: a config, a re-export, a version
-    // string. Only *both* halves — one line, and an absurd one — mean minified.
     expect(isMachineWritten(fileAt("src/version.ts", ['export const VERSION = "1.2.3";']))).toBe(
       false,
     );
-    // Two long lines is prose, not a bundle: a markdown paragraph is one long line per
-    // paragraph, and folding someone's writing would be the worst miss this rule could make.
     expect(isMachineWritten(fileAt("docs/notes.md", ["p".repeat(600), "q".repeat(600)]))).toBe(
       false,
     );
@@ -95,8 +80,6 @@ describe("isMachineWritten", () => {
   });
 
   it("does not read a marker out of the middle of a file", () => {
-    // Only the head is searched, and only as far as the diff shows it. Further down, "DO NOT
-    // EDIT" is a sentence in someone's comment about a constant, not a claim about the file.
     const deep = ["a", "b", "c", "d", "e", "f", "// DO NOT EDIT this constant by hand", "g"];
     expect(isMachineWritten(fileAt("src/config.ts", deep))).toBe(false);
   });
@@ -119,9 +102,6 @@ describe("generatedFolds", () => {
   });
 });
 
-/** A flat layer array the way `flattenLayers` stamps one: document order, `parent` naming the
- * layer above. Written by hand here so a test can say "this child hangs off that skim parent"
- * without going through an artifact. */
 function layer(
   id: string,
   ranges: readonly string[],
@@ -148,8 +128,6 @@ describe("skimFolds", () => {
   });
 
   it("leaves a file alone when a real chapter also claims it", () => {
-    // The rule is "every layer claiming it", not "some layer": a file a real chapter explains
-    // is a file the review asks to be read, and folding it would hide the explained part.
     const layers = [
       layer("real", ["src/app.ts", "src/gen.ts"]),
       layer("mech", ["src/gen.ts"], { skim: true }),
@@ -158,8 +136,6 @@ describe("skimFolds", () => {
   });
 
   it("carries the mark down to a skim layer's children", () => {
-    // A grouping layer has no ranges of its own, so ownership can never land on it. If the
-    // mark did not inherit, marking a group mechanical would do nothing at all.
     const layers = [
       layer("group", [], { skim: true }),
       layer("child", ["src/gen.ts"], { parent: "group" }),
@@ -168,8 +144,6 @@ describe("skimFolds", () => {
   });
 
   it("says nothing about a file no layer claims", () => {
-    // The uncovered remainder is the coverage gate's business, not the fold heuristic's:
-    // unclaimed is not the same as mechanical.
     expect(skimFolds(files, [layer("mech", ["src/gen.ts"], { skim: true })])).toEqual([
       "src/gen.ts",
     ]);
@@ -184,7 +158,6 @@ describe("initialFolds", () => {
       added("bun.lock", PLAIN),
       added("src/gen.ts", PLAIN),
     );
-    // `bun.lock` is claimed by the skim layer *and* caught by the heuristic — one entry.
     const layers = [
       layer("real", ["src/app.ts"]),
       layer("mech", ["bun.lock", "src/gen.ts"], { skim: true }),
@@ -193,8 +166,6 @@ describe("initialFolds", () => {
   });
 
   it("works on a session with no layers at all — the plain repo case", () => {
-    // The whole reason the heuristic exists beside `skim`: a repository opened with ⌘O has no
-    // artifact, no layers and the same 2,000-line lockfile in the middle of its diff.
     const files = filesOf(added("src/app.ts", PLAIN), added("pnpm-lock.yaml", PLAIN));
     expect(initialFolds(files, [])).toEqual(["pnpm-lock.yaml"]);
   });

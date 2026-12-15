@@ -1,28 +1,8 @@
 import type { ReactElement } from "react";
 import { cn } from "@/lib/utils";
 
-// What the first-run guide floats over: it is the app's one glass card, and it stands where
-// the reader has no review open.
-//
-// The standing start screen used to float on this too, and does not any more — it is a
-// document in the app's own materials now (see StartScreen), and the field went with the card.
-//
-// Glass needs something behind it or it is just a pale rectangle: the blur and the saturate
-// are entirely about what they are blurring, and on a blank page they produce nothing. The
-// app's own answer to "what is behind the glass" is always the diff, so that is what this
-// paints — a diff at reading distance and out of focus, close enough that the eye reads
-// "code, with things added and removed" and far enough that there is nothing to try to read.
-//
-// It is drawn rather than sampled from a real diff on purpose: the card stands where the
-// reader has no repository open, so any real content would be a lie about their own work.
-
-/** One line of the field: how far it is indented, how wide its run of "code" is (percent of
- * the column), and which band it sits in. */
 type FieldLine = readonly [indent: number, width: number, tone: "context" | "add" | "del"];
 
-/** A plausible file rather than noise — signatures, bodies, three hunks of change, a tail.
- * Written out at the length that fills a tall window in one pass: anything shorter has to
- * repeat, and a tiled backdrop announces itself the moment the eye catches the seam. */
 const FIELD: readonly FieldLine[] = [
   [0, 34, "context"],
   [0, 46, "context"],
@@ -98,36 +78,18 @@ const BAND: Record<FieldLine[2], string> = {
   del: "bg-diff-del-bg",
 };
 
-/** The bar itself takes the band's ink, so colour survives the blur even where the row's
- * fill is nearly gone. Context lines stay grey — a field where everything is tinted reads
- * as a pattern rather than as a change. */
 const INK: Record<FieldLine[2], string> = {
   context: "bg-foreground/14",
   add: "bg-diff-add-fg/30",
   del: "bg-diff-del-fg/30",
 };
 
-/** Fills its positioned ancestor — the guide's full-window overlay. Purely decorative, and
- * inert to the pointer. */
 export function DiffField(): ReactElement {
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-background">
-      {/* Two washes in the diff's own hues, wide and weak. They are what the glass's
-          saturate has to bite on: without them the panel samples a grey page and comes out
-          grey, and the whole effect collapses into a frosted card on a wall. */}
       <div className="absolute -top-1/4 -left-[5%] size-[45vw] rounded-full bg-diff-add-fg/10 blur-[120px]" />
       <div className="absolute -right-[5%] -bottom-1/4 size-[42vw] rounded-full bg-diff-del-fg/8 blur-[120px]" />
-      {/* The field fades out well before the panel edges: a hard-edged wallpaper would draw
-          a rectangle of its own around the card and start competing with it. */}
       <div className="absolute inset-0 [mask-image:radial-gradient(105%_90%_at_50%_45%,#000_12%,transparent_70%)]">
-        {/* The rhythm is the whole illusion. At a line height anywhere near real code the
-            rows read as code seen across a room; a few pixels taller and they stop being
-            text and become stripes — which is what a "wall of lines" background always
-            looks like when it is drawn for decoration rather than measured against type. */}
-        {/* A column, not a wall. Full-bleed rows put a tinted band edge to edge across the
-            window and the field stops reading as code and starts reading as stripes; held to
-            a document's width it is a file open behind the card, which is the thing the
-            reader is about to spend their time in. */}
         <div className="mx-auto flex min-h-full w-[min(60rem,88%)] flex-col justify-center gap-[2px] py-6 opacity-60 dark:opacity-45">
           {FIELD.map(([indent, width, tone], index) => (
             <div

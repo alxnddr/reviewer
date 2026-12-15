@@ -4,8 +4,6 @@ import { useCopyFeedback } from "@/lib/copy-feedback";
 import type { ConnectStep } from "@/lib/github-connection";
 import { cn } from "@/lib/utils";
 
-/** The two steps to gh, worded by `accountView`, each with its command to copy and type in
- * Terminal; Reviewer never runs one. Drawn by the start tab's connect panel and Settings ▸ GitHub. */
 export function ConnectSteps({
   install,
   signIn,

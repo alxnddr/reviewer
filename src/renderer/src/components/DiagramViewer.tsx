@@ -47,111 +47,8 @@ import {
 import { chordOrTyping, shortcutBlocked } from "@/lib/shortcut-guard";
 import { cn } from "@/lib/utils";
 
-// A drawn diagram in the reading column, and the full-window view it opens in — one shell for
-// both engines (`MermaidDiagram`, `document/ReladrawDiagram`), which hand in the drawing and its
-// natural size and nothing else. Every number is `lib/diagram-view.ts`'s; this file only measures
-// a pane, listens, and writes the answer into a style. Both panes are one hook (`useZoomPane`)
-// over a different `Frame`, so a zoom in the column and a zoom in the full view are the same
-// arithmetic held to different bounds.
-//
-// ── In the column ───────────────────────────────────────────────────────────────────────
-// The drawing stands in a box whose size is pure CSS (`inlineBox`: a width of `min(room, Npx)`, the room being the column or, in the overview body, the pane
-// and an aspect ratio), so it fits the column, never grows past its natural size and stays under
-// `INLINE_MAX_HEIGHT` — and is its final height in the first layout, which the overview's scroll
-// return needs (`lib/diagram-view.ts` says why it is not measured). Zooming never touches the box:
-// it changes what the box shows, so a pinch cannot move a line of the prose round it. Unzoomed,
-// the drawing fills the box by CSS alone, exactly as before the column could zoom; the pane is
-// measured, but only a zoom reads the measurement.
-//
-// The box is a live pane. A pinch, or ⌘ and the wheel, zooms about the pointer (and stops at the
-// fit: `INLINE_FRAME`); once zoomed past the fit a drag pans, held so no gap opens at the box's
-// edge, and at the fit a drag does nothing, so selecting the paragraph beside a diagram never
-// shoves it. **A plain scroll is never taken** — not preventDefault-ed, not read — so the
-// overview scrolls past a diagram as past a paragraph (`wheelIntent`'s "pass"; the reason is on
-// that function). This is the one place the column parts from the full view, where a scroll pans.
-// The wheel listener is still non-passive, because a pinch must be stopped from reaching the page;
-// the cost is that Chromium asks the main thread before scrolling a wheel that starts over a
-// diagram, which is a frame of latency on a busy thread and was judged the price of a pinch.
-//
-// A double-click opens the full view, and so does Enter on the focused diagram. A single click
-// used to open it (the box was the dialog's trigger button) and no longer does: on a zoomed
-// diagram a press is the start of a drag, and a click that also opened a window would fire on
-// the end of every drag. The browser's `dblclick` keeps the reader's own double-click speed; a
-// pair of presses either of which travelled past `CLICK_SLOP` is a drag and opens nothing
-// (`doubleClickOpens`). A small toolbar in the corner — zoom out, the zoom, zoom in, fit, full
-// window — shows on hover and on keyboard focus, so it is there for the reader about to use it
-// and absent for the one reading; it is an opaque slab (`POPOVER_SURFACE`) and not glass, since
-// it comes and goes with the pointer (`index.css`'s rule for which surfaces are glass).
-//
-// The column's keys (+ − 0 1, the arrows once zoomed, Enter) are read by a handler on the pane,
-// so they fire only while the diagram itself has focus, and under `shortcutBlocked` like every
-// key on the page. None of them is a window shortcut's key (`o`, j/k, n/p, r, e), so focusing a
-// diagram takes nothing from the page; and the arrows are left to scroll the page until the
-// diagram is zoomed, so tabbing onto one does not cost the reader their arrow keys either.
-//
-// ── The full-window view ────────────────────────────────────────────────────────────────
-// Base UI's dialog, kept for its focus trap, its Esc and the `modalOpen` guard every window
-// shortcut reads, but restyled as `ui/dialog.tsx`'s `full` surface: the whole window edge to edge,
-// title bar and tab strip included, on the opaque page background (both engines are themed for
-// that background — mermaid writes it behind every edge label, reladraw paints it as the
-// picture's own ground). It replaced a glass dialog at 94% of the window, which framed the diagram
-// in a sliver of blurred review that was neither the page nor the diagram. Zoom is a pinch or ⌘
-// and the wheel, about the pointer, the toolbar's buttons, or + − 0 1; pan is a scroll — two
-// fingers on the trackpad, either axis, or a mouse wheel — a drag or the arrows. Scroll pans here
-// because it does in every Mac viewer (Preview, Maps, Figma): a first cut zoomed on every wheel,
-// which made the platform's commonest gesture a zoom and a horizontal swipe nothing.
-//
-// One glass island floats bottom-centre, in the recipe the overview's island and the comment
-// stepper share (the same `data-glass` pill, `GLASS_PRIMARY` for the way back and `GLASS_DIVIDER`
-// between classes of action — the recipe the diff's old "← Back to overview" pill set): "← Back", then
-// the zoom controls, then native full screen. One island and not a Back pill of its own: two
-// pills along the bottom would compete for the same glance, and the top-left corner, where a
-// back button usually goes, holds the window's traffic lights now that the view covers the title
-// bar. The ways back are that button, Esc, and closing the tab.
-//
-// **Going back puts the reader exactly where they were.** The overview is never unmounted under
-// the view, so its scroll position is simply untouched, and nothing on the way in or out scrolls
-// it: Base UI's scroll lock styles `<html>`/`<body>`, which are not the overview's scroller (an
-// inner `overflow-y-auto`); focus enters on the view's own pane, inside a fixed popup; and on
-// close Base UI returns focus with `preventScroll: true` to the element focused before — the
-// column's diagram, which the double-click or the Enter had already focused.
-//
-// **Native full screen**, from the toolbar or `f`. The main window is `titleBarStyle:
-// "hiddenInset"` and left `fullscreenable` (Electron's default; `main/menu.ts` already offers the
-// window's own Toggle Full Screen), and no permission handler refuses `fullscreen`, so the
-// Fullscreen API works and takes the window into its own Space. It is asked of
-// `document.documentElement`, not of the view's element: the view already covers the window, and
-// an element in full screen is drawn in the top layer, above every portal — the toolbar's
-// tooltips, the `?` sheet — which would then open invisibly behind it. Esc is explicit about the
-// order (`escapeIntent`): while the window is in native full screen the first Esc only leaves it
-// and the view stays; the next goes back. Chromium normally consumes that first Esc itself before
-// the page sees it; the dialog's `onOpenChange` vetoes the close for the press that does arrive.
-// Going back by the button, or by the view unmounting any other way (⌘W), leaves native full
-// screen too, so a reader is never left in a full-screen window with no diagram in it. A window
-// put in full screen by the OS (the green button) is not the view's to leave: it has no
-// `fullscreenElement`, so Esc goes back and the window stays where the reader put it. Entering
-// and leaving resizes the window, so the overview under the view reflows twice; its scroll
-// position is the browser's to keep across that, as it is across any window resize.
-//
-// ── Both ────────────────────────────────────────────────────────────────────────────────
-// The drawing is resized, not scaled: the content box is `natural × scale` wide and tall, and
-// only the offset is a transform. A CSS `scale()` over an `<img>` of an SVG is rasterized at the
-// layout size and then magnified — a blur at 400% — while a box laid out at 400% has the browser
-// draw the vector at that size. Mermaid's inline SVG is crisp either way; reladraw's image is not.
-//
-// The state (the view, the measured pane, a drag) lives in these components and nowhere else:
-// in the column for as long as the diagram is mounted, and in the full view only while it is
-// open — the dialog mounts it on opening, so every opening starts from fit and nothing survives
-// the close. That is why a figure stays stateless (`document/figures.test.ts`): the state is the
-// frame's, and the figure only names what to put in it. The mermaid drawing is put in the full
-// view as the same element `MermaidDiagram` drew inline — its one raw-markup site, rendered a
-// second time while the view is open — never as a second insertion site (`MermaidDiagram.test.ts`
-// holds that to one file).
-
 type DiagramFrameProps = {
-  /** The drawing's size as its engine drew it (`svgSize`), in CSS pixels. */
   natural: Size;
-  /** The drawing, filling whatever box it is put in — the column's or the full view's. */
   children: ReactNode;
 };
 
@@ -161,7 +58,6 @@ export function DiagramFrame({ natural, children }: DiagramFrameProps): ReactEle
     <Dialog
       open={open}
       onOpenChange={(next, details) => {
-        // Esc's order (`escapeIntent`): out of native full screen first, back only from a window.
         if (
           !next &&
           details.reason === "escape-key" &&
@@ -187,8 +83,6 @@ export function DiagramFrame({ natural, children }: DiagramFrameProps): ReactEle
   );
 }
 
-/** Leaves native full screen, if the document is in it. A refusal (the window already on its way
- * out) leaves nothing to do, so it is swallowed rather than left unhandled. */
 function leaveNativeFullscreen(): void {
   if (document.fullscreenElement !== null) {
     document.exitFullscreen().catch(() => {});
@@ -202,14 +96,6 @@ function subscribeFullscreen(listener: () => void): () => void {
 
 const readFullscreen = (): boolean => document.fullscreenElement !== null;
 
-/** The pane's layout size, measured before the first paint and kept current. Measured as the
- * layout box (`clientWidth`/`clientHeight`, then a ResizeObserver's `contentRect`), never as
- * `getBoundingClientRect()`, which includes transforms: a popup that opens with a zoom (the glass
- * dialog this view replaced opened with `zoom-in-95`) reads 95% of the pane in its first frame,
- * and a ResizeObserver never fires again when only a transform changes — the pane would fit,
- * centre and bound the diagram in a box 5% too small for as long as it stayed open. The wheel
- * handler still reads the rect, and is right to: it wants the pointer's origin on screen,
- * transforms and all. */
 function usePaneSize(paneRef: RefObject<HTMLDivElement | null>): Size | null {
   const [size, setSize] = useState<Size | null>(null);
   useLayoutEffect(() => {
@@ -223,8 +109,6 @@ function usePaneSize(paneRef: RefObject<HTMLDivElement | null>): Size | null {
       );
     };
     update(pane.clientWidth, pane.clientHeight);
-    // `contentRect` is fractional where `clientWidth` rounds, so the column's fit — the drawing
-    // filling its box exactly — is computed against the box layout actually drew.
     const observer = new ResizeObserver(([entry]) => {
       if (entry !== undefined) {
         update(entry.contentRect.width, entry.contentRect.height);
@@ -238,14 +122,8 @@ function usePaneSize(paneRef: RefObject<HTMLDivElement | null>): Size | null {
 
 type Point = { x: number; y: number };
 
-/** A press on a pane, from pointerdown to pointerup: where the pointer was last (`at`, for the
- * drag's next step) and began (`start`), the farthest it has gone (`far`, for
- * `doubleClickOpens`), and whether it drags at all. Held in a ref, not read from state, so a
- * pointermove that arrives before the render the pointerdown asked for still knows. */
 type Press = { pointer: number; at: Point; start: Point; far: number; drags: boolean };
 
-/** The view the reader is looking at, in the pane as it is now: the fit, or what they chose held
- * to the pane (`holdView`). */
 function resolveView(current: View | "fit", natural: Size, pane: Size, frame: Frame): View {
   return current === "fit"
     ? fitView(natural, pane, frame)
@@ -254,18 +132,14 @@ function resolveView(current: View | "fit", natural: Size, pane: Size, frame: Fr
 
 type ZoomPane = {
   paneRef: RefObject<HTMLDivElement | null>;
-  /** The view in force, or null for the one render before the pane is measured. */
   view: View | null;
-  /** Whether the reader has zoomed in past the fit. */
   zoomed: boolean;
-  /** Whether the view is the fit, untouched — the column then draws by CSS alone. */
   fitted: boolean;
   dragging: boolean;
   zoomBy: (factor: number) => void;
   pan: (dx: number, dy: number) => void;
   fit: () => void;
   actualSize: () => void;
-  /** The last presses' travel, oldest first, for `doubleClickOpens`. */
   travels: RefObject<number[]>;
   pointer: {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -275,22 +149,14 @@ type ZoomPane = {
   };
 };
 
-/** A pane the diagram zooms and pans in, under `frame`: its measurement, its view, its wheel, its
- * drag and the actions its keys and buttons call. `surface` decides what a plain scroll does
- * (`wheelIntent`): pans the full view, passes through the column. */
 function useZoomPane(natural: Size, frame: Frame, surface: "inline" | "full"): ZoomPane {
   const paneRef = useRef<HTMLDivElement>(null);
   const viewport = usePaneSize(paneRef);
-  // `fit` until the reader moves anything, so a resized pane refits a diagram nobody has
-  // touched, and keeps the view of one they have.
   const [chosen, setChosen] = useState<View | "fit">("fit");
   const [dragging, setDragging] = useState(false);
   const press = useRef<Press | null>(null);
   const travels = useRef<number[]>([]);
 
-  // Native and non-passive: React's `onWheel` is passive, and a wheel that zooms (or, full
-  // window, pans) must not also scroll whatever is behind it. A wheel the column passes is left
-  // entirely alone — no `preventDefault` — so the page scrolls.
   useEffect(() => {
     const pane = paneRef.current;
     if (pane === null || viewport === null) {
@@ -327,7 +193,6 @@ function useZoomPane(natural: Size, frame: Frame, surface: "inline" | "full"): Z
   const view = viewport === null ? null : resolveView(chosen, natural, viewport, frame);
   const zoomed = view !== null && viewport !== null && pastFit(view, natural, viewport, frame);
 
-  /** Applies `next` to the view in force, from a key, a button or a drag. */
   const step = (next: (current: View, pane: Size) => View): void => {
     if (viewport !== null) {
       setChosen((current) =>
@@ -364,8 +229,6 @@ function useZoomPane(natural: Size, frame: Frame, surface: "inline" | "full"): Z
         return;
       }
       const start = { x: event.clientX, y: event.clientY };
-      // The column drags only a zoomed diagram; at the fit a press is left to be the first half
-      // of a double-click, and the page keeps its pointer.
       const drags = surface === "full" || zoomed;
       press.current = { pointer: event.pointerId, at: start, start, far: 0, drags };
       if (drags) {
@@ -390,7 +253,6 @@ function useZoomPane(natural: Size, frame: Frame, surface: "inline" | "full"): Z
         endPress(from.far);
       }
     },
-    // A cancelled press was not a click.
     onPointerCancel: () => endPress(CLICK_SLOP + 1),
   };
 
@@ -409,7 +271,6 @@ function useZoomPane(natural: Size, frame: Frame, surface: "inline" | "full"): Z
   };
 }
 
-/** The style that draws the diagram at `view`: resized to the scale, moved by a transform. */
 function placed(natural: Size, view: View): { width: number; height: number; transform: string } {
   return {
     width: natural.width * view.scale,
@@ -418,7 +279,6 @@ function placed(natural: Size, view: View): { width: number; height: number; tra
   };
 }
 
-/** The diagram in the column: a box CSS sizes, zoomed and panned inside, with its corner toolbar. */
 function InlinePane({
   natural,
   onOpen,
@@ -454,8 +314,6 @@ function InlinePane({
         event.preventDefault();
         zoom.actualSize();
         break;
-      // The arrows are the page's until there is something to pan: a reader who tabbed onto a
-      // diagram has not asked to give up scrolling with them.
       case "ArrowLeft":
       case "ArrowRight":
       case "ArrowUp":
@@ -465,7 +323,6 @@ function InlinePane({
           panForArrow(event.key, zoom.pan);
         }
         break;
-      // No default: every other key is the page's.
     }
   };
 
@@ -491,7 +348,6 @@ function InlinePane({
       >
         <div
           className="absolute top-0 left-0 size-full"
-          // Unzoomed, the box's CSS draws it (`size-full`); only a chosen view is written here.
           style={zoom.fitted || view === null ? undefined : placed(natural, view)}
         >
           {children}
@@ -551,7 +407,6 @@ function InlinePane({
   );
 }
 
-/** An arrow shows more of the diagram on its side, so the drawing moves the other way. */
 function panForArrow(
   key: "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown",
   pan: (dx: number, dy: number) => void,
@@ -572,8 +427,6 @@ function panForArrow(
   }
 }
 
-/** The full-window view: the pane, and the glass island with the way back. Mounted while the
- * view is open, and only then. */
 function FullView({
   natural,
   onBack,
@@ -582,12 +435,8 @@ function FullView({
   const zoom = useZoomPane(natural, VIEWER_FRAME, "full");
   const { view } = zoom;
   const nativeFullscreen = useSyncExternalStore(subscribeFullscreen, readFullscreen);
-  // Read rather than assumed: false where the platform or an embedder refuses the API, and then
-  // the button is not offered at all.
   const fullscreenEnabled = document.fullscreenEnabled;
 
-  // However the view goes — Back, Esc from a window, ⌘W closing the tab under it — it takes
-  // native full screen with it, since that was asked for from here.
   useEffect(() => () => leaveNativeFullscreen(), []);
 
   const toggleNativeFullscreen = (): void => {
@@ -599,8 +448,6 @@ function FullView({
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
-    // `chordOrTyping`, not `shortcutBlocked`: these are the modal's own keys, and the modal
-    // check would block them for the very sheet they belong to (`shortcut-guard.ts`).
     if (chordOrTyping(event.nativeEvent)) {
       return;
     }
@@ -636,8 +483,6 @@ function FullView({
         event.preventDefault();
         panForArrow(event.key, zoom.pan);
         break;
-      // No default: Esc is the dialog's (with `escapeIntent`'s veto), Tab the focus trap's, and
-      // every other key nobody's.
     }
   };
 
@@ -645,8 +490,6 @@ function FullView({
     <div className="relative flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <div
         ref={zoom.paneRef}
-        // The pane is what keyboard focus lands on when the view opens (it is the first thing in
-        // it that takes focus), so + − 0 1 and the arrows work without a click first.
         tabIndex={0}
         role="img"
         aria-label="Diagram — scroll, drag or use the arrow keys to pan, pinch or + and − to zoom, Esc to go back"

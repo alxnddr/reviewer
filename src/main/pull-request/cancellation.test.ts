@@ -4,7 +4,6 @@ import { createCancellation } from "./cancellation";
 const DIALOG = "6f1c1d6e-3b0a-4f43-9d1e-2a51c7d0a001";
 const OVERVIEW = "6f1c1d6e-3b0a-4f43-9d1e-2a51c7d0a002";
 
-/** An operation that runs until the test lets it finish, exposing the signal it was handed. */
 function heldOperation(): {
   signal: Promise<AbortSignal>;
   finish: () => void;

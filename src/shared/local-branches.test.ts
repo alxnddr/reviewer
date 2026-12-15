@@ -4,9 +4,6 @@ import { branchRows } from "./local-branches";
 import type { RecentReview } from "./review-ipc";
 import { AGENT_WORKING_MS, type QueuePress, type QueueRun } from "./review-queue";
 
-// A branch's stage through the life a reader gives it: never reviewed, Review pressed, the review
-// arriving, read to the end, then new commits on top.
-
 const OLD_TIP = "a".repeat(40);
 const TIP = "b".repeat(40);
 const REPO = "/Users/me/code/app";
@@ -94,7 +91,6 @@ describe("branchRows", () => {
     });
     const late = PRESSED_AT + AGENT_WORKING_MS + 1;
     expect(stageOf(TIP, [], PRESS, null, late)).toEqual({ kind: "unreviewed" });
-    // A run still out outlasts the hour.
     expect(stageOf(TIP, [], PRESS, { startedAt: PRESSED_AT, ended: false }, late)?.kind).toBe(
       "agentWorking",
     );

@@ -27,11 +27,6 @@ import {
 import { createStandIn, ghOf, signedInAs } from "./gh-fixture";
 import { GRAPHQL } from "./graphql-documents";
 
-// The conversation read: the fixture's threads, replies and reviews mapped whole, the reader and
-// bots told apart, a pending review dropped, an item that does not parse costing itself, the caps
-// said, no request with nobody to ask as, and the one request gh is handed for it. The answers are
-// built from GitHub's published schema (`fixtures.ts` says so); no live answer was replayed.
-
 const NOW = Date.UTC(2026, 11, 8);
 const PR = githubPullRequestOf({ owner: "acme", repo: "widget" }, 42);
 const GH: GitHubAuth = { kind: "gh", login: "sam" };
@@ -148,7 +143,6 @@ const FULL: PullRequestConversation = {
       body: plain(FORGING_BODY),
     },
   ],
-  // The pending review is left out and not counted: nobody but the reader has seen it.
   reviewsUnread: 0,
 };
 
@@ -189,7 +183,6 @@ describe("conversationOf", () => {
         totalCount: 3,
         nodes: [
           null,
-          // A state GitHub adds later is not read as any of the four.
           conversationReview("SUPERSEDED", actor("kim"), "x"),
           conversationReview("APPROVED", actor("kim"), "", { submittedAt: "yesterday" }),
         ],
@@ -220,7 +213,6 @@ describe("conversationOf", () => {
             {
               author: { login: "kim", bot: false, reader: false },
               at: "2026-12-02T10:00:00Z",
-              // Kept only as a github.com address.
               url: null,
               commit: SHA_ACTIVITY_EARLIER,
               body: plain("ok"),
@@ -309,10 +301,6 @@ describe("readConversation", () => {
 });
 
 describe("the conversation through the reader's gh", () => {
-  // The connection, the reader, the client and the gh transport over a real spawn of
-  // `gh-fixture.ts`'s stand-in, which answers from a table the way gh 2.106.1 does. A newly
-  // written executable is scanned by macOS on its first run (`gh/gh.test.ts` says how long that
-  // has taken), hence the budget on this one test rather than on the file.
   it(
     "hands gh one POST of the pinned document, the pull request on stdin",
     { timeout: 120_000 },

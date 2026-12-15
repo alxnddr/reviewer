@@ -11,11 +11,6 @@ import {
   threadVariables,
 } from "./graphql";
 
-// The GraphQL half of Layer C's boundary: errors read by type, never by message; a null thread
-// read as "not in the diff"; a discarded review read as an answer, not a failure; the reader's
-// pending review told apart from anyone else's. The answers are shaped from GitHub's published
-// schema (`graphql-documents.ts` names the version).
-
 const NOW = Date.UTC(2026, 9, 3);
 const PR = githubPullRequestOf({ owner: "octocat", repo: "Hello-World" }, 1);
 
@@ -219,8 +214,6 @@ describe("findPendingReview's lines and sides", () => {
                   comments: {
                     pageInfo: { hasNextPage: false },
                     nodes: [
-                      // The head moved: GitHub renumbers `line` against it; `originalLine` is
-                      // still the line at the review's commit.
                       {
                         id: "C1",
                         path: "a.ts",

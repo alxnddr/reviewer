@@ -11,13 +11,6 @@ import {
   rangeSpec,
 } from "./git-diff";
 
-// The correctness pin. The app's git runner and the CLI's both build a review range's
-// diff from these, so the *shape* of the argument vector is the contract: a two-dot range
-// or a dropped `--` would produce a patch whose line numbers no longer match the anchors
-// authored against it — coverage and anchor placement would drift in silence, which is the
-// exact failure this module exists to prevent. Asserted here so a drift is a red test, not
-// a wrong review.
-
 describe("rangeSpec", () => {
   it("is three-dot, so a range is what head adds over the merge base", () => {
     expect(rangeSpec("main", "feature")).toBe("main...feature");
@@ -64,10 +57,6 @@ describe("rangeDiff", () => {
   });
 });
 
-// The env-hardening pin. The CLI's sync spawnSync adapter (cli/git.ts) and the app's
-// async/streaming runner (src/main/git/runner.ts) each build their child's env by calling
-// this one function — asserted here so the posture (no prompts, no optional locks, C locale,
-// no leaked GIT_* repo overrides) cannot drift silently back into two copies.
 describe("hardenedGitEnv", () => {
   it("pins the hardening vars, overriding whatever the base env carries", () => {
     const base = { GIT_TERMINAL_PROMPT: "1", LC_ALL: "en_US.UTF-8", PATH: "/usr/bin" };

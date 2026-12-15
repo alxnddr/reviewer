@@ -8,14 +8,6 @@ import type { ReviewFiles } from "./names";
 import { reviewFromFiles } from "./read";
 import { filesOfArtifact } from "./write";
 
-// The folder is a lossless store of a review: `reviewFromFiles(filesOfArtifact(a))` is `a`, every
-// comment keeps its fingerprint, and `filesOfArtifact` gives the same bytes every time and again
-// after a round trip. Held over generated artifacts that
-// reach every field of the schema and the edges each spelling has (a path holding `:` or ` | `, a
-// note holding `: ` or ` #`, a text ending in a newline, nesting to the cap).
-//
-// The artifacts are `fixtures.ts`'s: a seeded generator and one artifact holding every edge.
-
 function roundTrip(artifact: ReviewArtifact): ReviewArtifact {
   const read = reviewFromFiles(filesOfArtifact(artifact), "strict");
   if (!read.ok) {
@@ -74,8 +66,6 @@ describe("a review folder round trip", () => {
   });
 });
 
-/** Every key path of a schema: `comments[].body`. A layer's children are layers, so the walk
- * stops at a schema it has seen and a value's children are walked as layers again. */
 function schemaPaths(
   schema: z.core.$ZodType,
   prefix: string,
@@ -103,7 +93,6 @@ function schemaPaths(
   }
 }
 
-/** Every key path a value sets, children walked as the layers they are, stopping at `leaves`. */
 function valuePaths(
   value: unknown,
   prefix: string,
@@ -179,7 +168,6 @@ describe("digestInput", () => {
         ["a", new Uint8Array([])],
       ]),
     );
-    // "a" (empty), then "b" holding one byte: each length eight bytes, big-endian.
     expect([...input]).toEqual([
       0, 0, 0, 0, 0, 0, 0, 1, 0x61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x62, 0, 0, 0,
       0, 0, 0, 0, 1, 9,

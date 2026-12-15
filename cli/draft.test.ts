@@ -5,10 +5,6 @@ import { describe, expect, it } from "vitest";
 import { encodeText } from "../src/shared/review-files/text";
 import { writeNewDraftFiles } from "./draft";
 
-// `writeNewDraftFiles`, which `rvw carry --into` writes a set of findings through: all of them or
-// none, never over a file already there. A temp folder stands in for a draft; nothing else of one
-// is read.
-
 function folder(): string {
   return mkdtempSync(join(tmpdir(), "rvw-draft-files-"));
 }
@@ -50,7 +46,6 @@ describe("writing new files into a draft", () => {
 
   it("removes what it wrote when a write fails partway", () => {
     const root = folder();
-    // A file where the second write needs a folder: mkdir fails after the first file is written.
     writeFileSync(join(root, "layers"), "not a folder");
     const files = new Map([
       ["findings/010-a.md", bytes("a")],

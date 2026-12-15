@@ -2,26 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Three rules about the document tier's code figures (`DiffSlice.tsx`, `CodeFence.tsx`,
-// `Comparison.tsx`, and `HeadLines.tsx`, which `CodeExcerpt.tsx` and `OutsideReference.tsx` draw
-// through, and `FindingSlice.tsx`, the Summary's open finding, which draws through `DiffSlice`'s
-// lines) that no type or lint rule can see, asserted against the source the way `DiffView.test.ts` asserts the
-// diff pane's — there is no DOM here to mount a figure in.
-//
-//   1. Render props are passed by name. Pierre compares a component's render props shallowly,
-//      and an inline arrow fails that compare on every render; the figures pass none today, and
-//      one added later is held to the pane's rule.
-//   2. No figure opts out of the worker pool (`disableWorkerPool`). A figure is highlighted where
-//      the pane is, by the same grammars in the same theme — that sameness is the reason a
-//      figure is drawn by `@pierre/diffs` at all — and off the pool it would tokenize on the UI
-//      thread, under the overview's scroll.
-//   3. No figure holds state of its own or reads the review store. A tag is drawn once per
-//      occurrence (rows take props, `ReviewRail.tsx`), and anything a figure remembered would be
-//      lost on leaving the overview and coming back — where the scroll return expects the page
-//      exactly as it was. What a figure needs arrives from `Markdown` (`context.ts`).
-//
-// The directory is read rather than listed, so a figure added later is covered.
-
 const sources = new Map<string, string>(
   readdirSync(__dirname)
     .filter((name) => name.endsWith(".tsx"))
@@ -37,7 +17,6 @@ function filesMatching(pattern: RegExp): string[] {
 
 describe("document figures", () => {
   it("reads the figures it asserts over", () => {
-    // Every guard below is a `toEqual([])`, which passes on an empty read.
     expect([...sources.keys()]).toEqual(
       expect.arrayContaining([
         "DiffSlice.tsx",

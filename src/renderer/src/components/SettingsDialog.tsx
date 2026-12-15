@@ -17,30 +17,6 @@ import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingsPatch } from "../../../shared/settings";
 
-// The app's settings, in one sheet: a search box, the sections as tabs down the left, and the
-// chosen section's rows on the right. One section at a time, not one long page — a tab is a
-// tab, and a reader who clicked Diff is looking at the diff's rows and nothing above or below
-// them. Chosen now, with two sections and seven rows, because the shape is the part that has to
-// be right before there are twenty.
-//
-// Search cuts across the tabs: it filters every section, a tab with nothing left greys out,
-// and if the tab the reader was on empties the sheet moves to the first one that did not — so
-// a query never lands on a blank pane while its matches sit behind another tab.
-//
-// The opaque slab rather than the glass lens (`ui/dialog.tsx`): this is a thing to fill in and
-// dismiss, and the reader's work behind it is not what they are checking against — though the
-// diff does repaint live behind the overlay as a font size is committed, which is the one
-// reason the overlay is as light as it is.
-//
-// Every row is `lib/settings-catalog`; nothing about a setting is decided in here. Main's GitHub
-// status is asked again on each opening, which has main detect gh again while it is not connected
-// (`lib/github-recheck.ts`). The tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
-// link elsewhere in the window opens the dialog on it.
-//
-// The tabs sit on the sidebar's tone, as in the mock-up, so the chosen one takes the app's one
-// selection fill like a rail row. The store is read directly (`useSettingsStore`), the way a rail section reads the review store: this
-// dialog is mounted once and names its own state, and the rows take props.
-
 export function SettingsDialog(): ReactElement {
   const open = useSettingsStore((state) => state.dialogOpen);
   const closeDialog = useSettingsStore((state) => state.closeDialog);
@@ -72,9 +48,6 @@ export function SettingsDialog(): ReactElement {
     />
   );
 
-  // A closed dialog forgets its search: reopening to the last filter would hide rows the reader
-  // has no way of knowing were filtered. The tab is the store's, set by whoever opens the dialog
-  // (`openDialog`), which forgets it the same way.
   useEffect(() => {
     if (!open) {
       setQuery("");
@@ -87,9 +60,6 @@ export function SettingsDialog(): ReactElement {
     }
   }, [open]);
 
-  // The installed fonts are read on each opening, not once: a font installed while the app is
-  // running is exactly the one the reader is opening this sheet to pick. The stale-answer
-  // guard matters because the query is asynchronous and the sheet can close and reopen under it.
   useEffect(() => {
     if (!open) {
       return;
@@ -107,12 +77,7 @@ export function SettingsDialog(): ReactElement {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? openDialog() : closeDialog())}>
-      <DialogContent
-        // The slab, resized: the default variant is a small centred card, and this is a page.
-        // Held above centre like the sheets, so it lands where they land.
-        className="top-[10vh] flex h-[min(38rem,80vh)] w-[min(52rem,calc(100%-4rem))] max-w-none translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
-      >
-        {/* pr-12 keeps the search box clear of the close button in the corner. */}
+      <DialogContent className="top-[10vh] flex h-[min(38rem,80vh)] w-[min(52rem,calc(100%-4rem))] max-w-none translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-none">
         <header className="flex shrink-0 items-center gap-4 border-b border-border px-5 py-3 pr-12">
           <div className="flex min-w-0 flex-col gap-0.5">
             <DialogPrimitive.Title className="text-base leading-none font-semibold text-foreground">
@@ -150,8 +115,6 @@ export function SettingsDialog(): ReactElement {
             {SETTING_GROUPS.map((group) => {
               const present = sections.some((section) => section.id === group.id);
               const selected = current?.id === group.id;
-              // No colour transition: the panel swaps in the frame the tab is chosen, and a fill
-              // that eased over after it left the old tab looking chosen beside the new panel.
               return (
                 <button
                   key={group.id}
@@ -183,7 +146,6 @@ export function SettingsDialog(): ReactElement {
               </p>
             ) : (
               <section key={current.id} className="pt-2 pb-2">
-                {/* The tab beside the panel already names it, as in the mock-up. */}
                 <h3 className="sr-only">{current.title}</h3>
                 <div className="divide-y divide-border">{current.entries.map(row)}</div>
               </section>

@@ -47,69 +47,16 @@ import { diagramDeps, mentionsMermaid } from "../diagrams";
 import { headFailureMessage, headFiles } from "../head-files";
 import { overviewWordsLine, overviewWordsOf } from "../../src/tools/review-words";
 
-// `rvw check [<review>]` — the one question an agent asks about a review it already has: does
-// this open clean? With no path it is the draft the agent is writing (`.rvw/review/`, or the review
-// folder it is standing in); with one, any form (`cli/review-source.ts`): a draft is gated exactly
-// as `rvw emit` would gate it, held to its pins; a sealed folder or zip is placed where the app
-// places it (`artifactDiff`: at `head`, wherever the branch is now, or against the diff it embeds —
-// never at `reviewedHead`, which is provenance). A sealed review whose files no longer match its
-// digest is checked as it stands, with one `warning:` line saying so. Problems are printed where
-// they sit (`cli/located.ts`).
-// It is the whole of the old `validate` (parse + placement, hard-fail) with
-// the old `coverage` folded in behind `--coverage`, over one diff re-derived from the
-// artifact's own repo/refs — a rare embedded/frozen artifact supplies it directly.
-//
-// Two severities, kept distinct. A mis-anchor is a hard failure: an artifact whose anchors do
-// not place cannot open clean. An uncovered changed line is at most a warning, because a strong
-// review may deliberately skip trivia, and only `--require-complete` promotes it.
-//
-// Coverage is opt-in rather than default, and the warning is conditional, for the same reason:
-// `layers` is optional now, so telling a comments-only review that "a coverable changed line is
-// in no layer" is telling it off for a walkthrough it never claimed to write. A review with no
-// layers has no coverage story to be incomplete about, so it is not given one.
-//
-// A warning (`reviewWarnings` — an overview past its word budget, a diagram finding) is reported
-// on a valid artifact only, and never moves the exit code: it is advice about a review that opens
-// clean, and beside a refusal it would only lengthen the list of things that must be fixed. The
-// diagram drawers the gate needs are the CLI's to hand in (`cli/diagrams.ts`).
-//
-// So is the read of a file at the review's head (`cli/head-files.ts`), which a reference or a
-// `<Code>` naming code outside the diff is checked against — at `reviewedHead` when the artifact
-// records it, else at its `head`, the commit its lines were written against. Read lazily, so an
-// embedded review that names nothing outside its diff still checks with no repository at all;
-// one that does, where the head cannot be read, exits 2: the check could not be made, which is
-// neither a pass nor the review's fault.
-//
-// Every run that reads the review also prints how many words of running prose its
-// overview has (`tools/review-words.ts`), refused or not — the same line `rvw emit` prints, so an
-// author trimming an overview sees the number move without waiting for the warning;
-// `overviewWords` on every arm of the `--json` report.
-//
-// Validation runs first and short-circuits: an artifact that does not parse, or whose anchors
-// do not place, has nothing sound to measure, so it reports validation problems and no coverage
-// — the shape `CheckReport` makes explicit. A diff that will not re-derive is a
-// shell-cannot-run (exit 2). Placement's `missingPatch` already caught a diff-less range as a
-// validation problem, so by the time coverage runs the universe is guaranteed present: the
-// coverage guard below can only fire if the cores contradict each other, which is a bug, not a
-// review outcome.
-
 type CheckFlags = JsonFlags & {
   readonly coverage?: boolean;
   readonly requireComplete?: boolean;
 };
 
-/** The composite outcome. Modelled as a union on which stage decided it, so "refused by
- * validation" can never carry a coverage report it never computed, and a coverage verdict
- * always carries the report it was read from. The plain `stage: "validate"` pass is the
- * default run's answer: valid, and coverage was never asked for. `ok` is the exit-0 predicate
- * in every arm. */
 export type CheckReport = (
   | {
       readonly ok: false;
       readonly stage: "validate";
       readonly problems: ValidationProblem[];
-      /** Every problem where it sits, as the text form prints it — the gate's and the format's
-       * own, which have no JSON path (`problems` is then the gate's alone). */
       readonly located: LocatedProblem[];
     }
   | { readonly ok: true; readonly stage: "validate"; readonly warnings: ValidationWarning[] }
@@ -119,13 +66,9 @@ export type CheckReport = (
       readonly complete: boolean;
       readonly requireComplete: boolean;
       readonly coverage: CoverageReport;
-      /** The uncovered spans as `ranges: |` items to paste into a layer (`uncoveredRanges`). */
       readonly uncoveredRanges: string[];
       readonly warnings: ValidationWarning[];
     }
-  /** A draft that passes everything but has no overview yet (review.md is still `rvw init`'s
-   * placeholder): `located` holds that one problem, and coverage is reported whether asked for or
-   * not, because the skill writes the overview last and an agent checks its layers before it. */
   | {
       readonly ok: false;
       readonly stage: "overview";
@@ -136,8 +79,6 @@ export type CheckReport = (
       readonly warnings: ValidationWarning[];
     }
 ) & {
-  /** Words of running prose in the overview body (`tools/review-words.ts`), 0 with no
-   * overview; null when its overview has no readable body. */
   readonly overviewWords: number | null;
 };
 
@@ -260,8 +201,6 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
     }
     const { overviewWords, warnings, map } = checked;
 
-    // `--require-complete` is a stronger statement of the same request, so asking for the gate
-    // implies asking for the report — a caller should never have to pass both.
     const requireComplete = flags.requireComplete === true;
     if (flags.coverage !== true && !requireComplete) {
       const report: CheckReport = { ok: true, stage: "validate", warnings, overviewWords };
@@ -278,10 +217,6 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
       return;
     }
 
-    // Unreachable in practice: placement's `missingPatch` already caught a diff-less range as a
-    // validation problem above, so coverage always has a universe here. Handled rather than
-    // asserted away, because the alternative is a cast — and if the two cores ever disagree,
-    // exit 2 says "could not run" instead of reporting a coverage number nobody computed.
     const coverage = coverageOfPatch(checked.patch, layerExtentsOf(checked.chapters));
     if (!coverage.ok) {
       writeCannotRun(this, layout, {
@@ -313,8 +248,6 @@ export const checkCommand = buildCommand<CheckFlags, [string | undefined], Local
   },
 });
 
-/** What one form's check came to: could not run, refused (with each problem located for a
- * folder), or clean, with what coverage and the warnings need. */
 type Checked =
   | { readonly kind: "cannotRun"; readonly error: CliError }
   | ({ readonly kind: "problems" } & Failure)
@@ -325,11 +258,8 @@ type Checked =
       readonly warnings: ValidationWarning[];
       readonly overviewWords: number | null;
       readonly map: FolderMap;
-      /** The layers coverage counts: a draft's without `rvw init`'s Unsorted scaffold
-       * (`cli/scaffold.ts`), every layer of a written review. */
       readonly chapters: ReviewArtifact["layers"];
     }
-  /** A draft clean but for its overview, not written yet. */
   | {
       readonly kind: "noOverview";
       readonly artifact: ReviewArtifact;
@@ -339,14 +269,12 @@ type Checked =
       readonly map: FolderMap;
     };
 
-/** A refusal: the gate's problems, and each problem where it sits. */
 type Failure = {
   readonly problems: ValidationProblem[];
   readonly located: LocatedProblem[];
   readonly overviewWords: number | null;
 };
 
-/** A sealed folder or zip: its artifact, placed, every problem located in its files. */
 async function checkSealed(context: LocalContext, review: SealedReview): Promise<Checked> {
   const { artifact } = review;
   return await place(context, artifact, overviewWordsOf({ overview: artifact.overview }), {
@@ -357,7 +285,6 @@ async function checkSealed(context: LocalContext, review: SealedReview): Promise
   });
 }
 
-/** A finished artifact placed against the diff it was written against (`artifactDiff`). */
 async function place(
   context: LocalContext,
   artifact: ReviewArtifact,
@@ -366,14 +293,9 @@ async function place(
 ): Promise<Checked> {
   const capture = artifactDiff(context.env, artifact);
   if (!capture.ok) {
-    // The diff could not be re-derived (repo/ref gone or oversized): neither stage ran, so
-    // it is a shell-cannot-run (exit 2), not a review verdict.
     return { kind: "cannotRun", error: { code: "gitFailed", message: capture.message } };
   }
 
-  // The diagram drawers the pure gate may not import (`cli/diagrams.ts`) and the head read it
-  // may not make (`cli/head-files.ts`) — one table for both passes below, so each diagram is
-  // drawn once and each file read once.
   const head = headFiles(context.env, artifact.repo, artifact.reviewedHead ?? artifact.head);
   const placement = (diagrams: ValidationDeps): ValidationProblem[] =>
     validatePlacement(artifact, capture.patch, { ...diagrams, ...head.deps });
@@ -389,8 +311,6 @@ async function place(
   }
   const deps = { ...diagramChecks.deps, ...head.deps };
   const problems = validatePlacement(artifact, capture.patch, deps);
-  // A read the gate could not make leaves its verdict incomplete either way, so it outranks
-  // the verdict: exit 2, before any problem is reported as if it were the whole list.
   if (head.failures().length > 0) {
     return {
       kind: "cannotRun",
@@ -416,8 +336,6 @@ async function place(
   };
 }
 
-/** A draft, checked exactly as `rvw emit` would gate it — its pins held, whole-file ranges
- * expanded — and written nowhere. */
 async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Checked> {
   const { reviewJson } = draft;
   const pins = pinnedPatch(context.env, reviewJson);
@@ -491,15 +409,12 @@ async function checkDraft(context: LocalContext, draft: DraftFolder): Promise<Ch
   };
 }
 
-/** The overview word line, when there is a body to count. */
 function writeWordsLine(context: LocalContext, words: number | null): void {
   if (words !== null) {
     context.process.stdout.write(`${overviewWordsLine(words)}\n`);
   }
 }
 
-/** The hard-fail arm, exit 1: each problem with its exact locator, so the agent edits the draft
- * rather than guessing, as `<file>:<line>:<column> <kind> <message>`. Structured on `--json` under the same `CheckReport` union. */
 function writeValidationFailure(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -527,9 +442,6 @@ function writeValidationFailure(
   }
 }
 
-/** A draft clean but for its overview: the one problem on stderr, exit 1, then the coverage report
- * as `--coverage` prints it, because that is what an agent writing layers checks for before the
- * overview exists. */
 function writeNoOverview(
   context: LocalContext,
   layout: JsonLayout | null,
@@ -576,10 +488,6 @@ function writeNoOverview(
   }
 }
 
-/** The coverage arm: the headline and the per-file rollup on stdout, then the one line that
- * says what the number means. `hasLayers` is why the last branch exists — a review that authored
- * no walkthrough is not incomplete, it is a different kind of review, and warning it about
- * uncovered lines would make the common case noisy for nothing. */
 function writeCoverageOutcome(
   context: LocalContext,
   artifact: string,
@@ -594,7 +502,6 @@ function writeCoverageOutcome(
     context.process.stdout.write(`${line}\n`);
   }
   if (report.uncoveredRanges.length > 0) {
-    // Indented as a `ranges: |` block's items are, so the lines paste under the key as they are.
     context.process.stdout.write("uncovered, as ranges to paste under a layer's `ranges: |`:\n");
     for (const range of report.uncoveredRanges) {
       context.process.stdout.write(`  ${range}\n`);

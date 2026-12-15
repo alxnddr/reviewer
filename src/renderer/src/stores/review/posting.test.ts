@@ -10,11 +10,6 @@ import { stubBridge } from "../__fixtures__/bridge";
 import { connectedAs } from "../__fixtures__/github";
 import { createReviewStore, createSessionSlice, type ReviewStore } from "../review";
 
-// The posting slice's half of Layer C: what it sends main and in what order, and what it does
-// with each kind of answer. Main's half — what is actually posted — is `main/github/posting.ts`'s
-// suite; this one holds the renderer to sending ids and digests, never bodies, and to sending a
-// pending edit *before* the post that must see it.
-
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const HEAD = "a".repeat(40);
 const MOVED = "b".repeat(40);
@@ -40,7 +35,6 @@ function comment(id: string, postable: string | null): Comment {
   };
 }
 
-/** Who the posts here are asked as: the reader's gh, as the window held it. */
 const AS_GH = { kind: "gh", login: "octocat" } as const;
 
 const A = comment("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "Text for A.");
@@ -275,7 +269,6 @@ describe("dropCredentialFailures", () => {
   const READY = connectedAs("octocat");
   const SIGNED_OUT: GitHubStatus = { kind: "signedOut" };
 
-  /** A post refused because GitHub did not accept gh's sign-in, as the rail and a card hold it. */
   async function refusedSignIn(): Promise<void> {
     stubBridge({
       postGitHubComments: vi

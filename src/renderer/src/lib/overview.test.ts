@@ -7,11 +7,6 @@ import { snippetForAnchor } from "../../../shared/diff/snippet";
 import { NO_READ_FILES } from "./read-progress";
 import { buildOverview, chapterCommentLabel } from "./overview";
 
-// A three-file diff read by the real parser, so every count below is measured against a
-// genuine changed-line universe rather than a hand-tallied one. foo.ts is the shared
-// one-hunk fixture; the other two files are this suite's own.
-// foo.ts: additions {11,12,13}, deletion {11}. bar.ts: additions {2,3}. skipped.ts:
-// additions {1}. Seven coverable changed lines in all.
 const PATCH =
   ONE_HUNK_PATCH +
   [
@@ -60,8 +55,6 @@ describe("buildOverview", () => {
     });
     const [chapter] = model.chapters;
 
-    // FOO walks two of foo.ts's three additions plus its one deletion — the file's third
-    // addition belongs to no layer and must not be credited to this chapter.
     expect(chapter?.additions).toBe(2);
     expect(chapter?.deletions).toBe(1);
     expect(chapter?.files).toEqual([
@@ -74,7 +67,6 @@ describe("buildOverview", () => {
         note: null,
       },
     ]);
-    // The headline still describes the whole diff.
     expect(model.files).toBe(3);
     expect(model.additions).toBe(6);
     expect(model.deletions).toBe(1);
@@ -95,7 +87,6 @@ describe("buildOverview", () => {
       UNCOVERED_LAYER_ID,
     ]);
     expect(model.chapters.map((chapter) => chapter.ordinal)).toEqual(["1", "2", null]);
-    // skipped.ts is the only file no layer references at all.
     expect(model.chapters[2]?.files.map((file) => file.path)).toEqual(["src/skipped.ts"]);
   });
 
@@ -114,7 +105,6 @@ describe("buildOverview", () => {
     expect(model.chapters[0]?.comments).toBe(1);
     expect(model.chapters[0]?.firstCommentId).toBe("c1");
     expect(model.chapters[1]?.comments).toBe(0);
-    // bar.ts sits in no authored layer, so its comment lands on the inferred chapter.
     expect(model.chapters[2]?.comments).toBe(1);
     expect(model.comments).toBe(2);
   });
@@ -140,7 +130,6 @@ describe("buildOverview", () => {
 
     expect(model.chapters[1]?.outdated).toBe(true);
     expect(model.chapters[1]?.snippet).toBeNull();
-    // The layer still claims the file; it is listed, marked absent from this diff.
     expect(model.chapters[1]?.files).toEqual([
       {
         path: "src/vanished.ts",
@@ -168,13 +157,9 @@ describe("buildOverview", () => {
       readFiles: NO_READ_FILES,
     });
 
-    // The parent has no ranges of its own; its extent is the child's, so its figures are
-    // the group's totals — by the same rule that gives a leaf its own.
     expect(model.chapters[0]?.hasChildren).toBe(true);
     expect(model.chapters[0]?.files.map((file) => file.path)).toEqual(["src/bar.ts"]);
     expect(model.chapters[0]?.additions).toBe(2);
-    // A comment inside the group is *owned* by the child that anchors it and *counted* by
-    // the parent that contains it: aggregation up, ownership down.
     expect(model.chapters[0]?.comments).toBe(1);
     expect(model.chapters[0]?.firstCommentId).toBe("c1");
     expect(model.chapters[1]?.comments).toBe(1);
@@ -183,10 +168,6 @@ describe("buildOverview", () => {
   });
 
   it("counts each file in a multi-file chapter against only its own ranges", () => {
-    // A group whose extent spans two files, both with a range starting at overlapping line
-    // numbers (2 and 11) — pins that per-file counting stays correct once ranges are
-    // bucketed by file rather than scanned whole (the coveredIn optimization in
-    // overview.ts), not just cheaper.
     const group = layer("group", []);
     const fooChild = layer(
       "foo-child",
@@ -228,10 +209,6 @@ describe("buildOverview", () => {
   });
 
   it("shows the first note authored for a file, and null for a file with none", () => {
-    // The rule the schema states (`shared/review.ts`): a layer may anchor several ranges in
-    // one file, the row shows the first note in authored order, and nothing joins them. The
-    // second range here carries a note the reader will never see, which is the case worth
-    // pinning — it is the one an author could otherwise only discover by not being read.
     const annotated = layer("annotated", [
       { file: "src/foo.ts", side: "additions", startLine: 11, endLine: 12, note: "the contract" },
       {
@@ -258,9 +235,6 @@ describe("buildOverview", () => {
   });
 
   it("reads the first note over the whole extent, so a group carries its children's", () => {
-    // A note belongs to a range, and a group's extent is its children's ranges — so the
-    // rollup's own file row says what the child's note says rather than going blank at the
-    // level a reader is most likely to be choosing chapters from.
     const group = layer("group", []);
     const child = layer(
       "child",
@@ -294,7 +268,6 @@ describe("buildOverview", () => {
       readFiles: NO_READ_FILES,
     });
 
-    // The inferred chapter is no authored step, so it wears no number at all.
     expect(model.chapters.map((chapter) => chapter.ordinal)).toEqual([
       "1",
       "2",
@@ -307,9 +280,6 @@ describe("buildOverview", () => {
   });
 
   it("infers no chapter for a review with no layers at all", () => {
-    // The coverage core reads a layer-less diff as entirely uncovered, but there is no
-    // walkthrough here for anything to be missing from — the doc is chapter-less, not one
-    // chapter naming the whole diff.
     const model = buildOverview({
       layers: [],
       files: FILES,
@@ -319,7 +289,6 @@ describe("buildOverview", () => {
     });
 
     expect(model.chapters).toEqual([]);
-    // The headline is still measured against the whole diff.
     expect(model.files).toBe(3);
     expect(model.comments).toBe(1);
   });
@@ -351,8 +320,6 @@ describe("buildOverview", () => {
       readFiles: NO_READ_FILES,
     });
 
-    // The frozen rule still needs the file to be in the diff (shared/layers.ts), so this one
-    // is honestly outdated; a frozen chapter over a present file is not.
     expect(model.chapters[0]?.outdated).toBe(true);
     const present = buildOverview({
       layers: [FOO],
@@ -419,8 +386,6 @@ describe("snippetForAnchor", () => {
 
 describe("chapterCommentLabel", () => {
   it("says nothing new when nothing in the chapter blocks", () => {
-    // The compatibility rule, as a figure: a review whose comments carry no severity —
-    // every review authored before the field existed — prints the count it always did.
     expect(chapterCommentLabel(5, 0)).toBe("5 comments");
     expect(chapterCommentLabel(1, 0)).toBe("1 comment");
     expect(chapterCommentLabel(0, 0)).toBe("0 comments");
@@ -445,7 +410,6 @@ describe("a chapter's blocking count", () => {
         { ...comment("src/foo.ts", 11, 11, "c1"), severity: "blocking" },
         { ...comment("src/foo.ts", 11, 11, "c2"), severity: "minor" },
         { ...comment("src/foo.ts", 12, 12, "c3") },
-        // Outside FOO's extent: it lands on the inferred chapter, not on this count.
         { ...comment("src/bar.ts", 2, 2, "c4"), severity: "blocking" },
       ],
       frozen: false,

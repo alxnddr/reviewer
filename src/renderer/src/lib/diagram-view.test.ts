@@ -34,10 +34,6 @@ import {
   type View,
 } from "./diagram-view";
 
-// The geometry of a diagram in the column and in the full-window view. The column half is tested against
-// the CSS it hands to layout (`inlineBox`), read back here the way layout reads it, so the claim
-// that the box is its final height at mount is arithmetic rather than hope.
-
 describe("svgSize", () => {
   it("reads the pixel size reladraw writes on the root", () => {
     const drawing = drawReladraw(reladraw, 'node a "A"');
@@ -51,7 +47,6 @@ describe("svgSize", () => {
   });
 
   it("falls back to the viewBox, which is where mermaid states its size", () => {
-    // Mermaid's root, as it writes it: a percentage width, a max-width style, and the viewBox.
     const mermaid =
       '<svg id="mermaid-diagram-3" width="100%" xmlns="http://www.w3.org/2000/svg" style="max-width: 523.5px;" viewBox="-8 -8 523.5 300" role="graphics-document document">';
     expect(svgSize(mermaid)).toEqual({ width: 523.5, height: 300 });
@@ -67,8 +62,6 @@ describe("svgSize", () => {
   });
 });
 
-/** The size layout gives `inlineBox`'s style with `room` px to stand in (the column, unless a
- * host sets `--diagram-room`): `min(room, Npx)`, and the height from the aspect ratio. */
 function laidOut(box: { width: string; aspectRatio: string }, room: number): Size {
   const cap = /^min\(var\(--diagram-room, 100%\), (?<px>[\d.e+-]+)px\)$/u.exec(box.width)?.groups?.[
     "px"
@@ -85,7 +78,6 @@ describe("a diagram given more room than its column", () => {
   it("is centred on the column by equal margins, negative when it is wider", () => {
     const box = inlineBox({ width: 1800, height: 400 }, 520);
     expect(box.marginInline).toBe(`calc((100% - ${box.width}) / 2)`);
-    // In a 720 px column with a 1200 px room: 1200 wide, so 240 px out on either side.
     const size = laidOut(box, 1200);
     expect(size.width).toBe(1200);
     expect((720 - size.width) / 2).toBe(-240);
@@ -109,7 +101,6 @@ describe("a diagram in the column", () => {
   });
 
   it("takes whichever of the column and the cap binds harder", () => {
-    // Too wide and too tall: the column halves it, the cap quarters it.
     expect(inlineSize({ width: 1400, height: 2080 }, 700, MAX)).toEqual({
       width: 350,
       height: 520,
@@ -267,14 +258,12 @@ describe("zoomLabel", () => {
 });
 
 describe("zoomed in the column (INLINE_FRAME)", () => {
-  // The inline box: a 1400×400 drawing in a 700px column stands 700×200.
   const NATURAL: Size = { width: 1400, height: 400 };
   const BOX: Size = inlineSize(NATURAL, 700, 520);
 
   it("fits by filling the box exactly, with no padding and never up", () => {
     const view = fitView(NATURAL, BOX, INLINE_FRAME);
     expect(view).toEqual({ scale: 0.5, x: 0, y: 0 });
-    // A small drawing's box is its natural size, and its fit is 100%, not the viewer's 2×.
     const small = { width: 200, height: 100 };
     expect(fitScale(small, inlineSize(small, 700, 520), INLINE_FRAME)).toBe(1);
   });
@@ -312,7 +301,6 @@ describe("zoomed in the column (INLINE_FRAME)", () => {
   });
 
   it("centres the drawing on an axis it does not fill", () => {
-    // A pane a pixel taller than the drawing at fit, as an integer measurement can leave it.
     const pane = { width: 700, height: 201 };
     const view = constrain({ scale: 0.5, x: 0, y: 40 }, NATURAL, pane, INLINE_FRAME);
     expect(view.y).toBeCloseTo(0.5, 9);
@@ -324,7 +312,6 @@ describe("zoomed in the column (INLINE_FRAME)", () => {
     expect(settleView(zoomed, NATURAL, BOX, INLINE_FRAME)).toBe(zoomed);
     const back = zoomAt(zoomed, 0.01, { x: 0, y: 0 }, NATURAL, BOX, INLINE_FRAME);
     expect(settleView(back, NATURAL, BOX, INLINE_FRAME)).toBe("fit");
-    // The viewer may sit below its fit, and keeps whatever view the reader left it on.
     const small = zoomAt(fitView(CONTENT, PANE), 0.1, { x: 0, y: 0 }, CONTENT, PANE);
     expect(settleView(small, CONTENT, PANE)).toBe(small);
   });

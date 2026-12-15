@@ -42,79 +42,6 @@ import {
   worktreeHead,
 } from "./app-drive-github.mjs";
 
-// The reader's command (`src/main/agent-command/`), driven in the built app: saved through
-// Settings and main's own dialog, run by Review on the start screen's queue in the reader's login
-// shell, failing, refused, outliving the app, and stopped. `app-drive.mjs`'s header has the rules
-// every scenario keeps; these add three things to them.
-//
-//   command-confirm      Settings searched for "herdr" shows the command row alone. Examples ▾
-//                        picks "Claude Code, in the background": the field holds its line, and
-//                        nothing is saved or asked. Its keyboard: Esc puts back what is saved
-//                        (nothing yet), a chip inserts its value at the caret, blur shows no
-//                        dialog. The preview draws the program and one box per argument, the
-//                        values inside, with no What your shell gets. A line with && is refused
-//                        as typed, with its sentence and no preview, and ⏎ shows no dialog.
-//                        ⏎ on the recorder's line asks main. Main's dialog answered Cancel:
-//                        its detail begins with the typed line byte for byte, the row says it was
-//                        not saved, and `settings.json` holds no `agentCommand`. Answered Use This
-//                        Command: the row says saved and names the file Review will start, and the
-//                        file holds the line. Then `settings:set` from the page with an
-//                        `agentCommand` key leaves main's key as it was; Esc after an edit puts the
-//                        saved line back; a relaunch shows it saved again; Remove takes it away and
-//                        shows no dialog.
-//   command-run          A queued acme/widget#42 whose title and base branch hold shell
-//                        metacharacters (the base a branch GitHub's side really has), and the line
-//                        `review-recorder {worktree} {prompt_file} {title} {base} {label}
-//                        "PR: {title}" --base={base} ''` saved. The app is started with a
-//                        sentinel variable. Review: the recorder's argv is the values byte for
-//                        byte, each in its own argument, the last one empty, its working directory the worktree, its
-//                        `REVIEWER_*` the values, the sentinel absent and PATH the login shell's;
-//                        `prompt.md` holds the prompt; the press wrote nothing to the clipboard;
-//                        no marker file the metacharacters would make exists; the row says the
-//                        program finished, and its Copy prompt copies the prompt; a startup file
-//                        that reads the folder it starts in saw none of the worktree's. Then two commits
-//                        pushed and the reader's GitHub review at the old head: Re-review runs it
-//                        again with `REVIEWER_KIND` re-review and `REVIEWER_SINCE` the old head.
-//   command-fail         A program that writes to stderr and exits 3: the row gives the code and
-//                        the program's lines. A program file the startup files also define an
-//                        alias of: Settings names the file and says a terminal would run the alias,
-//                        and Review starts the file, not the alias (its recording, exit 0). An
-//                        alias the scratch startup files define with no file: Settings says it is
-//                        an alias, which Review starts no run of, and the queue's heading warns
-//                        too. A function they define beside it: Settings says it is part of the
-//                        shell, the heading warns, and Review runs nothing of it (no recording)
-//                        and says no program of that name was there to start. A program that
-//                        does not exist: Settings says so at save, as a warning; the queue's
-//                        heading says so too, and its Review's tooltip; and the row says Reviewer
-//                        could not find it. Then two refusals
-//                        staged honestly, each falling back to the copy: the line removed through
-//                        main while the window still has it (another window's Remove), and a file
-//                        planted where the run's directory goes, so the prompt file cannot be
-//                        written.
-//   command-outlives-quit
-//                        A program that sleeps and then writes a file: Review, the app quit a
-//                        second later, the file written after the app is gone, by a process group
-//                        the leak check let outlive the app and then waited for. Then a program
-//                        that ignores SIGTERM: the row says it is still running after ten seconds
-//                        (the product's own count, waited out), Stop, the row says stopped, and
-//                        the process is gone.
-//
-// **The reader's machine is `src/main/agent-command/fixture.ts`'s**, the one `runner.test.ts`
-// drives: a scratch `bin` of recorders and login files that put it on PATH, copied into the HOME
-// the app runs with, so main's login shell (the account's own, `os.userInfo().shell`) reads them
-// and none of the reader's. The fixture is imported from source, which node runs by stripping its
-// types; `never-submit.test.ts`'s rule that no file under `src/` imports it does not reach a
-// script here, and none in `src/` does. A recorder writes its argv, working directory and whole
-// environment to `$HOME/recorded/`.
-//
-// **Main's dialog is answered by the driver**, which replaces `dialog.showMessageBox` the way it
-// replaces `shell.openExternal` (`app-drive-lib.mjs`'s `prepareLaunched`): recorded, and answered
-// Cancel unless a scenario queued another press.
-//
-// **A run is meant to outlive the app.** The leak check spares exactly the process group a
-// scenario names (`letOutlive`) and waits for it to end instead; every other process under the
-// app must be gone once it quits.
-
 const FIXTURE = join(ROOT, "src", "main", "agent-command", "fixture.ts");
 
 const COMMAND_LABEL = sourceConstant(
@@ -122,8 +49,6 @@ const COMMAND_LABEL = sourceConstant(
   /export const COMMAND_LABEL = "([^"]+)";/u,
 );
 
-/** The alias and the function the fixture's startup files define, and what the row says of each
- * after a save (`lib/agent-command-words.ts`'s `checkLine`). */
 const RIG_ALIAS = sourceConstant(
   "src/main/agent-command/fixture.ts",
   /export const RIG_ALIAS = "([^"]+)";/u,
@@ -134,41 +59,26 @@ const RIG_FUNCTION = sourceConstant(
   /export const RIG_FUNCTION = "([^"]+)";/u,
 );
 const FUNCTION_SENTENCE = `${RIG_FUNCTION} is part of your shell, a function or a command built into it, and no folder on your PATH holds a program of that name. Review starts only programs, so its run would fail. Put what it does in a script and name the script here.`;
-/** A program file the startup files also define an alias of (to `review-fails`): Settings names the
- * file and says a terminal would run the alias instead. */
 const RIG_TWIN = sourceConstant(
   "src/main/agent-command/fixture.ts",
   /export const RIG_TWIN = "([^"]+)";/u,
 );
 const TWIN_SENTENCE = `Your shell also has an alias named ${RIG_TWIN}, which a terminal would run instead; Review never runs an alias. To run what the alias does, put it in a script and name the script here.`;
-/** What the queue's heading, and every press's words, say when the last check found no file. */
 const NO_FILE_CLAUSE =
   "but when Reviewer last checked, there was no program of that name to start.";
 
-/** What the row says once the login shell names the file `program` is: its path, cut in the
- * middle when long, ending in the program's name. */
 function foundSentence(program) {
   return new RegExp(`Saved\\. Review will start /\\S*/${program}\\.`, "u");
 }
 
-/** What the fixture's `review-fails` writes to stderr before it exits 3. */
 const FAILS_LINES = ["warming up", "herdr: no server", "is herdr running?"];
 
-/** A title with every metacharacter a shell would act on, and a base branch with every one git
- * allows in a branch name: git refuses a space (so `${IFS}` stands in for one), and `\`, `~`, `^`,
- * `:`, `?`, `*` and `[` (`git check-ref-format`). */
 const HOSTILE_TITLE = "Fix $(touch T1) \"q\" ; `touch T2` 'x' | & < >";
 const HOSTILE_BASE = "main;$(touch${IFS}B1)`touch${IFS}B2`'\"|&<>";
-/** The files those would make if any of it were run as shell syntax. */
 const MARKERS = new Set(["T1", "T2", "B1", "B2", "smuggled"]);
 
-/** How long `review-sleeps` sleeps before it writes its file. */
 const SLEEPS_S = 5;
 
-// --- the reader's machine ----------------------------------------------------------------------
-
-/** The fixture's scratch machine for one scenario, its login files copied into `appHome`, plus
- * `review-sleeps`, which writes its pid when it starts and a file `SLEEPS_S` seconds later. */
 async function installRig(fixtures, appHome, key, login) {
   let createCommandRig;
   try {
@@ -198,7 +108,6 @@ function disposeRig(fixtures, key) {
   fixtures.shared.delete(`rig:${key}`);
 }
 
-/** Every recording under the app's HOME, oldest first. */
 function recordings(appHome) {
   const dir = join(appHome, "recorded");
   if (!existsSync(dir)) {
@@ -209,7 +118,6 @@ function recordings(appHome) {
     .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
 }
 
-/** Files under `roots` named like a marker, by path: lstat only, links not followed. */
 function markersUnder(roots) {
   const found = [];
   const walk = (at) => {
@@ -234,19 +142,14 @@ function markersUnder(roots) {
   return found;
 }
 
-/** Main's own keys and the reader's settings, as main last wrote them. */
 function settingsFile(run) {
   return JSON.parse(readFileSync(join(run.where.userData, "settings.json"), "utf8"));
 }
 
-/** Where main writes a run's files for acme/widget#42 (`agent-command/runner.ts`). */
 function runDir(userData) {
   return join(userData, "runs", PR.owner, `${PR.repo}-${PR.number}`);
 }
 
-// --- the Settings row --------------------------------------------------------------------------
-
-/** Settings opened from the menu and searched for "herdr": the command row's field. */
 async function openCommandRow(run) {
   run.observe("settingsOpened", await clickMenu(run.app, ["Reviewer", "Settings…"]));
   await run.page.getByLabel("Search settings", { exact: true }).fill("herdr");
@@ -255,7 +158,6 @@ async function openCommandRow(run) {
   return field;
 }
 
-/** The row's words as drawn (the field's value is not among them), or null. */
 function rowText(page) {
   return page.evaluate((label) => {
     const field = [...document.querySelectorAll("textarea")].find(
@@ -265,8 +167,6 @@ function rowText(page) {
   }, COMMAND_LABEL);
 }
 
-/** The row's words once they include `words` (a string, or a pattern they match), or null when
- * they never do. */
 function rowSays(page, words, timeoutMs) {
   return until(async () => {
     const text = await rowText(page);
@@ -277,8 +177,6 @@ function rowSays(page, words, timeoutMs) {
   }, timeoutMs);
 }
 
-/** The settings sheet closed: focus off the field (whose Esc puts the saved line back), then Esc
- * until no dialog is up. */
 async function closeSettings(page) {
   for (let press = 0; press < 3 && (await page.getByRole("dialog").count()) > 0; press += 1) {
     await page.evaluate(() => {
@@ -291,8 +189,6 @@ async function closeSettings(page) {
   }
 }
 
-/** Saves `line` through the row as a reader does, confirming main's dialog: what the row then
- * says about the program. */
 async function saveThroughSettings(run, line, says) {
   const field = await openCommandRow(run);
   await field.fill(line);
@@ -302,10 +198,6 @@ async function saveThroughSettings(run, line, says) {
   return said;
 }
 
-// --- the queue ---------------------------------------------------------------------------------
-
-/** The queue holding acme/widget#42 at `head`, with `base`, asked of the reader or (`mine`) with
- * their GitHub review at a commit; and its conversation, for the history Review writes. */
 function commandTable({ head, base = "main", title = QUEUED_TITLE, mine = null }) {
   return signedInTable({
     [QUEUE_KEY]: [
@@ -317,7 +209,6 @@ function commandTable({ head, base = "main", title = QUEUED_TITLE, mine = null }
   });
 }
 
-/** Presses the row's `name` with the window in front (a copy needs a focused document). */
 async function pressRow(run, queue, name) {
   run.observe(`windowFocusedFor${name}`, await focusWindow(run));
   const pressed = Date.now();
@@ -325,19 +216,16 @@ async function pressRow(run, queue, name) {
   return pressed;
 }
 
-/** What the row says once it includes `words`. */
 function rowIncludes(queue, words, timeoutMs = 60_000) {
   return rowSaid(queue, (text) => text.includes(words), timeoutMs);
 }
 
-/** A scenario over a flow of its own and the fixture's machine. */
 function commandScenario(key, { line, base, title, login, clipboard = true, run }) {
   return {
     clipboard,
     setup: async (fixtures, appHome) => {
       const flow = queueFlow(fixtures, key);
       if (base !== undefined) {
-        // GitHub's side really has the hostile base, so the fetch of it succeeds.
         git(flow.hub, "update-ref", `refs/heads/${base}`, flow.mainSha);
       }
       await installRig(fixtures, appHome, key, login);
@@ -352,16 +240,11 @@ function commandScenario(key, { line, base, title, login, clipboard = true, run 
   };
 }
 
-// --- a stack ---------------------------------------------------------------------------------
-
-/** The stack's second layer, on top of #42: its number, its branch (#42's, which it merges into)
- * and the focus typed for the first press. */
 const STACK_TOP = 43;
 const STACK_BRANCH = "retry-layer";
 const STACK_FOCUS = 'whether the retry\'s "budget" survives a $(restart)';
 const STACK_LINE = "review-recorder {label} {kind} {base} {focus}";
 
-/** GitHub's side of #43: a commit on #42's head, and #42's branch where #43's base points. */
 function stackLayerTwo(flow) {
   const seed = flow.seed.path;
   git(seed, "checkout", "-q", "-b", "layer-two", flow.prHead);
@@ -374,7 +257,6 @@ function stackLayerTwo(flow) {
   git(seed, "checkout", "-q", "main");
 }
 
-/** A pull request of the stack, as the queue's search answers it. */
 function stackNode({ number, title, head, base, position }) {
   return {
     ...queueNode({ number, title, head, base }),
@@ -383,22 +265,13 @@ function stackNode({ number, title, head, base, position }) {
   };
 }
 
-// --- the scenarios -----------------------------------------------------------------------------
-
 const RECORDER_LINE = "review-recorder {worktree} {prompt_file} {title}";
-/** A startup file that reads the folder the shell starts in, as `mise activate` and direnv do. */
 const READS_REPO = "if [ -e .git ] || [ -f mise.toml ]; then export FROM_PR=startup; fi\n";
-/** A line the reading refuses for its `&&`, and the sentence the row says for it
- * (`lib/agent-command-words.ts`'s `specialSentence`). */
 const AND_LINE = "review-recorder {worktree} && review-recorder {title}";
 const AND_SENTENCE =
   "&& runs a second command, and Reviewer runs one program. Put both commands in a script and name the script here.";
-/** The Examples menu's second item and the line it fills the field with
- * (`components/settings/AgentCommandRow.tsx`'s `EXAMPLES`). */
 const EXAMPLE_NAME = "Claude Code, in the background";
 const EXAMPLE_LINE = 'claude --bg --name {label} "Read {prompt_file} and do what it says."';
-/** The values alone, a value inside quoted text, a value after `--base=` and an empty argument:
- * each is one argument, its bytes exactly the line's with the values put in. */
 const RUN_LINE =
   "review-recorder {worktree} {prompt_file} {title} {base} {label} \"PR: {title}\" --base={base} ''";
 
@@ -422,7 +295,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("search");
 
-      // Examples ▾ fills the field with a line to start from, and saves nothing.
       await page.getByRole("button", { name: "Examples", exact: true }).click();
       const example = page.getByRole("menuitem").filter({ hasText: EXAMPLE_NAME });
       await example.waitFor();
@@ -451,7 +323,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("example-picked");
 
-      // Esc with nothing saved: the field empties and the sheet stays up.
       await field.fill("review-recorder {title}");
       await field.press("Escape");
       const afterEsc = await field.inputValue();
@@ -461,7 +332,6 @@ export const COMMAND_SCENARIOS = {
         afterEsc,
       );
 
-      // A chip inserts at the caret, a space before it when the caret follows a word.
       await field.fill("review-recorder {title}");
       await field.evaluate((element) => element.setSelectionRange(15, 15));
       await page.getByRole("button", { name: "{worktree}", exact: true }).click();
@@ -474,7 +344,6 @@ export const COMMAND_SCENARIOS = {
         chipped,
       );
 
-      // Blur shows no dialog.
       await page.getByLabel("Search settings", { exact: true }).click();
       await page.waitForTimeout(1000);
       const blurred = await dialogsShown(run.app);
@@ -494,8 +363,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("preview");
 
-      // The preview is the argument list main will pass: the program, then one box per argument,
-      // each value boxed inside it. There is no script to show, so no fold offers one.
       const boxes = await until(async () => {
         const drawn = await page.evaluate(() => ({
           program: document.querySelector("[data-command-program]")?.textContent ?? null,
@@ -521,7 +388,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("boxes");
 
-      // A line with && is refused as it is typed, with what to do instead; ⏎ asks main nothing.
       await field.fill(AND_LINE);
       const refused = await rowSays(page, AND_SENTENCE);
       await field.press("Enter");
@@ -539,7 +405,6 @@ export const COMMAND_SCENARIOS = {
       await run.shot("and-refused");
       await field.fill(RECORDER_LINE);
 
-      // ⏎, and main's dialog answered Cancel.
       await field.press("Enter");
       const cancelled = await rowSays(page, "Not saved. Change it or save again.");
       const asked = await dialogsShown(run.app);
@@ -563,7 +428,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("cancelled");
 
-      // ⏎ again, confirmed.
       await answerDialogs(run.app, 0);
       await field.press("Enter");
       const saved = await rowSays(page, foundSentence("review-recorder"), 30_000);
@@ -580,7 +444,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("saved");
 
-      // The window's own settings write cannot reach main's key.
       const smuggled = await page.evaluate(async () => {
         try {
           await window.reviewer.setSettings({ agentCommand: "touch smuggled" });
@@ -597,7 +460,6 @@ export const COMMAND_SCENARIOS = {
         { file: settingsFile(run).agentCommand ?? null, status: status.command },
       );
 
-      // Esc after an edit puts the saved line back.
       await field.fill(`${RECORDER_LINE} {label}`);
       await field.press("Escape");
       run.check(
@@ -608,7 +470,6 @@ export const COMMAND_SCENARIOS = {
 
       await run.relaunch();
       const again = await openCommandRow(run);
-      // `page` is the first launch's, closed by the relaunch.
       const reopened = await rowSays(run.page, foundSentence("review-recorder"), 30_000);
       run.check(
         "after a relaunch the row shows the saved line, checked again",
@@ -749,7 +610,6 @@ export const COMMAND_SCENARIOS = {
         { copies: await copiesCounted(page) },
       );
 
-      // A re-review: two commits pushed, and the reader's GitHub review at the old head.
       const newHead = pushTwoCommits(flow);
       run.standIn.setTable(
         commandTable({
@@ -763,7 +623,6 @@ export const COMMAND_SCENARIOS = {
       await queue.getByRole("button", { name: "Re-review", exact: true }).waitFor();
       const rePressed = await pressRow(run, queue, "Re-review");
       const second = await until(() => recordings(run.appHome)[1] ?? null, 60_000);
-      // Main's record of the run this press started, once it has ended.
       const ended = await until(async () => {
         const runs = await page.evaluate(() => window.reviewer.listAgentCommandRuns());
         const latest = runs[0];
@@ -845,7 +704,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("stack");
 
-      // Each layer, with a focus.
       await focusWindow(run);
       await stackButton.click();
       await page.getByPlaceholder("What should the review look at hardest?").fill(STACK_FOCUS);
@@ -876,7 +734,6 @@ export const COMMAND_SCENARIOS = {
         (each ?? []).map((recording) => recording.env.REVIEWER_FOCUS ?? null),
       );
 
-      // Both runs end at once, so the layers offer Review again and the stack its button.
       await stackButton.waitFor({ timeout: 60_000 });
       await until(async () => ((await stackButton.isEnabled()) ? true : null), 30_000);
       await focusWindow(run);
@@ -925,8 +782,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("exit-3");
 
-      // A file the startup files also alias (to review-fails): Settings names the file and says a
-      // terminal would run the alias; Review starts the file, which records and exits 0.
       const twin = await saveThroughSettings(
         run,
         `${RIG_TWIN} {worktree} {prompt_file}`,
@@ -955,8 +810,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("twin-run");
 
-      // An alias, which the rig's startup files define: the check tells it from a program, and
-      // Settings and the queue's heading warn that a run cannot start it.
       const aliased = await saveThroughSettings(
         run,
         `${RIG_ALIAS} {worktree} {prompt_file}`,
@@ -983,8 +836,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("queue-alias");
 
-      // A function, which the same startup files define: part of the shell, warned of, and a press
-      // starts nothing of it, because the run hands the name to env, which finds no file.
       const functioned = await saveThroughSettings(
         run,
         `${RIG_FUNCTION} {worktree} {prompt_file}`,
@@ -1048,8 +899,6 @@ export const COMMAND_SCENARIOS = {
         (warned ?? (await queue.innerText())).split("\n").slice(0, 4),
       );
       await queue.getByRole("button", { name: "Review", exact: true }).hover();
-      // A tooltip here is a popup with no tooltip role (Base UI's), so it is found by its words:
-      // nothing else on the screen holds this sentence.
       const tooltip = await until(async () => {
         const tip = page.getByText("then runs no-such-tool").first();
         return (await tip.count()) > 0 ? await tip.innerText() : null;
@@ -1079,8 +928,6 @@ export const COMMAND_SCENARIOS = {
         await copiesCounted(page),
       );
 
-      // Refused: the line taken away through main while this window still has it, as Remove in
-      // another window would.
       const recordedBeforeRefusals = recordings(run.appHome).length;
       await page.evaluate(() => window.reviewer.removeAgentCommand());
       await pressRow(run, queue, "Review");
@@ -1095,9 +942,6 @@ export const COMMAND_SCENARIOS = {
       );
       await run.shot("refused-removed");
 
-      // Refused: a file where the run's directory goes, so the prompt file cannot be written. The
-      // line is saved through Settings, as a reader saves it, so the window knows the program the
-      // refusal names (a save through the bridge left the row naming the removed no-such-tool).
       const resaved = await saveThroughSettings(
         run,
         "review-recorder {worktree}",
@@ -1172,7 +1016,6 @@ export const COMMAND_SCENARIOS = {
         { pgid, aliveAtExit, absentAtExit, writtenAfterExitMs: writtenAt - exitedAt },
       );
 
-      // Stop: a program that ignores SIGTERM, still running after ten seconds.
       await run.relaunch({ settings: { agentCommand: "review-stubborn {worktree}" } });
       const again = queueSection(run.page);
       await again.getByRole("button", { name: "Review", exact: true }).waitFor();

@@ -4,13 +4,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The window cannot name the command main runs. The reader's command is a key of main's own in
-// `settings.json` (`settings.ts`'s `agentCommand`, written only after main's own confirmation),
-// in the same file `settings:set` writes, so a renderer under someone else's control would try
-// exactly this: a `settings:set` that carries `agentCommand`. Driven here the way
-// Electron drives it — the registry's listener, with the payload as it arrives on the wire, then
-// the handler `ipc.ts` registers — with only `electron` itself stubbed, and the file read back.
-
 type Listener = (event: unknown, request?: unknown) => Promise<unknown>;
 
 const electron = vi.hoisted(() => {
@@ -54,14 +47,12 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** The built page's main frame, the one sender the registry answers outside a dev run. */
 function pageEvent(): IpcMainInvokeEvent {
   const url = pathToFileURL(join(__dirname, "../renderer/index.html")).href;
   const senderFrame = { url } as WebFrameMain;
   return { senderFrame, sender: { mainFrame: senderFrame } } as unknown as IpcMainInvokeEvent;
 }
 
-/** `settings:set` as `ipc.ts` registers it, invoked with `request` as the window sent it. */
 async function sendSettings(request: unknown): Promise<void> {
   registerIpcHandler(IpcChannel.settingsSet, (settings) => {
     setUserSettings(settings);
@@ -88,7 +79,6 @@ describe("settings:set and the reader's command", () => {
 
   it("keeps the command even when handed a record the schema did not strip", () => {
     writeAgentCommand(CHOSEN);
-    // Not through the registry: a caller inside main that skipped the parse still cannot write it.
     const unparsed = { theme: "dracula" as const, agentCommand: PLANTED };
     setUserSettings(unparsed);
     expect(readAgentCommand()).toBe(CHOSEN);

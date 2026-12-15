@@ -75,8 +75,6 @@ describe("numberedLines", () => {
   });
 
   it("prints exactly the numbers --lines prints, row for row", () => {
-    // The gutter is a rendering of `hunkLines`, not a second numbering: each row opens with the
-    // walk's own `old` and `new`, in the file's column width, in the walk's order.
     for (const patch of [MULTI_STATUS_PATCH, TWO_HUNKS_PATCH, RENAMES_PATCH]) {
       const gutters = changedLineUniverseWithLines(patch).flatMap((file) => {
         const rows = file.hunkLines.flatMap((hunk) => hunk.lines);
@@ -183,7 +181,6 @@ describe("fileStats and statLines", () => {
   });
 });
 
-/** A coverable file's stat, unrenamed. */
 function stat(
   file: string,
   status: FileStat["status"],

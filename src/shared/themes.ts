@@ -1,11 +1,5 @@
-// Runtime metadata for the curated theme set: ids, labels, appearance, the Pierre/Shiki diff theme
-// name, and the pre-paint window background (chrome bg, hex for Electron). Hand-written, like its
-// counterpart design/globals.css, which owns the colors themselves; themes.test.ts is what keeps the
-// two honest, down to windowBackground equalling the block's --background.
-
 export type ThemeAppearance = "light" | "dark";
 
-/** Every curated theme id, as a literal tuple — the zod ThemeId enum derives from it. */
 export const THEME_IDS = [
   "pierre-light",
   "pierre-dark",
@@ -69,6 +63,5 @@ export const THEMES: readonly ThemeMeta[] = [
   },
 ];
 
-/** Seeded on first run at OS light / dark, before the user picks a theme. */
 export const DEFAULT_LIGHT: ThemeId = "pierre-light";
 export const DEFAULT_DARK: ThemeId = "pierre-dark";

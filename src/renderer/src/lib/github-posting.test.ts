@@ -44,9 +44,6 @@ import {
   type PostSheetInput,
 } from "./github-posting";
 
-// What the screen offers for posting: whether gh can post at all, which comments Post all sends, what a post's answer does to the state. Main decides again; these decide what is
-// drawn.
-
 const PR = { host: "github.com" as const, owner: "Acme", repo: "widget", number: 7 };
 
 function comment(id: string, postableText: string | null = "For the author."): Comment {
@@ -72,7 +69,6 @@ const OUTSIDE_B: GitHubCheckState = {
   staleBecause: null,
 };
 
-/** Who a post was made as, where the words do not depend on it. */
 const GH: GitHubReader = { kind: "gh", login: "octocat" };
 
 describe("canPost", () => {
@@ -128,7 +124,6 @@ describe("what may be posted", () => {
 });
 
 describe("the Post to GitHub sheet", () => {
-  // Marks key on a comment's content (`commentFingerprint`), so each finding has its own body.
   const [ONE, TWO, THREE, FOUR] = ["one", "two", "three", "four"].map((body, i) => ({
     ...comment(`eeeeeee${i}-eeee-4eee-8eee-eeeeeeeeeeee`),
     body,
@@ -150,11 +145,9 @@ describe("the Post to GitHub sheet", () => {
       ...overrides,
     });
 
-  /** Each row as its group and comment id, the shape a test compares. */
   const groups = (sheet: PostSheet): [string, string][] =>
     sheet.rows.map((row) => [row.group, row.comment.id]);
 
-  /** The state main answers after posting `ids` as pending drafts. */
   const postedAs = (ids: readonly string[], before: PostingState = NO_POSTING): PostingState =>
     afterPost({ ...before, busy: true }, ids, {
       ok: true,
@@ -413,7 +406,6 @@ describe("afterPost", () => {
   });
 });
 
-/** One failure of every code; a new code is a compile error here until it is listed. */
 const EVERY_FAILURE: { [Code in GitHubPostFailure["code"]]: GitHubPostFailure & { code: Code } } = {
   rateLimited: { code: "rateLimited", resetAt: 0 },
   notFound: { code: "notFound" },
@@ -519,7 +511,6 @@ describe("the review's findings, in the renderer", () => {
     };
     expect(editedSincePosted(state, A)).toBe(false);
     expect(editedSincePosted(state, { ...A, postable: "Reworded." })).toBe(true);
-    // A record with no digest claims nothing.
     expect(
       editedSincePosted(
         {
@@ -580,9 +571,6 @@ describe("the review's findings, in the renderer", () => {
   const GH_READER = { kind: "gh", login: "octocat" } as const;
   const SIGN_IN_WAY_OUT = "Run gh auth login in Terminal.";
 
-  /** Main's answer to a post of `ids` that `failure` stopped: each comment's outcome, and the
-   * posted state main reports with them, which holds a comment once GitHub does, whatever its
-   * outcome's kind. */
   function stoppedPost(
     ids: readonly string[],
     outcomes: Record<string, GitHubPostOutcome>,
@@ -598,7 +586,6 @@ describe("the review's findings, in the renderer", () => {
     });
   }
 
-  /** How many of `ids` the sheet lists under On GitHub. */
   const onGitHubCount = (posting: PostingState, ids: readonly string[]): number =>
     rowsIn(
       postSheet({
@@ -623,7 +610,6 @@ describe("the review's findings, in the renderer", () => {
     );
     expect(next.stopped).toEqual({ failure: RATE_LIMITED, ids: [A.id, B.id] });
     expect(stopTally(next, [A.id, B.id])).toEqual({ onGitHub: 0, notPosted: 1, neverTried: 1 });
-    // None of it is on GitHub, so the rail says what a post refused before it began says.
     expect(stoppedLine(next, GH)).toBe(githubPostFailureMessage(RATE_LIMITED, GH));
     expect(cardNote(next, B.id)).toEqual({ kind: "skipped", because: RATE_LIMITED });
     expect(cardNoteText(cardNote(next, B.id), false, GH)?.hint).toBe(
@@ -678,7 +664,6 @@ describe("the review's findings, in the renderer", () => {
     expect(stoppedLine(next, GH)).toBe(
       `1 of 4 comments is on GitHub. 1 is not, and 2 were never tried. ${githubPostFailureMessage(RATE_LIMITED, GH)}`,
     );
-    // The cards it did not reach say so, in the words the line uses.
     expect(cardNoteText(cardNote(next, C.id), false, GH)?.hint).toBe(
       `The batch stopped before this comment. ${githubPostFailureMessage(RATE_LIMITED, GH)}`,
     );
@@ -703,7 +688,6 @@ describe("the review's findings, in the renderer", () => {
   });
 
   it("(C8) counts only the comments the post was asked about", () => {
-    // A comment on GitHub from an earlier post, and an outcome kept from it, are not this post's.
     const earlier: PostingState = {
       ...NO_POSTING,
       posted: {
@@ -779,8 +763,6 @@ describe("the review's findings, in the renderer", () => {
   });
 
   it("says the submitted-meanwhile reason of no comment but the one being added", () => {
-    // A card the batch never reached carries the same reason under "The batch stopped before this
-    // comment", so the reason must not say "this comment" went out.
     expect(githubPostFailureMessage(SUBMITTED_MEANWHILE, GH_READER)).not.toMatch(/this comment/iu);
   });
   it("hands a card's selector the stored outcome itself, so React sees a stable snapshot", () => {
@@ -799,16 +781,6 @@ describe("the review's findings, in the renderer", () => {
   });
 });
 
-/** How main can end a post with each code (`main/github/posting.ts`), which decides how the
- * exhaustive suite below asks with it. A new code is a compile error here until it is placed.
- *
- * - `write`: GitHub's answer to a thread write, which stops the batch there (`stoppedBy`); the same
- *   codes can also refuse a post before any write (the pull request, its diff or the pending
- *   review could not be read).
- * - `tookTheComment`: a thread write GitHub took into a review the reader had just submitted.
- * - `refusal`: only a refusal before any write.
- * - `question`: the head moved; the post waits for the reader and nothing is said as stopped.
- * - `perComment`: one comment's outcome, which never stops a post. */
 const ENDS: {
   [Code in GitHubPostFailure["code"]]:
     | "write"
@@ -849,18 +821,11 @@ const ENDS: {
 };
 
 describe("the stopped post's line against the sheet, every way a post of one to three can end", () => {
-  // The line on the rail's foot and over the sheet has been wrong three times, each time in a case
-  // the fix before it got right, each time found by setting it beside the sheet. So this suite
-  // sets it beside the sheet in every case: every outcome a comment can have, for a post of one,
-  // two and three, built through `afterPost` from an answer the way main gives it, and the line
-  // read back as numbers and held to what `postSheet` lists, by group, for the comments asked.
-
   const ASKED = [
     comment("11111111-1111-4111-8111-111111111111"),
     comment("22222222-2222-4222-8222-222222222222"),
     comment("33333333-3333-4333-8333-333333333333"),
   ];
-  /** A comment the post was not asked about, already on GitHub from an earlier one. */
   const EARLIER = comment("44444444-4444-4444-8444-444444444444");
   const READERS: readonly GitHubReader[] = [{ kind: "gh", login: "octocat" }, { kind: "nobody" }];
 
@@ -870,19 +835,14 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     "perComment",
   ]);
 
-  /** What can become of one comment of a post that `stop` stopped: its outcome (none, when main
-   * reported nothing for it), and where GitHub holds it after, as main's posted state says. */
   type Fate = { outcome: GitHubPostOutcome | undefined; held: PostedCommentState | null };
 
   function fates(stop: GitHubPostFailure): Fate[] {
-    // A comment fails with any code main records for one comment: one that stops a write, and
-    // one decided for that comment alone. A refusal-only code never reaches a comment's outcome.
     const failed = Object.values(EVERY_FAILURE)
       .filter((failure) => FAILS_ONE_COMMENT.has(ENDS[failure.code]))
       .map(
         (failure): Fate => ({
           outcome: { kind: "failed", failure },
-          // The two failures main reports for a comment GitHub holds as submitted.
           held:
             failure.code === "submittedMeanwhile" || failure.code === "alreadySubmitted"
               ? "submitted"
@@ -898,14 +858,12 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     ];
   }
 
-  /** Every sequence of `n` items drawn from `items`. */
   function sequences<T>(items: readonly T[], n: number): T[][] {
     return n === 0
       ? [[]]
       : sequences(items, n - 1).flatMap((rest) => items.map((item) => [...rest, item]));
   }
 
-  /** The posting state after main answered a post of `asked` with `each`, stopped by `stop`. */
   function after(asked: readonly Comment[], each: readonly Fate[], stop: GitHubPostFailure) {
     const outcomes: Record<string, GitHubPostOutcome> = {};
     const comments: Record<string, { state: PostedCommentState; postable: null; url: null }> = {
@@ -927,8 +885,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     );
   }
 
-  /** What the sheet says of the comments asked: how many it lists under On GitHub, and of the
-   * rest, how many say the batch never reached them. */
   function sheetSays(posting: PostingState, asked: readonly Comment[]) {
     const rows = postSheet({
       comments: [...ASKED, EARLIER],
@@ -945,8 +901,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     };
   }
 
-  /** The numbers a line states, or null for a line that states none (the reason alone, or gh's
-   * sign-in with "nothing was posted" or "the comment was not posted"). */
   function statedCounts(
     line: string,
   ): { onGitHub: number; asked: number; notPosted: number; neverTried: number } | null {
@@ -958,8 +912,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     return { onGitHub: Number(head[1]), asked: Number(head[2]), notPosted, neverTried };
   }
 
-  /** The not posted and never tried a line states after its count, or NaN for words it should
-   * not have. */
   function statedOthers(rest: string): [number, number] {
     const counted = (word: string | undefined): number =>
       word === "one" ? 1 : Number(word ?? Number.NaN);
@@ -975,11 +927,8 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     return both === null ? [Number.NaN, Number.NaN] : [counted(both[1]), counted(both[2])];
   }
 
-  /** Words that say none of the comments, or the one, went. */
   const NONE_WENT = /nothing was posted|was not posted|Nothing was posted|posts nothing/u;
 
-  /** What is wrong with the line beside the sheet for one way a post ended, or null. Collected
-   * and asserted once per test: an `expect` per case would make the suite take minutes. */
   function problem(
     posting: PostingState,
     asked: readonly Comment[],
@@ -994,8 +943,7 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     const wrong =
       sheet.listed !== asked.length ||
       (stated === null
-        ? // No numbers: none of them is on GitHub, or all of them are.
-          sheet.onGitHub !== 0 && sheet.onGitHub !== asked.length
+        ? sheet.onGitHub !== 0 && sheet.onGitHub !== asked.length
         : stated.onGitHub !== sheet.onGitHub ||
           stated.asked !== asked.length ||
           stated.neverTried !== sheet.neverTried ||
@@ -1008,9 +956,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
       : null;
   }
 
-  /** How many cases across `cases` have a problem, and the first few, each case a posting state
-   * and the comments it was asked for. The rest are counted, not kept: a regression fails tens of
-   * thousands of cases, and a diff of all of them would not finish. */
   function problems(cases: Iterable<[PostingState, readonly Comment[]]>): {
     count: number;
     first: string[];
@@ -1037,7 +982,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
   const stops = (end: (typeof ENDS)[GitHubPostFailure["code"]]): GitHubPostFailure[] =>
     Object.values(EVERY_FAILURE).filter((failure) => ENDS[failure.code] === end);
 
-  /** Every way a post of `n` stopped by one of `stopping` can end, kept to those `keep` admits. */
   function* ended(
     n: number,
     stopping: readonly GitHubPostFailure[],
@@ -1053,8 +997,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
     }
   }
 
-  // Three comments over every fate and every stopping code are some two hundred thousand lines
-  // read beside a sheet: about two seconds alone, more beside the rest of the suite.
   const ENUMERATION_MS = 30_000;
 
   it.each([1, 2, 3])(
@@ -1068,7 +1010,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
   it.each([1, 2, 3])(
     "holds for a post of %i stopped where GitHub took the comment into a review submitted meanwhile",
     (n) => {
-      // Main stops there, so one comment of the post is that one.
       const tookIt = (each: readonly Fate[], stop: GitHubPostFailure): boolean =>
         each.some(
           (fate) => fate.outcome?.kind === "failed" && fate.outcome.failure.code === stop.code,
@@ -1079,8 +1020,6 @@ describe("the stopped post's line against the sheet, every way a post of one to 
 
   it.each([1, 2, 3])("holds for a post of %i refused before any write", (n) => {
     const asked = ASKED.slice(0, n);
-    // The window asks only for comments GitHub does not hold (`postable`); the one from an
-    // earlier post stays on GitHub, and is not counted.
     const before: PostingState = {
       ...NO_POSTING,
       busy: true,

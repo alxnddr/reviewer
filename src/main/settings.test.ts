@@ -11,7 +11,6 @@ const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 
 let tempDirs: string[] = [];
 
-/** A settings directory pointed at by the shared app store, as a fresh install would be. */
 function makeStoreDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "reviewer-settings-"));
   tempDirs.push(dir);
@@ -21,7 +20,6 @@ function makeStoreDir(): string {
 
 afterEach(() => {
   for (const dir of tempDirs) {
-    // Restored first: the read-only-filesystem test leaves its directory unwritable.
     chmodSync(dir, 0o700);
     rmSync(dir, { recursive: true, force: true });
   }
@@ -41,8 +39,6 @@ function writeFile(dir: string, contents: string): void {
   writeFileSync(settingsPath(dir), contents);
 }
 
-/** A relaunch: the process is gone, so the in-memory copy goes with it and the next read has to
- * come off disk. */
 function restart(dir: string): void {
   configureAppStore({ directory: dir });
 }
@@ -63,13 +59,11 @@ describe("parseSettings", () => {
 
   it("carries the first-run flag, and leaves it unset when absent", () => {
     expect(parseSettings({ onboarded: true })).toEqual({ onboarded: true });
-    // Unset is the meaningful state — it is what "never launched this before" looks like.
     expect(parseSettings({ theme: "dracula" })).toEqual({ theme: "dracula" });
   });
 
   it("falls back to an unset theme on an unknown or removed value", () => {
     expect(parseSettings({ theme: "solarized" })).toEqual({});
-    // "system" was the removed follow-the-OS mode.
     expect(parseSettings({ theme: "system" })).toEqual({});
   });
 
@@ -78,7 +72,6 @@ describe("parseSettings", () => {
   });
 
   it("loses one hand-edited value, not the file", () => {
-    // Every key salvages on its own: a font size typed as a word costs that setting alone.
     expect(parseSettings({ theme: "nord", diffFontSize: "big", onboarded: "yes" })).toEqual({
       theme: "nord",
     });
@@ -96,12 +89,10 @@ describe("readSettings / writeSettings", () => {
 
   it("adopts a settings.json written by the pre-store build", () => {
     const dir = makeStoreDir();
-    // Byte-for-byte what the old hand-rolled writer left behind: top-level keys, indented.
     writeFile(dir, `${JSON.stringify({ theme: "nord", onboarded: true }, null, 2)}\n`);
 
     expect(readSettings()).toEqual({ theme: "nord", onboarded: true });
 
-    // And the next write keeps the rest of it rather than resetting the reader's preferences.
     writeSettings({ ...readSettings(), theme: "dracula" });
     restart(dir);
     expect(readSettings()).toEqual({ theme: "dracula", onboarded: true });
@@ -132,19 +123,15 @@ describe("readSettings / writeSettings", () => {
 
   it("keeps the choice in memory when the filesystem refuses the write", () => {
     if (process.getuid?.() === 0) {
-      // root writes to a read-only directory anyway, so there is nothing to observe.
       return;
     }
     const dir = makeStoreDir();
     writeSettings({ theme: "nord" });
     chmodSync(dir, 0o500);
 
-    // Applying wins over persisting: the write fails loudly for the caller to log, but the
-    // process keeps answering with what the user just chose.
     expect(() => writeSettings({ theme: "dracula", onboarded: true })).toThrow();
     expect(readSettings()).toEqual({ theme: "dracula", onboarded: true });
 
-    // Disk still holds the last write that landed, and the next one that can land does.
     chmodSync(dir, 0o700);
     expect(readFile(dir)).toEqual({ theme: "nord" });
     writeSettings(readSettings());
@@ -157,19 +144,15 @@ describe("readSettings / writeSettings", () => {
     writeSettings({ theme: "dracula" });
     expect(readSettings()).toEqual({ theme: "dracula" });
 
-    // theme.ts calls through on every window creation and every theme:get; none of them may
-    // touch the disk again, which is only observable by changing the disk underneath.
     writeFile(dir, JSON.stringify({ theme: "nord" }));
     expect(readSettings()).toEqual({ theme: "dracula" });
 
-    // The rewrite really did land — the assertion above is about the cache, not a no-op write.
     restart(dir);
     expect(readSettings()).toEqual({ theme: "nord" });
   });
 
   it("carries through keys owned by another part of the app", () => {
     const dir = makeStoreDir();
-    // What task 060's window state will look like sitting in the same file.
     writeFile(dir, JSON.stringify({ theme: "nord", window: { width: 1440, maximized: true } }));
 
     writeSettings({ ...readSettings(), onboarded: true });
@@ -191,15 +174,8 @@ describe("readSettings / writeSettings", () => {
   });
 });
 
-// Durability, exercised against real processes rather than a mocked filesystem: the failure this
-// task exists to remove is a truncate-then-write interrupted partway, which only shows up when
-// something interrupts a write for real. A padded value widens the window: a truncate-then-write
-// leaves the file incomplete for as long as it takes to lay a megabyte down — long enough that a
-// reader lands in it — while a temp-file-plus-rename writer is indivisible at any size.
 const PADDING = "x".repeat(1024 * 1024);
 
-/** Hammers `writeSettings` in a tight loop. It writes once before announcing itself, so the file
- * exists by the time the parent starts killing and sampling. */
 function writerScript(dir: string): string {
   return [
     `import { configureAppStore } from ${JSON.stringify(join(MODULE_DIR, "store.ts"))};`,
@@ -220,9 +196,6 @@ type Writer = { process: ChildProcess; failure: () => string };
 async function startWriter(dir: string, index: number): Promise<Writer> {
   const script = join(dir, `writer-${index}.ts`);
   writeFileSync(script, writerScript(dir));
-  // Run under bun: the writer imports the module under test directly, so what is being killed is
-  // this codebase's write path and not a re-spelling of it. (`cli/bundle.setup.ts` already makes
-  // bun a requirement of the suite.)
   const child = spawn("bun", [script], { stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr?.setEncoding("utf8");
@@ -244,20 +217,13 @@ async function startWriter(dir: string, index: number): Promise<Writer> {
   return { process: child, failure: () => `settings writer died mid-run:\n${stderr}` };
 }
 
-/** The writers are the only thing putting the file under stress, so a sampling loop that ran
- * against a writer which had already died would assert nothing. Their stderr is captured rather
- * than discarded so that failure names itself. */
 async function expectStillWriting(writer: Writer): Promise<void> {
-  // One turn of the event loop first: the sampling loop above it is synchronous, so a child that
-  // exited during it has not been reaped yet and `exitCode` would still read as null.
   await delay(0);
   expect(writer.process.exitCode, writer.failure()).toBeNull();
 }
 
 function kill({ process: child }: Writer): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) {
-    // Already gone: `exit` has fired and will not fire again, so waiting for it would hang until
-    // the test's own timeout rather than reporting whatever killed it.
     return Promise.resolve();
   }
   return new Promise((resolve) => {
@@ -272,8 +238,6 @@ function delay(ms: number): Promise<void> {
   });
 }
 
-/** The file as a reader would find it after a crash: complete JSON, the settings intact, and the
- * bytes another owner put there still whole. */
 function expectIntact(dir: string): void {
   const raw = readFileSync(settingsPath(dir), "utf8");
   let parsed: unknown;
@@ -294,9 +258,6 @@ describe("settings durability", () => {
 
     writeSettings({ theme: "dracula" });
 
-    // The signature of a temp-file-plus-rename: a new inode is moved over the old one, so the
-    // path a crash or a concurrent reader looks at is never a half-filled file. An in-place
-    // truncate-then-write — what this replaced — keeps the same inode across both writes.
     expect(statSync(settingsPath(dir)).ino).not.toBe(first);
   });
 
@@ -306,15 +267,12 @@ describe("settings durability", () => {
 
     for (let attempt = 0; attempt < 6; attempt++) {
       const writer = await startWriter(dir, attempt);
-      // Read the way the next launch would, over and over while the writer runs: every instant of
-      // the file, mid-write included, has to be a whole one.
       const deadline = Date.now() + 100;
       while (Date.now() < deadline) {
         expectIntact(dir);
       }
       await expectStillWriting(writer);
       await kill(writer);
-      // And the state the kill froze it in is the one the next launch gets.
       expectIntact(dir);
     }
   }, 30_000);
@@ -325,8 +283,6 @@ describe("settings durability", () => {
 
     const writers = await Promise.all([0, 1, 2].map((index) => startWriter(dir, index)));
     try {
-      // Sampled from a fourth process's point of view — the app's own next launch reading the
-      // file while the previous instance is still writing it.
       for (let sample = 0; sample < 40; sample++) {
         expectIntact(dir);
         await delay(5);

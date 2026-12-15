@@ -15,20 +15,6 @@ import { clamp } from "../../../../shared/clamp";
 import type { NumberRange } from "../../../../shared/settings";
 import type { SelectOption } from "@/lib/settings-catalog";
 
-// The six controls a settings row can carry, one per `SettingEntry` kind. Each takes the
-// current value and reports a new one; none of them knows which setting it edits, so a row
-// can switch on `kind` and hand the key back to the store itself.
-//
-// The number field commits on blur and on ⏎ rather than on every keystroke: a font size being
-// typed passes through "1" on its way to "14", and re-laying the diff out on each of those is
-// a flicker the reader did not ask for. Esc puts the field back to the committed value. The
-// text field follows the same rule, for a quieter reason: a template half-typed is not a
-// template, and each keystroke would otherwise be a write to disk.
-
-/** An enum setting: the current option's label on a button, the options as a radio list. A
- * dropdown menu rather than a native <select>, because the theme menu already was one and a
- * settings row should look like the control it replaced. The list scrolls past a screen's
- * worth of rows, which the font picker on a well-stocked machine reaches. */
 export function SelectControl<Value extends string>({
   value,
   options,
@@ -38,10 +24,8 @@ export function SelectControl<Value extends string>({
 }: {
   value: Value;
   options: readonly SelectOption<Value>[];
-  /** Names the control for assistive tech; the visible text is the chosen option. */
   label: string;
   onChange: (value: Value) => void;
-  /** Per-option inline style, for a list whose options are best shown as themselves. */
   optionStyle?: (value: Value) => CSSProperties;
 }): ReactElement {
   const current = options.find((option) => option.value === value);
@@ -56,14 +40,11 @@ export function SelectControl<Value extends string>({
       <DropdownMenuContent
         align="end"
         sideOffset={4}
-        // Sized to the widest option rather than to the trigger: a font name is as long as
-        // its foundry made it, and a wrapped one reads as two fonts.
         className="max-h-[min(24rem,60vh)] w-auto min-w-52 overflow-y-auto"
       >
         <DropdownMenuRadioGroup
           value={value}
           onValueChange={(next) => {
-            // The menu only lists our own options, so the string it hands back is one of them.
             const chosen = options.find((option) => option.value === next);
             if (chosen !== undefined) {
               onChange(chosen.value);
@@ -86,8 +67,6 @@ export function SelectControl<Value extends string>({
   );
 }
 
-/** A draft that follows the committed value until the reader starts typing, and returns to
- * it on Esc or when the commit is refused. */
 function useDraft(committed: string): [string, (draft: string) => void] {
   const [draft, setDraft] = useState(committed);
   useEffect(() => {
@@ -96,9 +75,6 @@ function useDraft(committed: string): [string, (draft: string) => void] {
   return [draft, setDraft];
 }
 
-/** A bounded number. What the reader types is clamped into the range on commit rather than
- * refused: "40" for a font size means "as big as it goes", and the field showing 32 says so.
- * Anything that is not a number at all is dropped and the field goes back to the value. */
 export function NumberControl({
   value,
   range,
@@ -121,8 +97,6 @@ export function NumberControl({
       return;
     }
     const bounded = clamp(parsed, range.min, range.max);
-    // Whole-number settings stay whole; the others are held to the stepper's own precision so
-    // 1.4999999 never lands on disk.
     const decimals = range.step >= 1 ? 0 : Math.max(0, -Math.floor(Math.log10(range.step)));
     const rounded = Number(bounded.toFixed(decimals));
     setDraft(String(rounded));
@@ -148,8 +122,6 @@ export function NumberControl({
             event.preventDefault();
             commit();
           } else if (event.key === "Escape") {
-            // Only the draft is discarded: the dialog's own Esc stays closed off so a stray
-            // press while editing does not take the whole sheet down.
             event.stopPropagation();
             setDraft(String(value));
           }
@@ -160,11 +132,6 @@ export function NumberControl({
   );
 }
 
-/** The code font, from the monospace families the machine has (`lib/local-fonts`). A value
- * that is not on the list — a font since uninstalled, a hand edit of settings.json — still
- * shows as the current choice rather than as nothing, and stays pickable so a reader can put
- * it back after trying another. Each option is drawn in its own face, which is the whole
- * question a font picker answers. */
 export function FontControl({
   value,
   fonts,
@@ -206,11 +173,6 @@ export function BooleanControl({
   );
 }
 
-/** A multi-line template. Commits on blur (and on ⌘⏎, the comment editor's save) rather than
- * per keystroke; Esc puts back the committed text. A draft that is only whitespace is not
- * committed — the schema would read it as "never chosen", which is the row's Reset, a separate
- * and visible act — so the field returns to the committed text instead. The tokens the text may
- * carry are listed under it, so they need not be remembered. */
 export function TextControl({
   value,
   placeholders,
@@ -220,8 +182,6 @@ export function TextControl({
 }: {
   value: string;
   placeholders: readonly string[];
-  /** The schema's cap: past it the stored value would read back as never chosen, so the field
-   * stops there instead, and says how close it is once that is worth saying. */
   maxLength: number;
   label: string;
   onChange: (value: string) => void;
@@ -245,8 +205,6 @@ export function TextControl({
         maxLength={maxLength}
         aria-label={label}
         spellCheck={false}
-        // No ligatures: Geist Mono joins ` --` into a glyph that reads as `--` with the space
-        // gone, and in a prompt that hands an agent a flag the space is the point.
         className="min-h-20 font-mono text-code leading-5 [font-variant-ligatures:none] md:text-code"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
@@ -255,7 +213,6 @@ export function TextControl({
             event.preventDefault();
             commit();
           } else if (event.key === "Escape") {
-            // As in the number field: Esc discards the draft, not the whole sheet.
             event.stopPropagation();
             setDraft(value);
           }
@@ -272,8 +229,6 @@ export function TextControl({
             </span>
           ))}
         </span>
-        {/* Silent until the last tenth of the room, where a reader pasting a long prompt would
-            otherwise find it cut off without a word. */}
         {draft.length > maxLength * 0.9 && <span>{maxLength - draft.length} characters left</span>}
       </p>
     </div>

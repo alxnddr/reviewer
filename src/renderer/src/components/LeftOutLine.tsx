@@ -3,23 +3,16 @@ import type { ReviewLeftOut } from "../../../shared/review-left-out";
 import { EDITED_SINCE_LINE, LEFT_OUT_LEAD, leftOutList, type LeftOutPlace } from "@/lib/left-out";
 import { cn } from "@/lib/utils";
 
-/** Each place's own look: on the Summary, a quiet line like the branch line above it; at the
- * head of the rail, a block in the rail's small type with the page rows' rule under it, in the
- * slot those rows hold for a review with an overview. The ids are for
- * `scripts/app-drive.mjs`, which reads the line in the built app and checks where it is. */
 const PLACE_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
   summary: { id: "summary-left-out", className: "mt-2 text-sm" },
   rail: { id: "rail-left-out", className: "shrink-0 border-b border-border px-3 py-2 text-xs" },
 };
 
-/** The edited-since line's look in each place: the left-out line's, under its own id. */
 const EDITED_STYLE: Record<LeftOutPlace, { id: string; className: string }> = {
   summary: { id: "summary-edited-since", className: PLACE_STYLE.summary.className },
   rail: { id: "rail-edited-since", className: PLACE_STYLE.rail.className },
 };
 
-/** The line for a sealed folder or zip edited after rvw wrote it (`lib/left-out.ts` says why and
- * where). Same quiet look as the left-out line beside it. */
 type EditedSinceLineProps = { place: LeftOutPlace };
 
 export function EditedSinceLine({ place }: EditedSinceLineProps): ReactElement {
@@ -31,10 +24,6 @@ export function EditedSinceLine({ place }: EditedSinceLineProps): ReactElement {
   );
 }
 
-/** The line for a file another build of rvw wrote: "Written by another version of rvw. Not
- * shown here: focus, visual." The words and the place are `lib/left-out.ts`'s; this only lays
- * them out, the field names as code because they are the file's own words and the counts as
- * plain text, one comma-separated list. */
 type LeftOutLineProps = { leftOut: ReviewLeftOut; place: LeftOutPlace };
 
 export function LeftOutLine({ leftOut, place }: LeftOutLineProps): ReactElement {

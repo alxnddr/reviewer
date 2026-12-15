@@ -4,11 +4,6 @@ import type { RecentReview, RecentReviewsResponse } from "../../../shared/review
 import { stubBridge } from "./__fixtures__/bridge";
 import { useRecentReviewsStore, visibleRecents } from "./recent-reviews";
 
-// The picker's state machine, without a window. What is actually being pinned here is the
-// cursor: it is the one thing two separate inputs move — the arrow keys, and the query
-// changing out from under it — and every rule about where it lands is a rule about not
-// leaving the reader pointed at a row they cannot see.
-
 function row(title: string, path = `/reviews/${title}.reviewer.json`): RecentReview {
   return {
     path,
@@ -42,7 +37,6 @@ function answer(reviews: RecentReview[], overrides: Partial<RecentReviewsRespons
   };
 }
 
-/** The shared bridge fixture with the one answer this store reads swapped for `response`. */
 function install(response: RecentReviewsResponse): ReviewerBridge {
   return stubBridge({ listRecentReviews: vi.fn().mockResolvedValue(response) });
 }
@@ -141,8 +135,6 @@ describe("the cursor", () => {
     const store = () => useRecentReviewsStore.getState();
     store().setQuery("beta");
     expect(visibleRecents(store())).toHaveLength(1);
-    // One row visible, so there is nowhere to step to — even though two more rows exist
-    // behind the filter.
     store().moveCursor(1);
     expect(store().activeIndex).toBe(0);
   });
@@ -152,8 +144,6 @@ describe("the cursor", () => {
     store().moveCursor(2);
     expect(store().activeIndex).toBe(2);
     store().setQuery("a");
-    // Re-derived, not adjusted: the row that was under the cursor is usually gone, and
-    // following it would leave the cursor somewhere arbitrary.
     expect(store().activeIndex).toBe(0);
   });
 
@@ -162,7 +152,6 @@ describe("the cursor", () => {
     store().setQuery("zzzz");
     expect(visibleRecents(store())).toHaveLength(0);
     expect(store().activeIndex).toBe(-1);
-    // And a step over an empty list leaves it there rather than resurrecting row 0.
     store().moveCursor(1);
     expect(store().activeIndex).toBe(-1);
   });
@@ -171,8 +160,6 @@ describe("the cursor", () => {
     const store = () => useRecentReviewsStore.getState();
     store().setQuery("gamma");
     await store().refresh();
-    // Row 0 of the *filtered* list. Measured against the unfiltered one, this would have
-    // pointed the cursor at a row that is not on screen.
     expect(store().activeIndex).toBe(0);
     expect(visibleRecents(store())[0]?.summary?.title).toBe("gamma");
   });

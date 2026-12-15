@@ -3,10 +3,6 @@ import type { LogEntry } from "../../../shared/git";
 import type { LogState } from "./load-state";
 import { reviewDrift } from "./review-drift";
 
-// The one comparison behind the doc's "written at … the branch is now at …" line. Every
-// answer here is a decision about when the app is allowed to *say* the review is old, and the
-// expensive mistakes are all on the saying-it-when-it-is-not side.
-
 const sha = (letter: string): string => letter.repeat(40);
 
 function entriesOf(...shas: readonly string[]): LogEntry[] {
@@ -36,8 +32,6 @@ describe("reviewDrift", () => {
   });
 
   it("reports both ends and how many commits landed between them", () => {
-    // Newest first, so the reviewed commit's position in the walk *is* the number of commits
-    // on top of it — no second count, and no `rev-list` of its own.
     expect(
       reviewDrift({
         reviewedHead: sha("c"),
@@ -48,16 +42,12 @@ describe("reviewDrift", () => {
   });
 
   it("names both shas but no count when the reviewed commit is not in this walk", () => {
-    // A rebase or a force-push. The two ends are still true and still worth saying; "0
-    // commits since" would be a claim the log cannot support, so nothing is claimed.
     expect(
       reviewDrift({ reviewedHead: sha("z"), reviewDiff: REFS, log: log(sha("a"), sha("b")) }),
     ).toEqual({ reviewedHead: sha("z"), currentHead: sha("a"), since: null });
   });
 
   it("says nothing about a frozen review, however far the branch has moved", () => {
-    // A frozen review renders the exact bytes it carries, so the branch moving says nothing
-    // about what is on screen — the anchors all still place.
     expect(
       reviewDrift({
         reviewedHead: sha("c"),
@@ -78,17 +68,12 @@ describe("reviewDrift", () => {
   });
 
   it("stays silent until there is a walk to compare against", () => {
-    // Not "no drift" — nothing to compare. Silence beats a line that appears a second late,
-    // and beats one that claims a review is current because git has not answered yet.
     for (const state of [null, { phase: "loading" } as const]) {
       expect(reviewDrift({ reviewedHead: sha("c"), reviewDiff: REFS, log: state })).toBeNull();
     }
   });
 
   it("reads past the working-tree row, which carries no sha", () => {
-    // Only a HEAD walk carries that row, and a review session's walk is its own base..head —
-    // but the count is of *commits*, and reading the raw index would be off by one the day
-    // that changes.
     const withUncommitted: LogState = {
       phase: "loaded",
       entries: [{ kind: "uncommitted" }, ...entriesOf(sha("a"), sha("b"))],

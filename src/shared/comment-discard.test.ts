@@ -57,8 +57,6 @@ describe("withDiscard", () => {
   });
 
   it("marks the same finding under a fresh id — the whole reason it is not keyed by id", () => {
-    // Two imports of one artifact stamp two uuids on what is the same comment. A mark made
-    // in the first sitting has to be the mark the second sitting reads.
     const first = comment();
     const second = comment({ id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d" });
     expect(isDiscarded(marked(first), second)).toBe(true);

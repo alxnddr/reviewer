@@ -13,33 +13,8 @@ import type {
 } from "../../../shared/agent-command-ipc";
 import type { CommandBusy } from "../stores/agent-command";
 
-// The state of Settings ▸ Pull requests' command row (`components/settings/AgentCommandRow.tsx`),
-// decided here from what main reports, the draft the window keeps, and what is being asked, so
-// every state the row can be in has a test and the component only draws one.
-//
-// The states, by what the reader can do in each:
-//
-//   - `loading`: main has not answered yet; the row draws its sentence and nothing to press.
-//   - `off`: nothing saved, the field empty. The chips and Examples, no preview, no buttons.
-//   - `editing`: the field differs from what is saved. The preview of the draft when the reading
-//     accepts it, else what it refuses; its notes; Discard and Save… (Save… only while the reading
-//     accepts it), and a notice when there is one: why the last Save… kept nothing, or that the
-//     draft is from before Settings was closed.
-//   - `confirming`: Save… pressed, main's dialog is up. The field is read-only until it answers.
-//   - `saved`: what main keeps, unchanged in the field, with what the login shell said of its
-//     program, or `checking` while it is asked.
-//   - `refused`: main keeps a line this build will not run (`AgentCommandStatus.refused`), in the
-//     field and editable, under a warning that Review copies the prompt instead, with why. Editing
-//     it is `editing`; Remove takes it away.
-//   - `unavailable`: this run of the app will not run a command at all (an exposed run, or a login
-//     shell whose quoting the script is not written for). The saved line, if any, read-only; no
-//     Save, because main would refuse it.
-
-/** What the login shell said, or that it is being asked now. */
 export type SavedCheck = CommandCheck | { kind: "checking" };
 
-/** A sentence over the buttons while editing: why the last Save… kept nothing, or that the draft
- * was left there when Settings closed. */
 export type EditingNotice =
   | { kind: "refused"; refusal: ProposeRefusal | { code: "unexpected" } }
   | { kind: "notSavedYet" };
@@ -51,10 +26,8 @@ export type CommandRowState =
       kind: "editing";
       text: string;
       shell: LoginShell;
-      /** The line as it would be saved: the preview when accepted, the refusals when not. */
       reading: CommandReading;
       canSave: boolean;
-      /** Whether a line is saved (Remove is offered, Discard brings it back). */
       saved: boolean;
       notice: EditingNotice | null;
     }
@@ -68,7 +41,6 @@ export type CommandRowInput = {
   draft: string | null;
   busy: CommandBusy;
   refusal: ProposeRefusal | { code: "unexpected" } | null;
-  /** A draft was in the store when Settings opened: it was left there unsaved. */
   draftFromBefore: boolean;
 };
 
@@ -131,9 +103,6 @@ function editingNotice(
   return draftFromBefore ? { kind: "notSavedYet" } : null;
 }
 
-/** A placeholder typed at the caret by a chip: the field's text and where the caret goes after
- * it. A space goes before it when the caret follows anything but a space, so `my-review` and a
- * chip make `my-review {worktree}`, not `my-review{worktree}`. A selection is replaced. */
 export type Insertion = { text: string; caret: number };
 
 export function insertPlaceholder(
@@ -148,8 +117,6 @@ export function insertPlaceholder(
   return { text: `${before}${inserted}${text.slice(end)}`, caret: start + inserted.length };
 }
 
-/** An example line the Examples menu fills the draft with, never the saved line. Each one is a line
- * the reading accepts, which `agent-command-row.test.ts` holds. */
 export type Example = { name: string; line: string; note: string };
 
 export const EXAMPLES: readonly Example[] = [

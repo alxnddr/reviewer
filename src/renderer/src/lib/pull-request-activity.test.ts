@@ -22,9 +22,6 @@ import {
 } from "./pull-request-activity";
 import { githubPullRequestOf } from "../../../shared/pull-request";
 
-// What the overview says about what is happening on a pull request, item by item: each string in
-// each state, and nothing at all where GitHub said nothing.
-
 const HEAD = "a".repeat(40);
 const REVIEWED = "b".repeat(40);
 

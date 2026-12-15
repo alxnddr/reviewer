@@ -25,44 +25,12 @@ import { useArchiveUndoStore } from "@/stores/archive-undo";
 import { useRecentReviewsStore, visibleRecents } from "@/stores/recent-reviews";
 import { useReviewStore } from "@/stores/review";
 
-// Every review `rvw` has emitted on this machine, newest first — the way back to a review the
-// reader has already closed, or one their agent wrote while they were somewhere else.
-//
-// It floats, and it is glass, which the app's own rule (see Glass.tsx / index.css) otherwise
-// reserves for controls that live over the reader's content for as long as they are working.
-// This is the third case and a different one: it is a lens held up over the page rather than a
-// slab dropped on it, and it is gone the moment it is used. What glass buys here is that the
-// diff behind it stays *present* — the reader can see they are on top of their work rather
-// than having navigated away from it — which is exactly the reassurance a picker opened by
-// accident needs to give.
-//
-// It is virtualized because the directory it lists is append-only: one file per review, never
-// swept, for as long as the reader keeps using the app. A year in, this is a list of hundreds,
-// and every row carries a hover hint and its own age — the same reasoning that virtualized the
-// commit brush, and the same fixed-height treatment, since every row here is exactly two lines.
-//
-// The keyboard contract is the combobox one, not roving tabindex: focus never leaves the
-// filter field, and the cursor is `aria-activedescendant` pointing at a row. That is the only
-// arrangement that survives virtualization — a focused row that scrolls out of the window is
-// unmounted, and focus would land back on the body mid-list.
-
-/** Two lines of text plus the row's own padding. Fixed, so the virtualizer needs no
- * measurement pass and an index maps straight to an offset. */
 const ROW_PX = 56;
 
-/** Rows kept mounted past each edge, so a flick of the wheel lands on painted rows. */
 const OVERSCAN = 6;
 
-/** How far ⇞/⇟ jump. A screenful is the honest answer but depends on the panel's height at
- * the time; a round number that is clearly more than an arrow and clearly less than End is
- * what the key is actually for. */
 const PAGE_ROWS = 8;
 
-/** The three the footer names, out of the five the panel answers to. Paging and Home/End are
- * on the shortcut sheet and not down here: a footer is a reminder of the moves a first visit
- * needs — step, open, leave — and the two jumps past them would make a 12px strip into a list
- * nobody reads. Their keys and their one-word labels come from the registry, so the strip
- * cannot drift from the sheet. */
 const FOOTER_KEYS = [
   "recents.step",
   "recents.openReview",
@@ -82,10 +50,6 @@ export function RecentReviews(): ReactElement {
         }
       }}
     >
-      {/* Held above centre rather than in it. A list that grows downward from a fixed top
-          edge does not jump as it is filtered, and the reader's eye is already at the top of
-          it, on the field they are typing into. Esc is the panel's dismissal and the footer
-          says so, so there is no close glyph. */}
       <DialogContent
         variant="glass"
         showCloseButton={false}
@@ -97,9 +61,6 @@ export function RecentReviews(): ReactElement {
   );
 }
 
-/** The panel's insides, mounted only while it is open — which is what makes "the cursor
- * starts at the top" and "the field has focus" properties of opening rather than effects that
- * have to be undone on close. */
 function RecentReviewsPanel(): ReactElement {
   const phase = useRecentReviewsStore((state) => state.phase);
   const dir = useRecentReviewsStore((state) => state.dir);
@@ -114,10 +75,6 @@ function RecentReviewsPanel(): ReactElement {
   const close = useRecentReviewsStore((state) => state.close);
   const openReviewByPath = useReviewStore((state) => state.openReviewByPath);
 
-  // Filtered here rather than through a store selector: the filter builds a new array every
-  // time it runs, and a zustand selector that never returns a stable reference re-renders on
-  // every store read. The store applies the same function to move its cursor, so the two
-  // cannot disagree about which row is row 3.
   const reviews = useMemo(
     () => visibleRecents({ reviews: allReviews, query }),
     [allReviews, query],
@@ -135,22 +92,10 @@ function RecentReviewsPanel(): ReactElement {
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const now = useCoarseNow();
 
-  /** A row taking the cursor on hover — but only for a pointer that has actually moved.
-   *
-   * Chromium re-dispatches `mousemove` when content appears *under* a stationary pointer, so
-   * without this the panel opened by ⇧⌘R hands its cursor to whichever row happens to land
-   * beneath the mouse, wherever the reader last left it. The list then looks right and Enter
-   * opens the wrong review — the worst kind of wrong, because nothing on screen says so.
-   * Comparing client coordinates against the last event tells a real gesture from a
-   * synthesized one; `mouseenter` cannot, since it fires for both. */
   const hoverRow = useCallback(
     (index: number, event: ReactMouseEvent<HTMLDivElement>): void => {
       const last = pointerRef.current;
       pointerRef.current = { x: event.clientX, y: event.clientY };
-      // The first event of an opening only establishes where the pointer is — it is the one
-      // most likely to be the synthesized one. A real hover travels, so its next event lands
-      // a pixel later and takes the cursor then; clicking is unaffected either way, since a
-      // click carries its own row index rather than reading the cursor.
       if (last === null || (last.x === event.clientX && last.y === event.clientY)) {
         return;
       }
@@ -159,10 +104,6 @@ function RecentReviewsPanel(): ReactElement {
     [setCursor],
   );
 
-  // The panel exists to be typed into, and it is mounted only while open, so this is once per
-  // opening. Explicit rather than left to the dialog's own initial-focus rule: which element
-  // that lands on is a detail of the primitive, and everything here depends on it being this
-  // field — the arrow keys are bound to it, and the cursor is its `aria-activedescendant`.
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
@@ -176,9 +117,6 @@ function RecentReviewsPanel(): ReactElement {
     overscan: OVERSCAN,
   });
 
-  // The cursor is moved by the keyboard, so the list — not the reader — is responsible for
-  // keeping it in view. `auto` scrolls only when the row is actually outside, which is what
-  // keeps a ↓ through the middle of a screenful from scrolling on every press.
   useEffect(() => {
     if (activeIndex >= 0) {
       virtualizer.scrollToIndex(activeIndex, { align: "auto" });
@@ -191,9 +129,6 @@ function RecentReviewsPanel(): ReactElement {
       if (review === undefined) {
         return;
       }
-      // Closed first, and closed unconditionally. An artifact that will not open reports
-      // through the app's standing review-open banner, which is *behind* this panel — leaving
-      // it up would swallow the only explanation the reader gets.
       close();
       void openReviewByPath(review.path);
     },
@@ -202,8 +137,6 @@ function RecentReviewsPanel(): ReactElement {
 
   const onKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>): void => {
-      // Every key here is a list command typed while focus is in a text field, so each one
-      // that the field would otherwise act on (Home/End move the caret) is claimed explicitly.
       switch (event.key) {
         case "ArrowDown":
           event.preventDefault();
@@ -233,8 +166,6 @@ function RecentReviewsPanel(): ReactElement {
           event.preventDefault();
           openAt(activeIndex);
           break;
-        // No default: an unlisted key is left to the field, which is the point of
-        // claiming only the list commands above.
       }
     },
     [moveCursor, openAt, activeIndex, reviews.length],
@@ -242,10 +173,6 @@ function RecentReviewsPanel(): ReactElement {
 
   return (
     <>
-      {/* The panel's name, for the screen reader only: on screen the search field and the
-          rows say what this is, and a heading above them would be a label on a thing that is
-          already labelled. Through the primitive's own Title so the popup picks it up as its
-          accessible name without a second `aria-labelledby` to keep in sync. */}
       <DialogPrimitive.Title id={titleId} className="sr-only">
         Recent reviews
       </DialogPrimitive.Title>
@@ -268,9 +195,6 @@ function RecentReviewsPanel(): ReactElement {
           onKeyDown={onKeyDown}
           className="h-13 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-text-faint"
         />
-        {/* The count is of what is on screen, and says so when a filter is narrowing it —
-            "12 of 340" is the fact a reader typing into a search field wants; a bare "12"
-            leaves them wondering whether the rest were dropped or never existed. */}
         {phase === "loaded" && total > 0 && (
           <span className="shrink-0 text-xs tabular-nums text-text-faint">
             {reviews.length === total
@@ -316,18 +240,10 @@ function RecentReviewsPanel(): ReactElement {
           </div>
         )
       ) : (
-        // Not a spinner. The read is one directory listing and a few small parses — it
-        // resolves inside a frame or two on any real reviews folder — so a spinner would be a
-        // flash of anxiety, where an empty field of the right height is simply the panel
-        // before its rows land.
         <div className="min-h-40 flex-1" />
       )}
 
       <footer className="flex items-center justify-between gap-4 border-t border-foreground/10 px-4 py-2 text-xs text-text-faint">
-        {/* The directory, always — this panel is a view of one folder on disk, and a reader
-            who wants to go and look at it, or point a script at it, should not have to find
-            that out from the docs. Truncation is reported in the same breath, because "these
-            are your reviews" would otherwise be false. */}
         {undoOffered ? (
           <span className="flex min-w-0 text-text-muted">
             <ArchiveUndo placement="inline" />
@@ -355,11 +271,6 @@ function RecentReviewsPanel(): ReactElement {
   );
 }
 
-/** The three ways this list is empty, which are three different sentences. A filter that
- * matched nothing is the reader's own doing and needs no explanation beyond saying so; a
- * directory that would not open is a fault worth naming; a directory with nothing in it is the
- * ordinary state of a machine that has not been reviewed on yet, and gets the same answer the
- * start screen gives — ask your agent. */
 function EmptyRecents({
   query,
   total,
@@ -402,8 +313,6 @@ function EmptyRecents({
   );
 }
 
-/** One row of the picker: the shared two-line content (`RecentReviewLines`) in the box this
- * list needs it in — an absolutely placed listbox option, sized to the virtualizer's slot. */
 function RecentRow({
   id,
   review,
@@ -424,18 +333,12 @@ function RecentRow({
   onArchive: () => void;
 }): ReactElement {
   return (
-    // Not a <button>: focus stays in the filter field (see the module note), so this is an
-    // option in a listbox that the pointer can also click. `onMouseMove` rather than
-    // `onMouseEnter` — a list that scrolls under a stationary pointer fires enter events for
-    // rows the reader never moved to, and the cursor would jump away from their arrow keys.
     <div
       id={id}
       role="option"
       aria-selected={active}
       onMouseMove={onHover}
       onClick={onOpen}
-      // Height stated, not implied by the content: the virtualizer places rows by index times
-      // `ROW_PX`, so a row that lays out to anything else would drift from its own slot.
       style={{
         position: "absolute",
         top: 0,

@@ -6,9 +6,6 @@ type GitFailureTextProps = {
   failure: GitFailure;
 };
 
-/** gitFailureMessage, with the path carrying the sentence's ink so it reads as the
- * subject of it. Sans, like every other path in the app: mono is reserved for code —
- * the diff, a snippet, an inline `code` span — and a filesystem path is none of those. */
 export function GitFailureText({ failure }: GitFailureTextProps): ReactElement {
   if (failure.code === "notARepo") {
     return (

@@ -14,17 +14,11 @@ import {
 } from "./call";
 import type { GhVersion } from "../../../shared/github-posting";
 
-// What `client.ts` sends, turned into a gh call or refused, and gh's `--include` head read back.
-// The requests are the client's own — a capturing transport records exactly what it would hand
-// the gh transport — so the conversion is tested against the shapes it will meet, not against
-// hand-written ones. The argv for each call is held to a literal in `never-submit.test.ts`.
-
 const V2_106: GhVersion = { major: 2, minor: 106, patch: 1 };
 const V2_90: GhVersion = { major: 2, minor: 90, patch: 0 };
 
 const GH: GitHubAuth = { kind: "gh", login: "octocat" };
 
-/** Every request a client sends, through a transport that answers `answer`. */
 function capturing(answer: () => Response = () => jsonResponse("{}")): {
   transport: GitHubTransport;
   sent: { url: string; init: RequestInit }[];
@@ -121,7 +115,6 @@ describe("ghCallFor, on what client.ts sends", () => {
         call: { kind: "graphql", document: GRAPHQL.COMMENT_STATE, variables: { id: "PRRC_1" } },
       },
     ]);
-    // What gh reads on stdin is written from the call alone.
     const [made] = callsFor(sent);
     expect(made?.ok === true ? ghStdin(made.call) : null).toBe(
       JSON.stringify({ query: GRAPHQL.COMMENT_STATE, variables: { id: "PRRC_1" } }),
@@ -317,7 +310,6 @@ describe("the --include head", () => {
     const parser = createIncludeParser();
     const bytes = encode(`${HEAD}{}`);
     const reads = [...bytes].map((byte) => parser.push(Uint8Array.of(byte)));
-    // The head is whole at its last byte, the blank line's `\n`, and not one byte before.
     const first = reads.findIndex((read) => read.kind === "head");
     expect(first).toBe(HEAD.length - 1);
     expect(reads.slice(0, first).every((read) => read.kind === "more")).toBe(true);
