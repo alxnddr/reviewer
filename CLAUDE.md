@@ -1,779 +1,149 @@
 # CLAUDE.md
 
-Reviewer is a macOS Electron app for reading code reviews an agent wrote. `rvw`, a Stricli CLI bundled beside the app, has the agent write the review as a folder of small markdown files (`rvw init`, `rvw add`), proves every anchor places against the real diff, and seals it as a `.reviewer` folder the app renders as an ordered tour. The app also opens a `.reviewer.zip`. `README.md` is the user's view of that. This file is for whoever edits the code.
+Reviewer is a macOS Electron app for reading code reviews an agent wrote. `rvw`, a Stricli CLI shipped beside the app, has the agent write the review as a folder of markdown files, checks every anchor against the real diff, and seals it as a `.reviewer` folder or `.reviewer.zip` that the app opens. `README.md` is the user's view. This file is the rulebook for whoever edits the code.
 
-Every line in this repository was written by an agent and no human has read it. That is the
-operating constraint, not a disclaimer: there is no reviewer downstream to catch a convention you
-dropped, so a convention only counts if the compiler, a test, or a comment explaining *why*
-enforces it — in that order of preference. Prefer making a mistake impossible over writing down
-that it is a mistake.
+No human reads this code. A rule counts only when the compiler, lint, or a test holds it, so prefer making a mistake impossible over writing it down.
 
-## Comments and docs are not deliverables
+## How work is done
 
-The owner's rule since 2026-12-13, and it overrides anything below that asks for more. New code gets a comment only for a non-obvious why, in a line or two. No module-header essays, no design-record prose, and no README or CLAUDE.md update as part of a feature: this file changes only when a rule does. A comment or a doc is never briefed, reviewed or verified, and never costs a fix round; a wrong one is deleted or corrected inline.
+The owner's rules, since 2026-12-13. They override any skill or playbook that asks for more.
 
-Since 2026-12-14 the code carries no module headers, no JSDoc that restates a signature, and no history or pointers: a comment is at most two lines, only for a non-obvious why or a constraint forced by a tool we cannot change, and `scripts/check-comments.mjs` holds every file to that. Markdown is excluded from `oxfmt` (`.prettierignore`, which oxfmt reads by default along with `.gitignore`) because the formatter is non-idempotent on it.
+- **Comments and docs are not deliverables.** A comment is at most two lines, and only for a non-obvious why or a constraint forced by a tool we cannot change. No module headers, no JSDoc that restates a signature, no history, no pointers, no measurements. `scripts/check-comments.mjs` holds every file to this (since 2026-12-14). Never brief, review, or verify a comment or a doc, and never spend a fix round on one. Fix or delete a wrong one inline. A feature does not update `README.md` or this file. This file changes only when a rule changes.
+- **Verify the main flow in the built app once, at the end.** One independent check per feature, on the scenarios a reader will hit. A checker runs only the tests its change touches. The full gate runs once, on the branch that lands.
+- **Make a fix of about ten lines or fewer inline.** No author round, no verifier round.
+- **List a rare edge case as a known limit.** Fix it only when it breaks the main flow, loses data, or touches a guarantee below.
+- **Stop after two fix rounds.** Land what works, state the limit, and ask whether more is worth it.
+- **Fix a side bug to the report and no further.** List siblings and polish, don't chase them.
+- **Run one adversarial review of the whole diff near the end.** Fix what breaks behaviour a reader will hit.
 
-## How work is done here
+## Code shape
 
-The owner's rules since 2026-12-13, after a feature built in three passes spent most of a day in fix-and-recheck rounds. They override a skill or playbook that asks for more.
+`oxlint` holds these limits (`.oxlintrc.json`). Never silence a rule to pass. Split the file or the function.
 
-- **Verify the main flow in the built app, once, at the end.** One independent check per feature on the scenarios a reader will hit, not one per unit and one per fix. A checker runs only the tests its change touches; `bun run check`, `bun run test`, `bun run build` and `bun run check:bundle` run once, at the end, on the branch that lands.
-- **A fix of about ten lines or fewer is made inline** by the session running the work: no author round, no verifier round.
-- **A rare edge case is a listed known limit, not a fix round,** unless it breaks the main flow, loses data or touches a guarantee the build holds (never-submit, no credentials in `rvw`, the window's security).
-- **Two fix rounds, then stop:** land what works, state the limit, ask whether it is worth more.
-- **A side bug is fixed to the report and no further.** Siblings and polish are listed, not chased.
-- **One adversarial review of the whole diff near the end stays.** Fix what breaks behaviour a reader will hit.
+- A file has at most 400 code lines. Tests and fixtures get 800.
+- A function has at most 100 code lines, a cyclomatic complexity of at most 15 (a `switch` counts once), at most 4 parameters (pass an options object instead), and nesting at most 4 deep.
+- No nested ternaries, no trailing comments, no `TODO` or `FIXME`, no `any`, no `@ts-ignore`, no import cycles.
+- `scripts/`, `src/renderer/src/dev/`, `src/main/github/never-submit.test.ts`, and `cli/no-github-credentials.test.ts` have no size limits. Test files and the zustand slice creators under `src/renderer/src/stores/` have no function-length limit.
 
-## Layout, and who may import what
+## Layout
 
 | Path | What it is |
 |---|---|
-| `src/shared/` | The domain: zod contracts and pure functions. Renderer-safe, **node-free**. |
-| `src/shared/node/` | The node half of shared — spawn argv, env hardening, `~/.rvw` paths, the ssh host alias lookup. Main + CLI only. |
-| `src/shared/review-files/` | The review folder's pure core: the name grammar, front matter, the reader and the writer, the digest's input. Node-free, so it is in `tsconfig.shared.json` too. |
-| `src/shared/node/review-store/` | The node shells around that core: the folder walk and the zip reader under one set of caps, the sealed writers, and `loadReview`, the one open of every kind of review. Main + CLI. |
-| `src/main/` | The Electron main process: window, menu, IPC handlers, git, the session/settings/progress stores. |
-| `src/main/pull-request/` | Review Pull Request…: find a checkout, fetch the PR into it with the reader's own git credentials, give it a worktree; and write the PR's history, the file an agent reads before a re-review (`history.ts`). Only `handlers.ts` imports Electron. |
-| `src/main/github/` | The one boundary to GitHub, reached only through the reader's own `gh` (`gh/`). The review queue, the PR reads and activity, a PR's conversation for its history (`conversation.ts`), the diff check, who a call is made as (`connection.ts`), posting pending comments. Only `handlers.ts` imports Electron at runtime. |
-| `src/preload/` | The sandboxed bridge. Bundles `shared/ipc.ts` and nothing heavier. |
-| `src/renderer/src/` | The React app: `components/`, `lib/` (pure helpers + hooks), `stores/` (zustand), `dev/` (the preview harness). |
-| `src/tools/` | Review tooling that is pure and I/O-free: schema emission, validation, artifact assembly, coverage. Shared by the CLI *and* the renderer. |
-| `cli/` | `rvw`: the Stricli app, its fourteen verbs (`add` takes five second words), and the effectful shell around them. `cli/commands/` holds one file per verb. |
-| `design/` | The palette. `globals.css` is consumed; the rest is provenance — see `design/README.md`. |
-| `skills/` | The agent-facing review skill `rvw skills` points at. Shipped as `extraResources`. |
-| `scripts/` | `reset-state.mjs` (back to a first launch), `gen-icon.mjs`, `check-package.mjs` (asserts on the packaged artifact), `check-bundle.mjs` (asserts on the built renderer), `build-cli.mjs` (`build:cli`: the single-file `dist/rvw.js`, with reladraw's icon search tags and mermaid's layout engines left out, whitespace- and syntax-minified, and failed over 6.5 MB — its header says why), `pack-cli.mjs` + `install-cli.sh` (`rvw` without the app, for Linux), `app-drive.mjs` (the built app driven through named scenarios), `preview-shots.mjs` (screenshots of the browser preview's scenes). |
+| `src/shared/` | The domain: zod contracts and pure functions. Node-free, safe for the renderer. |
+| `src/shared/node/` | The node half of shared: spawn argv, env hardening, `~/.rvw` paths, the ssh host lookup. Main and CLI only. |
+| `src/shared/review-files/` | The review folder's pure core: name grammar, front matter, reader, writer, digest input. Node-free. |
+| `src/shared/node/review-store/` | Folder walk, zip reader, and sealed writers under one set of caps. `loadReview` is the one open of every kind of review. |
+| `src/main/` | Electron main: window, menu, IPC handlers, git, the stores main persists. |
+| `src/main/github/` | The one boundary to GitHub, reached only through the reader's `gh`. Only `handlers.ts` imports Electron. |
+| `src/main/pull-request/` | Review Pull Request: fetch a pull request into its own worktree, and write its history file for the agent. |
+| `src/main/agent-command/` | Runs the reader's confirmed command when they press Review. |
+| `src/main/queue-watch/` | The background check of the review queue, and Review automatically. |
+| `src/main/local-branches/` | The reader's recent branches under their projects folders. |
+| `src/preload/` | The sandboxed bridge. |
+| `src/renderer/src/` | The React app: `components/`, `lib/` (pure helpers and hooks), `stores/` (zustand), `dev/` (the preview harness). |
+| `src/tools/` | Pure, I/O-free review tooling shared by the CLI and the renderer: schemas, the validator, coverage. |
+| `cli/` | `rvw`. `cli/app.ts` is the route map, `cli/index.ts` binds it to the process, `cli/commands/` holds one file per verb. |
+| `skills/` | The review skill agents follow, shipped with the app. |
+| `design/globals.css` | The palette, edited by hand. |
+| `scripts/` | The CLI build, the bundle, package, and comment checks, and the app driver. |
 
-The edges that actually exist, and are the ones to keep:
+### Import boundaries
 
-- **renderer → `src/shared/` (never `src/shared/node/`) and `src/tools/`.** `lib/coverage.ts` and
-  `lib/overview.ts` import `tools/review-coverage`, which is why `src/tools/**` is in the web
-  project too. Nothing in the renderer imports main, preload internals, or `cli/`.
-- **main → `src/shared/` including `src/shared/node/`.**
-- **preload → `src/shared/ipc.ts` only,** and that module takes `IpcContract` from
-  `ipc-schemas.ts` with `import type` so it erases. The sandboxed preload must not pull zod in.
-- **cli → `src/shared/`, `src/shared/node/`, `src/tools/`,** plus exactly one main file:
-  `src/main/review/guard.ts`, imported only by `cli/exit-gate.test.ts`, whose claim is that the
-  *app's* importer accepts what the CLI emits.
-- **Nothing imports the renderer.**
+- The renderer imports `src/shared/` (never `src/shared/node/`) and `src/tools/`. It never imports main, preload internals, or `cli/`.
+- Main imports `src/shared/`, including `src/shared/node/`.
+- Preload imports only `src/shared/ipc.ts`, which takes its contract with `import type` so zod stays out of the sandbox.
+- The CLI imports `src/shared/`, `src/shared/node/`, `src/tools/`, and one main file, `src/main/review/guard.ts`, from `cli/exit-gate.test.ts` only.
+- Nothing imports the renderer.
 
-### What enforces it
+Four tsconfig projects enforce this at typecheck time. Before you add a directory, decide which project owns it.
 
-Four tsconfig projects, all with the same strictness flags. They are the enforcement, not
-documentation of it — the first three below are `composite`, so an import across a boundary is
-`TS6307` ("not listed within the file list of project") at typecheck time rather than a Vite build
-error or a runtime crash in the window.
-
-- `tsconfig.node.json` — main + preload + shared, plus the root `electron.vite.config.*` and
-  `vitest.config.*`, which have to be typechecked somewhere.
-- `tsconfig.web.json` — renderer + shared + tools (and `src/preload/*.d.ts`, which is the `Window`
-  augmentation, not preload code), with everything under `src/shared/node/` **excluded**. That
-  exclusion is one direction of the boundary.
-- `tsconfig.shared.json` — everything under `src/shared/` except `node/` and the tests, with
-  `"types": []`. Deliberately *not* composite — it needs no project graph, because its check is
-  the empty `types`: dropping `@types/node` is the other direction of the boundary, so a stray
-  `import { join } from "node:path"` in renderer-bound shared code becomes `TS2591` instead of
-  prose nobody runs.
-- `tsconfig.tools.json` — `cli/` + `src/tools/` + shared + that one guard file.
-
-`tsconfig.json` is the editor's solution file and references the first three (not `shared`, which
-is a boundary check, not a program to get IntelliSense from). `bun run typecheck` runs `tsgo`
-(`@typescript/native-preview`) over all four; `typecheck:slow` is the same under real `tsc`.
-
-If you add a directory, decide which project owns it before writing code in it.
+- `tsconfig.node.json` covers main, preload, shared, and the root configs.
+- `tsconfig.web.json` covers the renderer, shared, and tools, and excludes `src/shared/node/`, so an import of it is `TS6307`.
+- `tsconfig.shared.json` covers `src/shared/` without `node/` and tests, with `"types": []`, so a node import there is `TS2591`.
+- `tsconfig.tools.json` covers `cli/`, `src/tools/`, shared, and `src/main/review/guard.ts`.
 
 ## Conventions
 
-**zod at every boundary, in both directions.** Disk, IPC, the CLI's stdin, `argv` — everything
-untrusted is parsed, never trusted. `src/shared/ipc-schemas.ts` is one row per channel and the only
-place a channel is paired with its payload shapes, which are declared beside their domain
-(`review-ipc.ts`, `pull-request-ipc.ts`, `github-ipc.ts`, `github-posting.ts`, …): main validates
-with those schemas and the renderer's types are `z.infer` of the same objects, so the checks
-performed and the types compiled against are one declaration. Responses are validated too, which is
-the half most typed-IPC libraries skip. Import style is zod v4's `import * as z from "zod"`
-everywhere; `rvw schema` derives its JSON Schemas from the same zod objects via `z.toJSONSchema` (`tools/review-schema.ts`): the review folder's (`review.json`'s two forms and each file kind's front matter, off `review-files/`). `review-schema.test.ts` runs them through Ajv against the readers, so the published shape cannot drift from the enforced one.
+- **zod at every boundary, in both directions.** Parse disk, IPC, stdin, and argv. `src/shared/ipc-schemas.ts` pairs each channel with its request and response schemas. Main validates both, and the renderer's types are `z.infer` of the same schemas. `src/main/ipc-registry.ts` is the only place a payload is trusted. Import zod as `import * as z from "zod"`.
+- **Reviews are strict to write and tolerant to read.** `rvw add`, `check`, and `emit` refuse an unknown key or file. Every reader in the app goes through `loadReview(path, "tolerant")`, which drops and names what it left out. Never drop a key silently.
+- **Text in a review is bytes.** A carriage return or byte order mark is refused, never normalized, because fingerprints hash the bytes. Writes go to a temp sibling and are renamed into place.
+- **Close every union so a new variant breaks the build.** End with `return assertNever(x)` (`src/shared/assert.ts`), or write a value-returning `switch` with no `default`. Never replace one with a lookup object, and never add a fallback `default`. `src/shared/markdown.ts` walks mdast's open union and is the one exception.
+- **Boundaries return typed results, never throw.** A boundary answers `{ ok: true, … } | { ok: false, … }`. Failure codes cross the wire, and the sentence a human reads is composed where it is shown. Normalize a caught `unknown` only with `errorMessage` and `errnoCode` from `src/shared/errors.ts`. No GitHub `message` text and no `gh` stderr reaches a failure. git's `remoteFailed` is the one failure that carries text, one scrubbed line of the remote's stderr. Don't add a second.
+- **Pure core, effectful shell.** The pure half takes its inputs as arguments, including `now` and the process surface (`LocalContext` in `cli/context.ts`). Inject effects, such as a transport or a deps object, instead of mocking. When something is hard to test, move the decision into the pure half.
+- **Persist inputs, re-derive everything else.** A session stores refs and SHAs, not the log or the patch. A comment stores its authored anchor, not its placed line.
 
-**A review is strict to write and tolerant to read.** `rvw add`, `rvw check` and `rvw emit` read a draft strictly, so a key or file the review has no place for is refused: the author is the one party who can fix a typo. The app's readers (the open, the start screen's `summarizeArtifact`, the pull request history, all through `loadReview(path, "tolerant")`) read a folder or zip through the folder reader's tolerant mode instead, which drops and names an unknown key or file, and counts a whole-file range it left out. What was left out rides on the session's `ReviewOrigin` (`leftOut`, absent when nothing was) to one line the reader meets on opening (`components/LeftOutLine.tsx`): on the Summary page the review opens on, under the change's facts, or, for a review with no overview, at the head of the rail in the page rows' slot. `lib/left-out.ts`'s `leftOutAt` is the one decision of where, and every surface that could draw the line asks it. A new reader of reviews goes through the tolerant mode and never drops a key silently. Anything but an unknown key still fails the open, and so does a `review.json` nested more than `MAX_DOCUMENT_DEPTH` (100) levels deep, checked with a loop before zod recurses (`parseJsonDocument`).
+### Renderer
 
-**Discriminated unions, closed so a new variant breaks the build.** Two forms, both compile-time,
-and which one a site uses is not arbitrary:
+- `@/` resolves to `src/renderer/src` and nothing else, so an import of `src/shared/` is always a relative path.
+- Find a DOM node by id with `getElementById`, never `querySelector("#" + id)`. Ids are data, and a `:` in a selector throws.
+- Pass render props to `CodeView` by name. An inline arrow rebuilds every portal on every render.
+- The review store's slices never import each other. Cross-slice work goes through `get()`. Only `navigate` and `travelTo` in `src/renderer/src/stores/review/slice.ts` write the location. The other stores never read each other. Pass what one needs as an argument. No immer, which breaks the setters' referential no-op guards.
+- A new setting is one key in `src/shared/settings.ts` and one row in `src/renderer/src/lib/settings-catalog.ts`. Store only the reader's choices, so a reset removes the key.
+- Reach mermaid and reladraw only through one dynamic `import()` each. `dangerouslySetInnerHTML` appears only in `src/renderer/src/components/MermaidDiagram.tsx`. Never add `rehype-raw`.
+- Prose links only what main will open (`src/shared/external-url.ts`) and draws no remote image.
+- The app never writes a comment's `postable`. It only lets the reader refine one the agent wrote.
+- `src/renderer/src/lib/shortcuts.ts` is the key vocabulary. A chord that must fire inside a text field or under a modal is a menu accelerator in `src/main/menu.ts`.
 
-- `return assertNever(x)` (`src/shared/assert.ts`) as the last arm — `DiffScreen.tsx`,
-  `lib/git-failure-message.ts`, `lib/github-failure-message.ts`, `lib/selection.ts`,
-  `main/git/ops.ts`, `shared/diff/patch.ts`, `cli/coverage-report.ts`. The same trick closes an
-  `if`/`else if` chain (`shared/diff/walk.ts`).
-- A value-returning `switch` with *no* `default:` at all, where `noImplicitReturns` (on in every
-  project via `@electron-toolkit/tsconfig`) makes an unhandled variant a compile error on its own:
-  `tools/review-validator.ts`'s `describeProblem`, `lib/selection.ts`'s brush reducer.
+### Main
 
-Either way, don't replace such a switch with a lookup object, and don't add a `default:` that
-returns a fallback — the build-breakage is exactly the property being bought. The one deliberate
-exception is `shared/markdown.ts`, which walks mdast's open node union and must have a default.
-(`switch (event.key)` in the keyboard handlers is not one of these: that is an open string set.)
+- One `electron-store` (`src/main/store.ts`) holds app-level state. Sessions (`src/main/sessions.ts`) and read progress (`src/main/review/progress.ts`) stay separate on purpose.
+- git runs only through `src/main/git/runner.ts`: argv only, a subcommand from its list, a byte cap, and a timeout. A pull request's tree always runs under `UNTRUSTED_TREE_CONFIG`. The pull request flow never touches the reader's checkout.
+- The app and the CLI share `DIFF_CONFIG` from `src/shared/node/git-diff.ts`, so their patches match byte for byte. Anchors depend on it.
+- `src/main/external-links.ts` opens https only. `src/main/open-in-editor.ts` opens only editor schemes, on a path inside the checkout. Don't widen either to serve the other.
 
-**Typed failure objects, not thrown errors, at boundaries.** A boundary answers
-`{ ok: true; … } | { ok: false; … }` rather than throwing: `GitRunResult`, `GitResult`,
-`ReviewOpenResponse`, `PullRequestResult`, `GitHubResult`,
-`GitHubPullRequestActivityResponse`, `GitHubQueueResponse`, `GitHubPostAnswer`, `PullRequestHistoryResponse`, `RangeResult`,
-`CoverageResult`, `EmitResult`, `SkillsResult`, `DocumentParse`, and the review store's `ReviewLoad`, `ReviewWrite` and `ReviewFilesRead` (whose failures are `ReviewSourceFailure` codes, or located `ReviewFileProblem`s). The failure payload is *not* uniform, so read the
-type before assuming — the git, GitHub and IPC ones carry a `code` the caller switches on
-(`GitRunFailure`, `GitFailure`, `ReviewOpenFailure`, `PullRequestFailure` — which carries a whole
-`GitFailure` in its `git` arm — `GitHubFailure`, whose `noToken` is gh not signed in, and
-`GitHubPostFailure`, which extends it), `PullRequestHistoryFailure` (`writeFailed`, `unexpected`: a GitHub that could not be
-asked is no failure of the history, which says so in the file), and the renderer's `RefetchFailure`
-(`stores/pull-request.ts`: the flow's `PullRequestFailure`, or `noCheckout`) the same way.
-`RangeResult` carries a `CliError`, `CoverageResult` a bare string tag, `EmitResult` a list of
-`ValidationProblem`s, `SkillsResult` a message, `DocumentParse` a line, a column and the
-parser's sentence. A caught `unknown` is normalized once, by
-`errorMessage` / `errnoCode` in `src/shared/errors.ts` — don't grow a sixth private errno sniff.
-Failure *codes* cross the wire; the sentence a human reads is composed at the edge that shows it
-(`lib/git-failure-message.ts`, `lib/review-open-failure-message.ts`,
-`lib/pull-request-failure-message.ts` with `refetchFailureMessage`,
-`lib/github-failure-message.ts`, `lib/github-connection.ts` for each
-state of the reader's `gh`, `cli/errors.ts`). The `gh` path adds no code: a request `gh/call.ts`
-refuses to turn into a command line (`GhRefusal`), or a `gh` that wrote no answer, is a throw
-inside the transport, because a `GitHubTransport` is `fetch`-shaped, and the client reads any
-transport throw as `network`. No GitHub `message` text ever reaches a failure, and `gh`'s stderr
-is never read; GraphQL errors are mapped by `type`. The one
-deliberate exception to "codes, not text" is git's `remoteFailed`, which carries one line of the
-remote's stderr: a local git failure is the app's business and a code says all a reader can act
-on, but a remote's is open-ended — a proxy, TLS interception, an org enforcing SAML SSO — and its
-own sentence is the only actionable thing there is. Main chooses and scrubs that line
-(`remoteFailureDetail`: control and bidi characters stripped, URL credentials redacted, capped);
-`shared/git.ts` states the exception on `GitFailure`. Don't add a second.
+### CLI
 
-**Pure core, effectful shell.** Stated in the headers of `src/tools/*`, `cli/app.ts`, `cli/index.ts`
-and most of `renderer/lib/`. The pure half takes its inputs as arguments — including `now`
-(`relative-time.ts`) and the process surface (`cli/context.ts`'s `LocalContext`) — so it is testable
-without mutating a global, spawning git, or building a temp repo. Where the core needs an effect,
-the effect is injected: the GitHub client's `GitHubTransport` (`gh`'s), `PullRequestDeps` for the PR flow (ssh's answer for a host alias among them), so each runs
-under plain node with no Electron; the gate's `ValidationDeps` (`tools/review-validator.ts`), the diagram drawers `cli/diagrams.ts` hands in because a library `src/tools/` imported would ride into the window's entry chunk, and the read of a file at the review's head `cli/head-files.ts` hands in because the gate never spawns git. The shell owns
-spawning, reading, writing and the exit code. When something is hard to test, the answer here has
-always been to move the decision into the pure half rather than to add a mocking layer.
+- The exit code is 0 (ready), 1 (review problems), or 2 (cannot run), and nothing else. Advice is a warning on stderr or in `--json` and never moves the exit code. Set `process.exitCode`. Never call `process.exit()`, which drops buffered stdout on a pipe.
+- Read stdin through `readStdinUnlessIdle` in `cli/context.ts`, never with one `readFileSync(0)`.
+- Keep the shebang `#!/usr/bin/env node`. With a `bun` shebang, `bun build` emits a bundle that only bun runs.
+- Pass someone else's text through `shownField` or `shownBlock` (`cli/shown-text.ts`) before printing it. `--json` stays exact, on one line.
+- Draft conveniences compile away in the gate. The artifact schema does not grow for authoring ease.
+- After you edit `cli/`, run `bun run build:cli`. The installed `rvw` runs `dist/rvw.js`.
 
-**Persist inputs, re-derive everything else.** A session stores refs and a commit selection anchored
-to SHAs; the log, the branch list and the patch are re-derived from git on load, so the diff
-reflects the repo now. A comment's authored anchor is persisted; its placed line is recomputed.
-`src/shared/session.ts` states it on the `Session` schema, and `src/shared/review.ts` cites it
-back by name as "the session.ts inputs-not-derived precedent".
+## Guarantees the build holds
 
-**The app submits a review only on the reader's press, and the build holds it.** Posting puts comments on a PR as
-*pending* review comments, which only the reader sees until they submit: on GitHub, or with Submit in the Post to GitHub sheet's submit panel (Comment, Approve or Request changes, `posting.ts`'s `submit`; the owner reversed the old never-submit rule on 2026-12-14). The
-reader's `gh`, signed in with `repo` scope, can do anything the reader can. So the
-guarantee is code. `main/github/client.ts` can POST exactly one thing: a `GraphqlDocument` — a
-literal union of the constants in `graphql-documents.ts`, which no other string satisfies — to a
-hard-coded `/graphql`. Those constants hold four mutations: start a
-pending review (no `event`), add a thread to it, delete a pending comment, and `SUBMIT_REVIEW`, the one that publishes, whose event values (`SUBMIT_AS`) and `event` key appear nowhere else (test (AE)). Every other document is
-a query named in the test's `READ_ONLY_DOCUMENTS` — `PENDING_REVIEW`, `COMMENT_STATE`,
-`POSTED_REVIEWS`, `PULL_REQUEST_ACTIVITY`, `REVIEW_QUEUE`, `PULL_REQUEST_CONVERSATION` — reading only `repository`, `node`,
-`nodes` and `search`. `search` was admitted last, for the review queue (`queue.ts`): a read of the
-same pull requests the others reach, in one request where the other three roots needed a REST
-search and then one read per row; no mutation rule moved, and `viewer` is still refused (test
-(AB) holds both).
-`main/github/never-submit.test.ts` holds this against the source, reading string literals off the
-TypeScript AST: no submit mutation, `event` key or event value anywhere in non-test files under
-`src/main/`, `src/preload/` or `src/shared/`; outside `client.ts` no request body and no other way
-onto the network (no `fetch`, `XMLHttpRequest`, `WebSocket` or `EventSource` by any spelling, and
-the global object named only by `network-globals.ts`, `index.ts`'s first import, which deletes
-those four before anything else in main runs); outside `graphql-documents.ts` no string containing `mutation`; each mutation's
-input keys whitelisted. The documents are pinned in the test by name and by a SHA-256 of the
-text sent, held to plain GraphQL (no `#` comment, no string, no fragment, one operation) and
-read token by token, so a mutation's fields and input keys come from its structure; each is
-one literal with no escape. Both senders also check the document at runtime (`isGraphqlDocument`),
-because a value typed `any` satisfies any type. Its fourth rule keeps the types and the scan from
-being walked round: under `src/main/github/` no type assertion or type predicate but the three it
-names; nowhere a value asserted to `GraphqlDocument`, `GhCall`, `never` or `any`; every import
-of any form takes a string literal, resolved by TypeScript's own module resolution (one that
-resolves to nothing fails), to a repository file, a builtin on `ALLOWED_BUILTINS` or a package on
-`ALLOWED_PACKAGES`, each with its reason (no `http`, `https`, `net`, `tls`, `dns`, `module`, `vm`,
-`worker_threads`, `cluster`, `inspector`); `createRequire`, `process.binding`,
-`getBuiltinModule`, `dlopen`, `eval`, `new Function`, `.constructor` and `utilityProcess` are not
-used; no write to `process.env`; git runs only a subcommand from `git/runner.ts`'s
-`GIT_SUBCOMMANDS` (by type and at run time, each with its reason in the test) and `-c` only as
-`DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG`; and none of git's spellings of "run this program" (an
-alias, `core.sshCommand`, `--upload-pack`, `--exec-path`, `ext::`, a credential helper,
-`GIT_CONFIG_PARAMETERS` and kin), nor a `-c` outside `shared/node/git-diff.ts` and `git/runner.ts`.
-Only `index.ts` builds a client; nothing in main writes a member of a global or an import, reaches `Reflect`, `Proxy`, a prototype
-or a descriptor, or imports an Electron value off `ELECTRON_EXPORTS` (no `session`, `protocol`,
-`netLog`; `Notification` and `powerMonitor` are on it for the background check, each with its reason) or reaches `webRequest`, a proxy, a certificate handler or a `WebContents`' `session`;
-Its fifth rule holds the `gh` path, where the claim is about command lines: the app can hand `gh`
-the four argv shapes `gh/call.ts`'s `ghArgv` writes for a `GhCall` — `--version`, one `auth status
---json hosts`, a `GET` of an `ApiPath` after `--`, and one `POST` to `graphql` whose body comes in
-on stdin — and no other bytes. The compiler holds most of it: a `GhCall` carries a brand only
-`call.ts` can mint (`GH_VERSION`, `GH_AUTH_STATUS`, `ghCallFor`, which admits a POST only of one of
-the documents above); a GraphQL call carries its document and variables, and only `ghStdin` writes
-what gh reads; and the runner is not on the `Gh` object — only `Gh.transport` is, which takes what
-`client.ts` sends. The test holds the rest: `ghArgv` compared to a literal per kind; `gh/gh.ts`'s
-one spawn passes `[...ghArgv(call)]`; the modules that could run another program are imported, for
-more than their types, only where its `RESTRICTED_MODULES` says (`git/process-runner.ts`, the
-engine, which takes a launcher and no program, only by `git/runner.ts`, which hands it the one
-spawn of `git`; `createGh` only by the test fixture, and `index.ts` only `createReaderGh`;
-`gh/shell-env.ts` only by `gh/gh.ts`; `agent-command/shell.ts` only by `agent-command/runner.ts`); `child_process` is imported, for more than its types, only
-by the seven files in its `SPAWN_SHAPES` (`git/runner.ts`, `cli-install.ts`, `pull-request/ssh.ts`,
-`shared/node/ssh-host.ts`, `gh/gh.ts`, `gh/shell-env.ts`, `agent-command/shell.ts`), and each spawn there is held to its
-program and its argv exactly; `gh`'s flags, long and short, are string literals only in
-`gh/call.ts`; and nothing under
-`src/` names `gh auth token`, `--show-token`, `--with-token`, `hosts.yml`, `oauth_token`, a token
-variable (`GH_TOKEN`, `GITHUB_TOKEN` and the two Enterprise ones), or a `gh api` flag that has gh
-build a body or a request of its own (`--field`, `--raw-field`, `--paginate`, `--slurp`, `--jq`,
-`--template`, `--cache`, `--preview`). Each rule has a planted sample it must refuse, the ones a
-review found its way round among them, and the ones the compiler refuses are type-checked there
-and must fail to compile.
-The reader's command is the one spawn that starts a program the reader named: its program is their login shell, held by expression like the probe's, its argv `-ilc`, a script from `agent-command/shell.ts`'s `SCRIPTS`, a module-private table of string literals that only the one spawn's script slot reads (a `ShellScript` is a key of it, and the scan holds the table: literals only, not exported, no getter, spread or computed key, one reader), a constant `$0`, and then the program and arguments main read from the line the reader confirmed (`shared/agent-command.ts`'s `argvOf`); no shell parses a word of the reader's or of a pull request's, whose text reaches the program only as an argument or an environment variable.
-What is held by construction: the documents `client.ts` can POST, the
-`GhCall`s, git's subcommands and `-c` sets, and each spawn's program. By allow-list, each as narrow
-as its reasons: the modules main loads, the files that spawn and their argv, who imports the
-restricted modules. By a digest: each document's text, so what remains there is
-an author who edits a document and its pin together. By no reading of the source: an author who
-edits the test too;
-what `gh` and git do with what they are handed (gh signs whatever it is asked; git runs what a
-repository's configuration or a file on disk tells it, narrowed only by the runtime pins); a
-member read by a computed key off an alias of a global or off an Electron object (a `WebContents`'
-session, whose `webRequest` sees what `net` sends); and a value built at run time and passed in an
-allowed argv slot.
-`cli/no-github-credentials.test.ts` holds the other side, so `rvw` has no network surface and
-nothing an agent can make it do talks to GitHub. Over its import graph from `cli/index.ts`,
-resolved by TypeScript: no network global by any spelling, no read of `navigator`, `Bun`, `Deno`,
-`globalThis`, `global`, or an undeclared `window`/`self`, nothing that runs a string or loads by a
-value, and builtins and packages from two lists with reasons (no `http`, `https`, `net`, `tls`,
-`dns`, `module`, `vm`, `worker_threads`); every spawn is its module's one shape — `git` only in
-`cli/git.ts`'s helper, which admits a subcommand from `CLI_GIT_SUBCOMMANDS` (local reads; no
-`credential`, no `config` but `--get branch.<name>.merge`) by type and at run time, `ssh -G` and
-`open`; no string names `credential`, `askpass` or a git spelling of "run this program", and `-c`,
-`-u`, `--exec-path`, `--config-env` appear only in `DIFF_CONFIG`. Over the shipped `dist/rvw.js`:
-the modules it loads at run time and the free globals it reads are exactly two counted lists,
-read with the binder, which minification cannot rename; and it names no `api.github.com`, token
-variable, `gh` command line or `graphql`. That the bundle took no `src/main/` module is held at build time instead: `scripts/build-cli.mjs` reads its own `metafile` inputs and refuses the bundle, because minification strips the module-path comments a test could read. What it does not hold: a list's
-entries are trusted for their reasons; git and ssh run what the repository or the reader's
-configuration tells them (a hook, `core.fsmonitor`, a promisor remote, `Match exec`); and the
-environment `rvw` inherits is the agent's. Never add a fifth mutation, or a fifth `GhCall` kind, without reading
-`never-submit.test.ts`'s header, nor a spawn to `rvw` without reading this one's.
+Read the named test before you change anything it covers, and never weaken a rule to make a change pass.
 
-## The review folder
-
-A review is stored as a folder (format 2): `review.json` (written by rvw only: the range, and either a draft's `pinned` commits or a sealed review's `reviewedHead` and `digest`), `review.md` (front matter `title`, `verdict`, `because`, `about`; its text is the overview body), `layers/NNN-slug.md` (or `layers/NNN-slug/index.md` with its children beside it; front matter `label`, `summary`, `skim`, `ranges`; its text is the description), `findings/NNN-slug.md` (front matter `at`, `severity`, `tag`; its text is the body) with optional `NNN-slug.evidence.md` and `NNN-slug.postable.md` beside it, and `patch.diff` when the diff is embedded. The numeric prefix is the order, the slug is for people, and neither is content. `ReviewArtifact` stays the in-memory model and the definition of a review: the folder is one more way to store it, as JSON was, and `src/shared/review-files/round-trip.test.ts` fails on a schema field the folder has no place for.
-
-`src/shared/review-files/` is the pure core, node-free and reading no disk. `names.ts` is the closed name grammar (`classifyPath`: anything else is an unknown file, refused when authoring and dropped and named when reading; dotfiles and `__MACOSX/` ignored), the numbering (`numberedNames`, `appendedNames`, `slotAfter`) and the one id lookup (`lookupId`). `front-matter.ts` reads front matter with the `yaml` package under the failsafe schema, so every value is the string written, and refuses comments, anchors, aliases, tags, document markers and duplicate keys. `text.ts` holds the text rules: one final newline dropped and written back, a carriage return or a byte order mark refused rather than normalized, because normalizing would change the bytes a comment's fingerprint hashes; `patch.diff` is bytes and never trimmed. `read.ts`'s `readReviewFiles` and `reviewFromFiles` read a draft or a sealed folder, strict (authoring: every problem refused) or tolerant (opening: unknown keys and files dropped and named on `leftOut`), with a `FileLocations` map from each field's zod dot path to its file and line, so the gate's problems are printed as `<file>:<line>:<column>` (`cli/located.ts`). `write.ts`'s `filesOfArtifact` is deterministic and byte-stable. `digest.ts`'s `digestInput` is the canonical byte sequence of every file but `review.json`, hashed in the node shells (`review-store/write.ts`'s `digestOf`), so a folder and its zip have one digest. `review-json.ts` holds the two forms of `review.json`; a higher `format` is refused as made by a newer Reviewer. `src/shared/review-kind.ts` (`ReviewKind`, `reviewKindOf`, `reviewSuffix`) names the two kinds by suffix and is node-free so the renderer can use it.
-
-`src/shared/node/review-store/` is the node half. `read.ts`'s `loadReview(path, mode)` is the one open of every kind: the kind by name, then `stat` and `realpath`, then the disk must agree with the kind, then the read under the caps in `limits.ts` (32 MiB, 10,000 entries, `MAX_LAYER_DEPTH + 1` folders, checked before anything is read or recursed). The artifact path itself may be a symlink, followed and keyed by its real path; any symlink inside a folder or a zip is refused, and a file swapped mid-walk is `changedWhileReading`. `zip.ts` parses the central directory by hand, checks every local header against it, and refuses overlap, bytes no record accounts for (`strayBytes`: the local regions must tile the file from byte 0 to the central directory, and the directory must run exactly to the end record, because two zips concatenated read here by the last end record while `unzip` extracts the first), encryption, links, malformed names (the core refuses the rest of what the grammar does not read), and two spellings of one file or folder on a Mac's volume anywhere in a path (`sameFileKey` over every folder a name implies; the folder walk refuses two names in one folder that fold together). It uses `fflate/browser` only to inflate (with a running cap) and to write; its CRC-32 is a table, because `zlib.crc32` needs a newer node than `rvw` may run under. `write.ts`'s `sealedFiles`, `writeReviewFolder` and `writeReviewZip` write to a dot-named temp sibling and rename it into place, refuse an existing destination, and refuse before touching the disk what the reader would refuse (`writeRefusal`); a zip is deterministic (sorted entries, one top folder, a fixed 1980 mtime).
-
-A `.reviewer.json` is no longer a review: `rvw` refuses one as a path (exit 2) and the app as `wrongExtension`. The folder and its zip are the only forms.
-
-## The renderer
-
-The review store is ten zustand slices under `stores/review/`, composed by `stores/review.ts`,
-whose header is the map. The rules that keep it a tree rather than a mesh:
-
-- No slice imports another slice or reads another's state directly. Cross-slice work goes through
-  `get()` — `get().syncSessions()`, `get().scheduleSessionWriteBack()`.
-- Every arrow points *down* at the shared shape: `slice.ts` (`SessionSlice`, `setSlice`,
-  `withSlice`, and the one way the location moves — `navigate`/`travelTo` → `moveSlice`), `slice-factory.ts` (the one slice literal there is), `state.ts` (`ReviewState`),
-  `tab-strip.ts`, `effects.ts` (the three git errands).
-- What belongs to no session is not a slice. `stores/pull-request.ts` is Review Pull Request…'s
-  dialog — the checkout found, the base, the worktree made — which happens before the
-  agent has written the review that will become a session, and beside it the Summary's Fetch new
-  commits (`refetch`), which runs the same flow. `stores/github.ts` is main's *description* of how
-  it reaches GitHub: the reader's `gh` as `GitHubStatus` (not installed, too old, signed out,
-  connected as a login, or an exposed run), never its path, version or token. `stores/pull-request-facts.ts` is what GitHub says about the
-  pull requests the open reviews are of — `info` (title, state, author, branches), `activity`
-  (checks, reviewers, threads, closing issues), and a compare per pull request and pair of
-  commits — kept by pull request, because two tabs of one pull request are one answer and none of
-  it persists. Each part is a `Loadable` under the rules its header states: asked once per launch,
-  by the surface that draws it, never on a timer or a tab switch; one ask at a time per part; a
-  loaded answer stays on screen while it is asked again and through a failure; `refreshFailed`
-  asks again for every part GitHub withheld, once a new credential arrives, and once more any part
-  that was out at that moment and then failed; for gh that is any
-  ask that finds it signed in as someone new — Settings opened, the window's focus (which asks
-  gh again while it is not connected), a `gh auth switch` found on focus, main's
-  `github:connection-changed` — and every one goes through `lib/github-recheck.ts`, the one
-  module that re-asks the connection and follows up, so no surface hand-rolls it. `refresh` asks one
-  pull request again when the window comes back to the front, and `lib/focus-refresh.ts` allows
-  it only while signed in, only for the active session's pull request, and only once its oldest
-  loaded part is `FOCUS_REFRESH_MS` (five minutes) old. The activity is asked only while the
-  connection can ask as someone; a compare of
-  two fixed commits never changes, so a loaded pair is never asked again, but a failed one is no
-  answer: `refresh` asks again the failed compare of the pair on screen (the reviewed commit and
-  GitHub's head), after the info, and `refreshFailed` every failed pair. `stores/review-queue.ts`
-  is the start screen's queue under the same rules, for one answer kept with the login it was
-  asked as: asked on entering the start screen once it is over `QUEUE_FRESH_MS` (a minute, main's
-  own memo) old, on its Refresh past that memo, and on focus once `FOCUS_REFRESH_MS` old
-  (`shouldRefreshQueueOnFocus`), and when main's background check reports a change (`queue-watch:changed`, `App.tsx`), with the check's time so an answer older than the check is asked again however young, answered from main's memo; the recents list re-read at the same moments; beside it,
-  in the same entry, what each row's Review came to (`outcomes`), so Copy again outlives the
-  screen. Every read names the login (`queueFor`, `outcomesFor`), so one account's queue and
-  outcomes are never drawn for another, and nothing drops the entry or cancels an ask from
-  outside: an ask ends only with its answer or an ask for another login. A `forget()` the sign-in
-  follow-up once called raced the start screen's ask for the new login and left it on "Asking
-  GitHub…"; the start screen also asks again whenever the store holds nothing for its login. `stores/agent-command.ts` is the reader's command as main keeps it (`command:status`, asked at launch and each time Settings opens), the unsaved draft, which only the window has, a refused save's reason, and the latest run per pull request (`pullRequestKey`), asked again whenever main sends `command:runs-changed` (`App.tsx`); one ask at a time, an answer a newer ask replaced dropped. `stores/queue-watch.ts` is main's background check as the window knows it (`queue-watch:status`, asked at launch, each time Settings draws its row, and on `queue-watch:changed`) and the rows marked New for one visit to the start page: when the queue is drawn in front of the reader, the window focused and visible (`lib/queue-watch-visit.ts`'s `asksSeen`, wired by `lib/use-queue-seen.ts`), it says `queue-watch:seen` and keeps what was unseen as its marks, until a review comes to the front or that row's Review is pressed; the same two store rules. The window itself still asks GitHub on no timer: main's check is the one timed ask, off until the reader chooses an interval. None of these stores reads another: what one needs from another (the prompt template,
-  whom the queue asks about, whether the activity may be asked, the queue a command's preview takes its values from) arrives as an
-  argument.
-- `createReviewStore()` is a factory, not a bare `create()`, because an instance owns mutable
-  things that are not state — two write-back debouncers, the in-flight hydration promise, three
-  counters, the mounted surfaces' place readers (`history.ts`). Tests build their own instance; `useReviewStore` is the app's one.
-- The referential-equality no-op guards in the setters exist to prevent renders. Don't introduce
-  immer, which would break them.
-
-Other renderer-wide rules:
-
-- **Settings are one contract, `src/shared/settings.ts`, and one store, `stores/settings.ts`.** The
-  schema is what main persists, what the `settings:get`/`settings:set` rows validate, and what the
-  renderer's store holds, so a new setting is one key there plus one row in
-  `lib/settings-catalog.ts` (which `settings-catalog.test.ts` insists on). Stored values are only
-  the reader's *choices* — `resolveSettings` fills the rest — so a reset is a key removed, not a
-  default written down, and the dialog can tell which rows to offer a reset on. Every key salvages
-  on its own (`.catch(undefined)`): a hand-edited font size costs that setting, never the file.
-  The dialog (`components/SettingsDialog.tsx`) is tabs, one section at a time, with a search
-  that cuts across them; the code-font row lists the monospace families installed on the
-  machine (`lib/local-fonts.ts`: Chromium's `queryLocalFonts`, each family measured on a canvas
-  because the API has no monospace flag) behind the bundled Geist Mono.
-  `lib/apply-settings.ts` is the only module that turns the resolved record into DOM state (the
-  theme on `<html>`, the `--diffs-*` typography variables, the `--code-font` hook that
-  `design/globals.css` leaves in the `--font-mono` token); the store takes it as an injected
-  function so its tests run without a document. The one app-wide preference *not* in there is the
-  split ⇄ unified diff layout (`stores/ui-prefs.ts`, localStorage): it is a working mode flipped
-  from the title bar, deliberately kept where it was. A catalog row is a closed union of kinds —
-  `select`, `number`, `font`, `boolean`, `watch` (`queueWatch`, "Tell me when a review is requested", last in the GitHub tab: a toggle, on storing `10m` and off removing the key, drawn by `components/settings/QueueWatchRow.tsx` with one line under its sentence that says how main's check stands, which `lib/queue-watch-row.ts` decides and `lib/queue-watch-words.ts` words: why it is paused, with the GitHub tab's link, or how the reader is told, a notification, or on a build not signed by its developer the Dock icon's bounce and the New mark, with why, and when a check last finished), a multi-line `text`
-  (the PR prompt template, one for first reviews and re-reviews, with its placeholders and the
-  schema's own `maxLength`; it takes `{history}`, the pull request's history file, which names the
-  commit the last review read, which every surface that
-  builds such a prompt writes at that moment through `stores/pull-request.ts`'s
-  `promptHistoryFor`, and which becomes a phrase saying there is none when it cannot be written,
-  `lib/prompt-history.ts`), and two rows that are not settings. `account` (`components/settings/GitHubAccount.tsx`, worded by `lib/github-connection.ts`'s `accountView`): signed in as a login, or two numbered steps, Install gh (Update gh for a gh too old) and Sign in, each with a command to copy, never one the app runs; an exposed run says which switch. `agentCommand` ("When you press Review", `components/settings/ReviewPressRow.tsx`: copy a prompt, or run a command in `AgentCommandRow.tsx`), because main runs the line, so main keeps it, and only once the reader confirms it in main's own dialog. The row edits a draft and proposes it on Save… (⏎ too; blur never saves, because a dialog that opens when focus moves is a surprise; Esc puts the saved line back); its state is one closed union decided by `lib/agent-command-row.ts`, its preview draws the argument list main will pass, the program and then one box per argument with each value boxed inside it, filled from the reader's first queued pull request (`lib/agent-command-preview.ts`), and every sentence is `lib/agent-command-words.ts`'s. Any catalog row may carry `keywords`, words the search matches that its label and description do not say ("herdr", "tmux", "shell"). The
-  GitHub tab is four rows in order: the account, When you press Review, the prompt, and the
-  notification toggle. There is no Check again: the window asks gh again on focus while it is not
-  connected and each time Settings opens. The dialog's tab is the store's (`dialogSection`), so a "Settings ▸ GitHub"
-  link elsewhere in the window (`GITHUB_SETTINGS_PLACE`) opens the dialog on that tab.
-- `@/` resolves to `src/renderer/src` and nothing else (identically in `electron.vite.config.ts`,
-  `vite.preview.config.mts`, `vitest.config.ts` and `tsconfig.web.json`). `src/shared/` is therefore
-  always a relative path — which is how you can tell at a glance that an import crosses the
-  renderer boundary. Components use `@/`; `lib/` and `stores/` mostly use relative paths.
-- **Rail sections read the store; rows take props.** A section is a region mounted once and can name
-  its own state (`LayerList` → layers, `CommentsPanel` → comments); anything drawn once per item
-  takes what it needs. `components/ReviewRail.tsx` states the rule, `components/rail.tsx` owns the
-  shared row/section vocabulary so four widgets in one column cannot drift apart again.
-- **The start screen is two columns: pull requests on the left, reviews on the right, one search across both.** `components/StartScreen.tsx` holds the grid (the reviews column a fixed 232px under 1024px wide, so both stay at 800×500), the search ("Search pull requests and reviews": flat matches in each column), and no recheck of its own: the window asks main again on every focus, and main detects gh again while it is not connected, so there is never a Check again button. `lib/github-connection.ts`'s `accountView` is the one reading of `GitHubStatus` for the page and for Settings ▸ GitHub: detecting (the left column held blank), connected, the two steps (not installed, too old, not signed in), exposed (a sentence, no panel). Not connected, the left column is `ConnectGitHub.tsx`: the two commands to copy (`ConnectSteps.tsx`, which Settings draws too), a passed step ticked, and that gh's token is never read. The right column (`ReviewHistory.tsx`'s `ReviewsColumn`) lists the newest seven reviews of every kind as `RecentReviewLines` rows (verdict as a coloured word, where, a read ring, age), then All N reviews ⇧⌘R (the picker), then the two quiet doors: Review a local branch… (a popover with the agent prompt, `AgentPrompt.tsx`'s `LocalBranchPrompt`) and Open a repository… ⌘O, the only entry to a plain session drawn in the window. There is no onboarding guide; a first launch is the same page, its reviews column saying a review your agent writes opens there. Review Pull Request… opens empty only from File (⇧⌘P) and the `?` sheet.
-- **While gh is ready, the left column is the reader's pull requests, by stage.** `components/ReviewQueue.tsx` draws `github:review-queue` (asked as the reader's `gh`, `stores/review-queue.ts`) joined with the reviews here by `shared/review-queue.ts`. `standingOf` (shared with main's background check) is GitHub's side; `stageOf` layers the reader's side over it, seven stages in one order: requested, newCommits, agentWorking (a Review press at this head with no review of it yet, for `AGENT_WORKING_MS`, an hour; presses are the store's, in memory for the launch), ready, reading, draftsPending, waiting. Three bands: To read (ready, reading, draftsPending), To review (requested, newCommits, agentWorking), Waiting on others (dimmed, two shown, the rest behind N more). `lib/review-queue.ts`'s `stageLine` and `stageButton` are no-default switches over the stage: Review and Re-review press, Read and Continue open the review, Finish on GitHub is a link. A press is `lib/review-press.ts`'s `pressReview`, the one press the row and the Summary's moved callout share: `fetchNewCommits`, the history (`promptHistoryFor`), the prompt from `lib/pull-request-prompt.ts`, then copied, or run with the reader's command (`lib/agent-command-press.ts`), and recorded. A press with no checkout known opens `CheckoutSheet.tsx` ("Where is your copy of owner/repo?": Choose folder… or Clone it for me, then the press again); a row GitHub gave no base opens Review Pull Request… on it. The heading's bell toggles `queueWatch` between off and every 10 minutes. A row main told the reader about carries a dot (`stores/queue-watch.ts`'s marks); a click on that notification (`queue-watch:show`) brings the start page forward and scrolls to it. A review of a pull request that `rvw` sends opens as a tab behind (`main/review/handlers.ts`'s `importReviewSessionFromArg`, `open-queue.ts`): no focus taken, the row turns Ready, and while Reviewer is not in front a silent "Review ready" banner (`main/review/arrival-notice.ts`) whose click shows that review (`review:show`) and starts nothing. A review of a local branch still opens in front.
-- **History is per tab, browser-style, and every move goes through one door.** Each review tab keeps back and forward stacks of places (`lib/history.ts` holds the model, and why it replaced the overview's old *trip* and its floating "← Back to overview" pill): a place is the Summary (at its exact pixel, with its focused row and the rows open on it) or the Guide at its exact pixel, or the diff's chapter, focused file, focused comment and a `DiffAnchor` — the file holding the viewport's top edge and the pixel offset into it, not a raw `scrollTop`, which a remounted CodeView's estimated item heights would make wrong (`lib/scroll.ts` says why). In memory only, `HISTORY_LIMIT` (50) per stack, dropped with the tab; start tabs have none. The title bar's ‹ › (`components/HistoryButtons.tsx`: first after the traffic lights, disabled and never hidden), Go ▸ Back / Forward on ⌘[ / ⌘] (menu accelerators; a trackpad `swipe` from `main/window.ts` arrives on the same two channels, and only fires with macOS's three-finger "Swipe between pages" setting) and the mouse's back and forward buttons (`useHistoryCommands` in `App.tsx`, which stands down in a text field and under a modal, because Back to a page unmounts the diff pane and a comment draft with it) all end in `goBack` / `goForward` (`stores/review/history.ts`). The location fields — `surface` (`summary | guide | diff`), `activeLayerId`, `history` (`LocationKey`) — are written only by `navigate` (every move: records the place being left, truncates forward, never pushes a place identical to the last) and `travelTo` (Back and Forward: pushes nothing, and skips entries identical to where the reader stands) in `stores/review/slice.ts`, through `moveSlice`. `setSlice` takes a `SliceWrite`, which has no location keys, so a navigation that forgot to record its step does not compile; `stores/review/navigation.test.ts` backs that against the source, and a destination is built only by `slice.ts`'s `toPage` and `toDiff`. A move is a *jump* (always a step: the rail's rows, `o` and `⇧O`, a `<Chapter>` or `<Finding>`, a reference, the tree's file row, the pages' doors, the Summary's Open in diff) or a *walk* (j/k, n/p in the diff and the Guide, ⇧R, the chapter chevrons: a step only when it changes the surface or the chapter). The place being left is read at the moment of the move, never on arrival: each mounted surface lends the store a reader of its live position (`registerPlaceReader` — a page's scroller, `components/DocPage.tsx`; the diff's CodeView through `anchorAt`), because a debounced report is stale exactly when a click follows a scroll. A return to the diff is a `pendingScroll` of kind `anchor`, served by `use-diff-scroll` (where a request arriving with a layer change outranks the layer's reset to the top); a return to a page is a `docReturn` naming that page and its position, the top a position of 0 like any other (`lib/scroll.ts`'s `DocReturn`), exact because `MermaidDiagram` recalls a diagram it has already drawn in its first render (`createDrawnDiagrams`) and a Summary entry carries the rows that were open when it was recorded (`openFindings`), which `travelTo` puts back on the session in the write that owes the position (a row whose finding is gone dropped), so the page is the height the position was measured on when it is served. Each page keeps its own position (`docTops`). Going *to* a page (`o`, `⇧O`, the rail's rows) is the hub landing instead — on the Guide the soloed chapter's section, else the last position; on the Summary the last position (`planDocReturn`). The doors that do two things (`openLayerFile`, `openLayerComment`) are single store actions because two calls would be two steps. Scrolling, folding, find, marks, opening a finding on the Summary (`toggleFinding`) and moving its focused row (`focusFinding`, `stepFinding`), writing a comment and an outside-the-diff popover are never navigation, and there is no timer.
-- **A review with an overview opens on its Summary, and the Guide is one move away.** The renderer's location is one closed union, `surface: "summary" | "guide" | "diff"` (`stores/review/slice.ts`), drawn by a closed switch in `App.tsx`; `o` toggles the Summary and the diff, `⇧O` the Guide and the diff, and the rail leads with a row for each (`components/PageRow.tsx`). Both pages stand in `components/DocPage.tsx`'s frame, which owns their scroll mechanism. `components/SummaryScreen.tsx` is the first screen: the pull request's block, the agent's title, the verdict with the findings counted by severity and under them the author's `because` (only with a verdict, so a reason with no verdict, which the gate refuses and a tolerant read still opens, draws nothing; without a verdict the counts sit on the Findings heading), the author's `about` as the lead, or for a review written before the key the overview body's first paragraph with Continue in the guide (`lib/summary.ts`'s `summaryVerdict` and `summaryLead`), both keys drawn as comment-tier inline markdown by `components/Markdown.tsx`'s `InlineProse` (`shared/markdown.ts`'s `INLINE_MARKDOWN_PLUGINS`: the comment tier with its block constructs off in the tokenizer, a link drawn as its words), and read by no other surface, the change's facts with Read the guide and Review the diff, and the findings grouped Blocking, Important, Minor, Not ranked, in diff order inside a group (`lib/summary.ts`'s `summaryModel`; one flat list when no finding is ranked). A finding is a row whose header says the claim the body opens with (`findingClaim`), else, when that block holds no words (a link definition, a rule, an empty fence), the first line of the first block that has words, else its place, so no row is blank (`rowWords`); it opens in place into the diff card's own pieces in the card's order: the body, less the one block the header's words come from when they are all of that block, wherever it stands, with every block before and after it kept (`lib/summary.ts`'s `bodyAfterClaim`; one reading, `headerReading`, decides both the header and the cut), the finding's own lines (`components/document/FindingSlice.tsx`: the anchor cut from the loaded diff by the `<Diff>` figure's own `SliceLines`, under a header whose Open in diff is the row's door into the diff, held to `figures.test.ts`), `CommentPostable` with every way the author's text leaves by the card's rules (Post, Copy, Copy & open on GitHub, the posting state and its failure line), `CommentEvidence`, the mark menu, Copy as prompt and the card's pull request glyph. Open in diff is `openLayerComment` for the first chapter covering it (`shared/layers.ts`'s `firstLayerCovering`) or `focusComment` when none does; a finding whose anchor no longer places draws the Outdated line and no slice, and keeps an Open in diff of its own. A marked or posted row dims in place and never moves. The focused row is the session's `activeCommentId`: on the Summary `n`/`p` move it down and up the page's own order (`summaryOrder`, stopping at both ends, `stepInOrder`) and stay on the page, `⏎` opens or shuts it, `Esc` clears it, and a click or Tab onto a row focuses it (`focusFinding`, which writes `rowFocus`: the page owes the diff no jump); it wears the kit's focus shape, follows into view when it moves while the page is up and never on the mount, which is the page frame's to place (`rowToFollow`), and comes back with Back. No key opens the diff from it; the open row's door is a Tab away. At 800×500, for a review of a local branch, the title, the verdict and the first finding are on the first screen; under a pull request's block the first finding is in the usual case (the description folded, no moved callout, no "branch is now at" line: clear by 99 px for the bare block, 16 with the activity strip and the pending line), and the callout, the drift line under the stat row or an opened description push the findings down (10 px past with the drift line beside the strip and the pending line; with the callout up the Findings heading still shows; an opened description takes the screen), with nothing further giving way, because what is left is the page's answer. Under `index.css`'s `short` variant the frame's inset, the pull request's block and the header's gaps tighten and the reason and the lead stop at two lines each, the rest needing a taller window (a lead that is the body's opening paragraph also goes on in the Guide; an `about` and a `because` are drawn nowhere else), and both go under a pull request's block, the price of the first finding staying on screen in the usual case; in a row the place and then the tag give way to the claim (`SummaryScreen.tsx`'s header has the measurements). `components/GuideScreen.tsx` is the old overview less the pull request's block and the verdict: the body, every chapter as a section, and the floating pill.
-- **A review of a pull request opens on one block under the pull request's name** (`components/PullRequestIdentity.tsx`, whose header is the argument), at the head of the Summary, above the agent's title and set apart from it by a hairline and real space, so the title starts a part of its own. The block is `text-sm`, the name in the foreground and the rest muted, its groups 12px apart. In order: the name, which is the link to the pull request (there is no separate `Open on GitHub`), always, from the artifact alone, then GitHub's title only when it differs from the agent's (`githubTitleShown`); the facts line, state, author and `feature → main` (the one spelling of branches, the rail's bar uses it too), or whom a private pull request was hidden from (`lib/pull-request-facts.ts`); a warning callout only when it moved past the commit the review read, with one Re-review press, the queue row's own (`PullRequestMovedLine`, decided by `lib/pull-request-moved.ts`); for a reader who is signed in, one wrapping status strip of checks, reviewers and open conversations with the detail in each item's tooltip, then the author's description, folded and capped when open (`PullRequestActivity`, decided by `lib/pull-request-activity.ts`); and last, the pending line, while there are drafts pending on GitHub: the way to GitHub's Submit (`Finish on GitHub`, a link, never a submit control). The count ready to post is the Summary's Findings heading's Post N to GitHub…, which opens the sheet the rail's foot opens under the same name (`PostReadyButton`). The rows that wait on GitHub are held empty while it is asked, so the title does not jump. The issues it closes and the conversations where the review comments are not on the page. A part GitHub did not answer is drawn as nothing, none of it offers a write, and it draws no avatar or other remote image.
-- **Prose links only what main will open, and draws no remote image.** `components/Markdown.tsx`
-  draws a web link as a link only when `shared/external-url.ts`'s `isAllowedExternalUrl` says main
-  will open it (https only, the predicate `main/external-links.ts` holds at the door), and anything
-  else as its words, with the address in a tooltip. An image is its alt text, linked to its
-  address: the window's CSP (`img-src 'self' data:`) would block a remote image and leave a broken
-  frame, and a pull request's description, full of screenshots, is prose this renderer draws too.
-  `github` is opt-in like `tier="document"`, and read on either tier: for a review that names a pull request, GitHub's shorthand
-  (`#123`, `owner/repo#123`, a commit sha, `@login`) becomes links into that repository
-  (`shared/markdown-autolinks.ts`). The "For the author" text never takes it, because GitHub links
-  it once it is posted.
-- **The `rvw` notice takes its own height.** `components/CliBanner.tsx` sits in `AppShell`'s
-  `notice` slot at the top of the content well, and the surface starts under it: every surface
-  puts the first thing the reader came for at the top of the pane, and a pill laid over it covered
-  the Summary's pull request line. It has no close button; it goes when `rvw` is reachable
-  (`cliNoticeShowing`).
-- **A comment's `postable` is the agent's or nobody's.** `postable` is the comment as it would be
-  posted to the PR's author, written by the agent during the review (`skills/present-review`
-  teaches it). `components/CommentPostable.tsx` draws it beside `CommentBody`, never inside it, and
-  the app never offers to write one — no "write postable" action, nothing seeded from `body` — only
-  to refine an existing one, where saving it empty removes it. Every way it leaves the app (Copy,
-  Copy & open on GitHub, main's poster) and the Post to GitHub sheet's rows go through the one
-  function `shared/postable-comment.ts`, so what is read, copied and posted cannot differ. A card
-  offers Copy and Copy & open on GitHub only while it offers no Post (`byHandOffered`), so a
-  connected reader sees one way out, not three.
-- **Posting is one sheet, and the reader's mark is its one selection.** `components/PostSheet.tsx`
-  (Post to GitHub…, opened from the rail's foot, and by Post N to GitHub… on the Summary's
-  Findings heading, `PostReadyButton`, drawn only while a comment is ready) lists every
-  comment with text for the author, grouped Ready, Held back, On GitHub, Can't post, all decided
-  by `lib/github-posting.ts`'s `postSheet`; the button's batch is its Ready group
-  (`postAllBatch`), so the count shown and the comments sent cannot disagree. Hold back writes the
-  `skipped` mark and Include clears it, through the same `setCommentResolution` the card uses: no
-  checkbox, no second selection kept beside the marks (that header holds the argument). The sheet
-  offers drafts and their removal and never a submit, approve or request-changes control or a
-  review body; its footer's "Finish on GitHub" is a link to the Files tab. Its posts are the card's
-  store actions, so main's head-moved answer raises the one `HeadMovedDialog`, over the sheet.
-  Whether it is open is per window (`stores/post-sheet.ts`), not per session, and not persisted.
-- **Keyboard.** `lib/shortcuts.ts` is the vocabulary — the sheet, the tooltips and the recents
-  footer all derive from it, and advertising an unregistered key is a type error. It is deliberately
-  *not* a dispatch table: handlers stay in the short switch beside the state they act on, guarded by
-  `lib/shortcut-guard.ts` (`shortcutBlocked`, `isEditable`, `modalOpen`). Chords that must fire
-  from anywhere — ⌘T, ⌘W, ⇧⌘O, ⇧⌘P, ⌘1…⌘9, ⌃⇥, ⌘[ / ⌘] — are menu accelerators in `main/menu.ts` instead,
-  precisely because those window handlers stand down inside a text field and under a modal. A
-  single letter is the other way round: `G` (open the pull request on GitHub) and `⇧G` (the focused
-  comment's lines, else the focused file, in the pull request) are the window's (`App.tsx`), and do
-  nothing on a review that names no pull request, because a menu accelerator would fire while the
-  reader types a comment. File ▸ Open Pull Request on GitHub goes to the same place with no
-  accelerator, and is disabled while the active tab names no pull request — `syncPullRequestMenuItem`
-  sets it on every session change — because a review of a local branch has no fix to explain, unlike
-  Open Repository in Editor, which stays enabled and answers with a sentence.
-- **DOM lookups use `getElementById`, never `querySelector("#" + id)`.** The ids are data — a layer
-  id like `reviewer:uncovered`, a session uuid — and `:` in a selector throws `SyntaxError` inside a
-  mount effect, which blanks the app. `dom-ids.test.ts` asserts this against the source;
-  `unicorn/prefer-query-selector` is off for the same reason.
-- **Styling.** Tailwind v4, tokens from `design/globals.css` (hand-maintained — read
-  `design/README.md` before touching it), classes merged through `cn()` in `lib/utils.ts`. Reach for
-  the existing recipe before writing a fourth: `ui/surface.ts`'s `POPOVER_SURFACE` for opaque
-  floating surfaces, `Glass.tsx` + `ui/dialog.tsx`'s glass variants for the ones the reader's work
-  shows through, `cva` variants on `ui/button.tsx` for chrome.
-- **The artifact's prose is two tiers, and only the document tier draws anything.** `shared/markdown.ts`'s header states them: the *comment tier* (a comment's `body`, `evidence`, `postable`) is plain CommonMark + GFM — `postable` goes to GitHub and is rewritten by offset, `evidence` is verbatim tool output — and the *document tier* (the overview `body`, a layer `description`) is the same plus PascalCase JSX-style component tags the app draws in its own style. The tags ride inside the existing strings; `ReviewArtifact` did not change for them, so an older build opens the file and shows a tag as text. The pieces: `shared/document-components.ts` is the **one catalog** (per tag: name, block/inline placement, a strict zod schema over its string attributes, whether it holds markdown, a description and an example) and `readTag`, the single reading the gate and the renderer share; `shared/document.ts` is the parser (`DOCUMENT_PLUGINS`: `micromark-extension-mdx-jsx` + `mdast-util-mdx-jsx`, **no expressions and no acorn**, indented code, HTML and `<url>` autolinks switched off as MDX does, and a placement pass that lifts a block tag standing on lines of its own out of the paragraph the parser put it in — inside a list item too, so a `<Diff>` indented to a numbered step's text belongs to that step, while one at the left margin ends the list) whose `parseDocument` never throws; `tools/review-validator.ts` refuses a field that does not parse or a tag `readTag` refuses, located by line:column inside the field's string; `rvw components` prints the catalog (`tools/review-components.ts`). In the renderer `Markdown`'s `tier="document"` (opt-in; the comment surfaces leave it at `"comment"`) parses with the gate's list, falls back to the comment tier when the field does not parse, and marks each tag as a plain `div`/`span` carrying the parsed tag as one property (`lib/document-tags.ts` — never `remark-rehype`'s `passThrough`, which would make the author's tag name an element name); `components/document/tags.tsx` re-reads the mark through the catalog and draws it from a `{ [N in TagName]: Component }` record, so a catalog row without a component is a compile error, or draws the tag's children plus a muted "needs a newer Reviewer" / "could not draw" chip. Tags take no `class`/`style`, a code-bodied figure is a fence and never a tag's children, and no tag is ever an HTML escape hatch.
-- **A diagram fence — ```` ```mermaid ```` or ```` ```reladraw ```` — is drawn on the artifact's prose and nowhere else.** `shared/diagrams.ts` names the languages (`diagramLanguage`, the one reading of an info string the gate and `Markdown`'s `pre` share, and a no-default switch there draws each). A mermaid fence is drawn in `Markdown`'s document tier (`tier="document"`), which is opt-in: the overview and the layer descriptions pass it, the comment surfaces do not, and there a fence stays its source. `lib/mermaid.ts` is the pure half (the fence read, the theme, the fallback decisions) over `shared/mermaid.ts` (the hardened `MERMAID_CONFIG` and the size refusal, shared with the gate); `components/MermaidDiagram.tsx` is the effectful one, and its header is the argument for the renderer's one insertion of markup derived from artifact text — read it before touching the config or upgrading mermaid. A diagram is drawn in the app's palette, not one of mermaid's: `lib/apply-settings.ts` reads the theme's tokens back off the document as `#rrggbb` (`readPalette` — mermaid's colour maths throws on `oklch()`), `lib/mermaid.ts` maps them to `themeVariables` over the hardened `MERMAID_CONFIG`, and mermaid is re-`initialize`d once per theme, with every mounted diagram redrawing because the resolved theme is a dependency of its effect. A new palette token a diagram needs goes in `DIAGRAM_TOKENS`, which a test holds against every theme block in `design/globals.css`. Three rules are held against the source by `MermaidDiagram.test.ts`: mermaid's code is reached only through `import("mermaid")` (an `import type` erases; a static import moves the largest dependency in the app into the entry chunk), `dangerouslySetInnerHTML` appears in that one file, and the comment surfaces never pass `tier`. No `rehype-raw`, ever — the diagram must not become a general HTML escape hatch. **reladraw** (pinned to exactly `0.37.0`) is the other diagram. Both engines are *gated* by `cli/diagrams.ts`; reladraw differs from mermaid in being *never inserted* (below). Its gate: `shared/reladraw.ts` is the one draw, taking the library as an argument (`import type` only), which `cli/diagrams.ts` hands the pure validator as an injected checker — a source that does not draw is a `diagramInvalid` problem located at its line inside the field; reladraw's own findings and a colour written by hand are `diagramFinding` warnings — and the renderer calls with the same measurer (reladraw's monospace one), so what the gate measured is what is drawn. Mermaid is gated too, by `mermaid.parse` under plain node: a source that does not parse is `diagramInvalid` at its line and column (`shared/mermaid.ts`'s `mermaidFailure` reads jison's and langium's errors, and maps back past the lines mermaid strips before parsing). `cli/diagrams.ts`'s header is the argument — DOMPurify's singleton is given a no-op `addHook` and an identity `sanitize` because parsing sanitizes nothing anyone sees, the async verdicts are resolved by a probe run of the synchronous gate, and the layout engines (`elkjs`, `cytoscape`, `katex`) are stubbed out of the bundle; `dompurify` is an explicit devDependency for that reason. A reladraw fence is checked with `edge-crossings` on, which reladraw ships off; a file that states the check either way is obeyed. `tools/reladraw-guide.ts` is reladraw on one screen, printed by `rvw components` and pinned to the installed version, with every example drawn clean by a test; `rvw emit --diagrams <dir>` (`tools/diagram-previews.ts`) writes each reladraw diagram as SVG in the default light and dark palettes, refused draft or not, never moving the exit code. And reladraw, unlike mermaid, is *never inserted*: `components/document/ReladrawDiagram.tsx` draws the SVG as an `<img src="data:image/svg+xml;base64,…">`, where it runs no script, loads nothing and follows no link, in a `Theme` built from the palette (`shared/reladraw.ts`'s `reladrawTheme` over `readPalette(RELADRAW_TOKENS)`, held against every theme block like `DIAGRAM_TOKENS`; the colour arithmetic is `shared/palette.ts`, shared with the previews), which beats the file's own `diagram theme:`. It is reached only through one `import("reladraw")` (`ReladrawDiagram.test.ts`); once loaded a draw is synchronous, so every diagram after the window's first is drawn at its final size in the render that mounts it. **Both engines are drawn into `components/DiagramViewer.tsx`'s `DiagramFrame`**: inline, the box is sized by CSS alone (`lib/diagram-view.ts`'s `inlineBox` — `width: min(room, natural)` and an aspect ratio, capped at `INLINE_MAX_HEIGHT`, centred by equal margins), never scaled up; the room is the column, except in the overview body, which sets `--diagram-room` to its whole pane less padding (`[data-diagram-room]` in `index.css`, the scroll box an `@container`) so a wide diagram breaks out of the prose measure — reset to the column inside a list item, callout, quote or table cell, and its final height in the first layout, which the scroll return needs. The box is a live pane: pinch or ⌘-wheel zooms inside it about the pointer and a drag pans once zoomed (`INLINE_FRAME`: never below fit, no gap at the edge, so at fit a drag does nothing), a corner toolbar shows on hover and keyboard focus, and zooming changes what the box shows, never the box. **A plain scroll over it is never taken** (`wheelIntent`'s `pass`: no `preventDefault`), so the overview scrolls past a diagram as past a paragraph. A double-click (two presses within `CLICK_SLOP`, so two drags are not one) or Enter opens the full-window view — `ui/dialog.tsx`'s `full` variant, the same Base UI dialog edge to edge over the title bar on the page background, with one glass island in the overview island's recipe: ← Back, zoom, and native full screen (`f`; the Fullscreen API on `document.documentElement`, so portals stay above it). There a scroll pans. Esc leaves native full screen first and goes back only from a window (`escapeIntent`); going back leaves native full screen too, and the overview, never unmounted, is where it was. The geometry and every gesture decision are `lib/diagram-view.ts`, pure and tested — no pan/zoom library, its header says why — and the keys are `lib/shortcuts.ts`'s `diagram` group, read by handlers on the diagram itself: the column's under `shortcutBlocked` (arrows only once zoomed), the full view's under `chordOrTyping` (`shortcutBlocked` minus the modal check, which would block a modal's own keys). Both panes resize the drawing rather than scaling it, so reladraw's `<img>` stays sharp; mermaid's SVG goes through the same `MermaidSvg` element, so the one insertion site stays one.
-- **The diff surface is `@pierre/diffs`.** The app owns the parse (`shared/diff/patch.ts`), the one
-  line walk (`shared/diff/walk.ts`), anchoring (`shared/diff/anchor.ts`) and the slots
-  (`components/diff/*`); rendering, highlighting and the worker pool are the library's. Render props
-  handed to `CodeView` must be passed by name — an inline arrow rebuilds every portal on every
-  render, which `DiffView.test.ts` asserts against the source.
-- **Code in the document tier is drawn by the same library, in the same pool and look.** A `<Diff at='path:12-30' />` tag is a slice of the loaded diff — re-derived, or a frozen review's embedded patch, the same `diff.files` either way — and a fence naming a language is highlighted (`components/document/DiffSlice.tsx`, `CodeFence.tsx`, both through `useSurfaceAppearance` in `lib/diff/use-diff-options.ts`, which the pane reads too). A slice is **synthesised patch text for the range, parsed** under its own cache key (`lib/diff/slice.ts`), never a `FileDiffMetadata` edited by hand; which rows it holds (the other side's lines facing the range's, by the same index pairing split draws, widened to the rest of a change whose end the range reaches, plus a deletion strictly between two of its lines — so a slice always shows the old and the new together, which the catalog's `Diff` description states to authors) is decided there, off `walkFileLines`. A `focus='18-19'` on a `<Diff>` or `<Code>` is drawn as Pierre's own controlled `selectedLines`, never a second emphasis: the catalog refuses a focus outside `at` (a `superRefine` on the row, so gate and renderer refuse it alike), and `focusSelection` hands Pierre only a range both of whose ends the figure holds, because its render throws on any other. The gate places a tag location exactly as it places an anchor — one hunk, current path — through the catalog's `tagLocations` (`tools/review-validator.ts`'s `tagLocationOutdated`), and a `<Diff>`, `<Code>` or `<Compare>` past `DIFF_SLICE_LINE_BUDGET` lines is a `sliceLong` warning. A `<Compare left='…' right='…' />` (`components/document/Comparison.tsx`) is the one figure whose patch no git diff holds — two ranges, often in two files — so `lib/diff/slice.ts`'s `comparePatch` *computes* it (`diff`'s `diffArrays`, capped by `MAX_COMPARE_EDITS`) and writes one hunk whose `@@` header carries each side's real first line, not Pierre's `parseDiffFromFile`, which numbers both sides from 1. `mode='side'` draws the same two sides as two context-only columns instead (`compareColumns`: no `+`, `-` or tint, always wrapped), for a mapping, a rewrite into another shape, or prose, where a line diff is all red beside all green; `planCompare` takes the mode, and which side is missing, loading or unavailable is decided the same way in both. Each side is held to catalog rule `lines` and read the way the gate checked it (`compareSource` in `lib/document-figures.ts`): inside one hunk, either side, from the loaded diff (so a frozen review draws it); else, new side only, at the head through the shared `use-head-text.ts` hook — the one memory of head reads `HeadLines` uses too. The diff a figure cuts from reaches it from `Markdown`'s `figures` prop through a context (`components/document/context.ts`), never the store; every figure reserves its height from its row count before Pierre draws, because the overview's scroll return needs the page at its final height on mount — capped at `MAX_RESERVED_ROWS` (`lib/document-figures.ts`), because an ungated range can be as long as a safe integer. `components/document/figures.test.ts` holds the figures to no state, no store, no `disableWorkerPool` and render props by name.
-- **Code outside the diff is read at the review's head, by both sides, the same way.** A file the diff does not carry is unchanged, so it has one text: the one at `reviewedHead` (else the artifact's `head`). `shared/head-file.ts` states it and owns the one line count (`fileLines`). A `[label](path:lines)` reference to such a file — in the document tier and in `postable` — and a `<Code at='path:20-34' />` (catalog rule `head`: any file at the head, in the diff or not, no `@deletions`) are checked by the pure gate against a `HeadLookup` the CLI builds with git and injects (`cli/head-files.ts`: lazy, so a review naming nothing outside its diff spawns nothing; `ls-tree` then `cat-file`, no stderr matching), as `referenceNotAtHead` / `tagLocationNotAtHead` with a `HeadMiss` reason; a reference to such a file may not say `@deletions` (`oldSide`: it has one side, and a postable carrying the suffix would reach GitHub as a false "before this change"). A read git could not make is never a pass and never a review problem: `check` and `emit` exit 2. Without a lookup a reference outside the diff is `unresolvedLink` as before. In the app the same text comes over the existing `git:file-contents` channel with a `ref` source (`lib/head-files.ts`: `headSource` — null for a frozen review, which draws a quiet unavailable line — and `createHeadTexts`, an external store so a figure holds no state and a read survives leaving the overview); `components/document/HeadLines.tsx` draws it as a context-only hunk through `FileDiff` (`lib/diff/slice.ts`'s `headExcerpt` — Pierre's `File` cannot number from line 20), reserving the range's rows first. A `<Code>` is `CodeExcerpt.tsx`; a reference to a file outside the *whole* diff opens those lines in a popover over the prose (`OutsideReference.tsx`, on `ui/popover.tsx`) instead of navigating the diff pane, and is no navigation act, so it records no step in history. A reference to a diff file outside a soloed chapter stays dead, as before.
-- **A `<Chapter label='…'>` links a layer by its exact label, and opens it through the rail's own navigation.** The catalog's `chapterMatches` is the one resolution: the gate refuses anything but exactly one layer carrying the label (`chapterUnresolved`, naming the near miss or the clashing ordinals), and the renderer (`lib/chapter-link.ts`'s `chapterTarget`, `components/document/ChapterLink.tsx`) links only exactly one and otherwise draws the words. Nothing followable sits inside another — no reference or `<Chapter>` in a `<Chapter>`'s words, no `<Chapter>` in a `[label](…)` or a reference-style `[label][ref]`, which renders as the same anchor — because that is a button inside a button and one click running two navigations: the gate refuses it (`shared/document.ts`'s `nestedLinks`, `linkInLink`), and the renderer, for an artifact nobody gated, draws the inner one as words under `components/document/context.ts`'s `InLink`. A surface hands it `chapters` (`ChapterLinks`: the session's layers and `setActiveLayer`) through `Markdown`, like `links`; following it is `setActiveLayer`, which leaves the document through `navigate`, so a chapter link is a step in history exactly as a section heading is and nothing new writes a location.
-- **A `<Finding at='path:12-14'>` is a card for one of the review's comments, named by its place.** The catalog's `findingMatches` is the one resolution: the comments whose anchor is exactly that file (as the comment writes it, no rename folding), side and lines — exact only, never overlap, because the renderer re-runs it over the session's live comments, which the reader adds to and deletes from, and under an overlap fallback a comment the reader wrote, or the deletion of the one named, would silently move the card onto a comment the author did not name. The gate refuses anything but exactly one (`findingUnresolved`), and keeps overlap's convenience as a hint instead: a place overlapping one comment's lines is refused with that comment's anchor spelt to paste (`findingOverlaps`), else the comments on that file and side are listed. It is not placed against the diff — the comment is, on its own. The renderer (`lib/finding-link.ts`'s `findingTarget`, `components/document/FindingCard.tsx`) draws the comment's severity and tag through `CommentMeta` and the claim its body opens with (`findingClaim`, the rail's own `flattenMarkdown`), nothing copied into the prose, and opens it with `focusComment` — the rail row's verb, handed in as `findings` (`FindingLinks`) through `Markdown` like `chapters` — so it leaves the document as a step in history. A place that names no one comment draws a quiet line, not a card for a guess.
-- **A callout's `decision` tone means what the reserved comment tag `decision` means: a call the reader has to make.** A choice the change already made is a `note`. The two used to mean opposite things under one word (`CALLOUT_TONES`' doc says so); keep them aligned.
-
-## Main
-
-- One `electron-store` for everything main persists *at app level* (`main/store.ts`): the reader's
-  settings (`shared/settings.ts`, through `main/settings.ts` and `main/user-settings.ts`), the
-  main's own key (`agentCommand`, the reader's command), window geometry, the relocations a reader made (`review/relocations.ts`), and
-  the checkout remembered per GitHub repository (`pull-request/checkouts.ts`'s
-  `pullRequestCheckouts` — memory about the machine, not a preference, so not a `Settings` key).
-  One atomic write path (temp file + rename), one file to reason about, one place a test can
-  redirect. Each owner validates its own keys on read and carries the other owners' keys through a
-  whole-file write untouched. Two things are deliberately outside it: sessions are their own
-  `electron-store` (`sessions.ts` → `sessions.json`, with a version envelope and per-session
-  salvage), and read progress is one small JSON per review under `app.getPath("userData")/progress`
-  (`review/progress.ts`, wired in `main/index.ts`), named by the review's real path whatever path
-  a caller holds it by (`review/guard.ts`'s `reviewIdentity`, the guard's own canonical path), so
-  the listing's path through a linked `RVW_HOME` and a session's resolved one find one record. That file also carries Layer C's posting record
-  (its `github` key, `GitHubPostRecord`), because main is its only writer — after each comment
-  GitHub accepts — and on the session the renderer's debounced write-back could put an older
-  record over a newer one (`shared/review-progress.ts`); the two writers are queued per file and
-  each carries the other's half through. Don't fold either into `store.ts`. A third thing main writes is none of these stores: a pull request's history for the agent, one markdown file per pull request under `userData/history`, composed afresh and overwritten each time it is asked for, and never read back (`main/pull-request/` below). A fourth thing main writes is `userData/runs/<owner>/<repo>-<n>/`: the prompt file the reader's command is handed and that command's output, overwritten by each run of that pull request, never read back but for the output's last lines. Progress, Review
-  Pull Request…'s worktrees (`userData/worktrees`) and the histories (`userData/history`) are *not* in `~/.rvw` — that directory is the
-  CLI's, and `rvw emit` owns every byte of `~/.rvw/reviews`. No GitHub token is in any of these:
-  see `main/github/` below.
-- `main/ipc-registry.ts` is the only place an IPC payload is trusted: the sender frame is checked
-  first, then the request is parsed, then the response is parsed. A registration site passes no
-  schema — the pair is looked up by channel — so it cannot pass the wrong one.
-- git is spawned directly: `git/runner.ts` runs `git` and nothing else, and only the subcommands
-  in its `GIT_SUBCOMMANDS`, with `-c` only as `DIFF_CONFIG` or `UNTRUSTED_TREE_CONFIG` (the engine,
-  `git/process-runner.ts`, takes a launcher and no program, and only the runner may import it),
-  argv-only (never a shell), with an explicit output
-  cap that fails as a typed `outputOverflow`, a timeout, and child tracking so quit can kill
-  in-flight processes. An operation that reaches a remote runs `detached`, so a timeout, a Cancel
-  (its `AbortSignal`) or quit signals git's whole process group and the ssh or `git-remote-https`
-  it started goes with it; a timeout or Cancel is SIGTERM, then SIGKILL after `KILL_GRACE_MS`,
-  because git cleans up after itself on SIGTERM and not on SIGKILL (`process-group.ts` holds that
-  rule once, for git, for `gh`, and for Stop on the reader's command, the one child not stopped at quit). A checkout is never handed a
-  signal: a worktree stopped halfway is a truncated tree an agent could be sent to review. It is
-  Electron-free so the whole git layer tests under plain node. `git/ops.ts` is the domain layer
-  above it, `git/parse.ts` the NUL-record parsing.
-- `shared/node/git-diff.ts` holds `DIFF_CONFIG`/`DIFF_ARGS`/`hardenedGitEnv` (and `committedDiff`/`rangeDiff`, the two diffs as a `GitInvocation`) so the app and the CLI
-  produce byte-identical patches. Drift there breaks anchor placement against an embedded patch.
-- `main/pull-request/` is Review Pull Request…, and **the reader's checkout is not touched**
-  (`flow.ts`'s header says what each step writes; `flow.test.ts` proves it). A checkout is found by
-  a remote that names the pull request's repository in any spelling `parseGitHubRemote` reads. An
-  ssh remote whose host is an alias (`git@github.com-work:o/r.git`, a second account's key) is
-  matched by asking ssh where the alias goes: `shared/node/ssh-host.ts` asks `/usr/bin/ssh -G --
-  <host>` (argv only, connects nowhere, the host held to a letter-or-digit-first charset, a short
-  timeout, output capped, stdin closed) and reads its last `hostname` line, keeping an answer once
-  per alias per process and a failure not at all; a failure leaves the alias not GitHub this time.
-  The runner takes a host, never an argv, because ssh handed free flags runs commands. Main's is
-  `pull-request/ssh.ts` (asynchronous, its own process group, tracked, killed on timeout by the
-  grace rule and at quit); `rvw emit --pr <number>` asks the same way through the CLI's, which is
-  why the resolver sits in the node half of shared. A review whose repository is one of the flow's
-  worktrees is of that worktree's pull request even when the artifact names none
-  (`worktreePullRequest`, passed into `shared/review.ts`'s `reviewOriginFor`); an authored `pr`
-  wins. One fetch, run with
-  `--refmap=` (and `--no-tags`, `--no-write-fetch-head`) so it writes exactly its two refspecs: the
-  PR's head to `refs/rvw/pr/<owner>/<repo>/<n>` — never a branch, in the common git dir so every
-  worktree sees it, and namespaced by repository because a fork and its upstream both have a #12 —
-  and the base to `refs/remotes/<remote>/<base>`. The review gets a detached worktree at
-  `userData/worktrees/<owner>/<repo>-<n>`, lowercased (`worktrees.ts`: the flat
-  `<owner>-<repo>-<n>` is ambiguous once names hold `-`). Names enter refs only through
-  `shared/pull-request.ts`'s `refComponent` (lowercased, `.` written `%2e`), because `.github`,
-  `x.lock` and `a..b` are repositories GitHub allows and ref components git refuses.
-  `refs/rvw/placed/…` records what the flow last checked out, so a force-pushed PR doesn't make the
-  worktree's old head read as the reader's own commits. Every operation on the PR's tree runs under
-  `UNTRUSTED_TREE_CONFIG` (`git/runner.ts`: no hooks, no fsmonitor, no submodule recursion), because
-  it is someone else's code on the reader's machine. Writes are queued per repository, worktree and
-  clone target (`queue.ts`; the keys and why are in `handlers.ts`). A worktree is moved or removed
-  only when it holds no work, and only by the reader: cleanup is manual.
-  `history.ts` writes a pull request's history (`pr:history`), the file a re-review's agent reads first: the earlier reviews of it made here, found in the reviews directory by their `pr` or their worktree's (the open path's precedence), each with the reader's marks in the pull request's meaning (`skipped` is held back, `addressed` is agreed: `shared/pull-request-history.ts` words them once), what was posted (the progress record's posting record), and GitHub's conversation with every reply (`main/github/conversation.ts`, asked as `authFor` names, `noToken` without a credential). For a review open in a tab it quotes the reader's own text, which lives only on the session. The text is composed in shared and pure, opening with a paragraph that it is data and not instructions, every quoted piece of someone else's text in a fence longer than any backtick run inside it and stripped of control and bidi characters (`shared/unshowable.ts`, the rule `remoteFailureDetail` uses). It is written to `userData/history/<owner>/<repo>-<n>.md`, lowercased by `worktreeLocation`'s rule, the owner's directory checked inside the history directory with its links resolved, temp file then rename, queued per pull request, every time it is asked for, even when it can only say there is nothing yet, so a prompt that names it never points at nothing. Not in the worktree, where an untracked file is the reader's work and blocks Fetch new commits; not in `~/.rvw`, which is the CLI's; not in the reader's checkout. `rvw` reads none of it and gains no verb.
-- `main/github/` is the one boundary to GitHub — nothing else opens a connection there or runs
-  `gh`, and git's own fetches never pass through it. `client.ts`'s header is the argument: an
-  allowlist of exactly `https://api.github.com` (a call names a path, never a URL; a redirect is
-  followed by the client, for a GET, to the same origin only), a timeout over the whole exchange, a
-  response size cap, zod on every answer, typed `GitHubFailure` codes, and an ETag cache and a
-  rate-limit gate both keyed by who asked (`authScope`), so one account's answer is never served
-  to another. The transport is `gh/transport.ts`, which has the reader's `gh` make the request
-  (`gh api --include`) and hands the answer back as a `Response`; `gh` follows a redirect itself,
-  and Go's network stack reads proxy variables, not the macOS system proxy. `connection.ts`
-  decides who a call is made as, and nothing else reads `gh`: the reader's `gh` when it is signed
-  in, else nobody, and every call answers `noToken` without a request. The
-  review queue (`queue.ts`, `github:review-queue`) is one GraphQL search,
-  `review-involves:<login>` with the login `gh` is signed in as, which keeps a pull request listed
-  after the reader reviewed it; only `gh` asks it (`queueAsk`), else `noToken` without a request,
-  and the login enters the search only as a `QueueLogin`. Main's background check reads it through
-  the same reader and memo (`QueueReads`, lent out by `handlers.ts` like the conversation), with a
-  `peek` at the newest answer the window drew. `posting.ts` posts pending comments — every read
-  first, then the writes — and `exposure.ts` refuses posting for a packaged run started with a
-  debugging, logging or proxy switch; `gh` is not run there at all, reads included (its status
-  reads `exposed`), because a door into the window drives
-  everything a signed-in `gh` can do.
-- `main/github/gh/` is the reader's `gh`, and its token never comes here: Reviewer has `gh` make
-  each request and reads the answer. `call.ts` is every command line the app can hand it (`GhCall`,
-  `ghArgv`) and the reader of `--include` output; `gh.ts` detects and runs it; `env.ts` builds its
-  environment; `shell-env.ts` finds it. Detection runs on the first GitHub need and is kept while
-  gh is connected; while it is not, every `github:status` detects again (the window asks on focus
-  and when Settings opens), and so does a run that finds the binary gone; a detection a later one replaced never becomes the kept one. The
-  sign-in alone is read again (one `auth status`) after a 401, after `gh`'s exit 4 (no sign-in),
-  and on an ask once it is `REVERIFY_MS` old, which the window's focus refresh makes while gh is
-  ready, so a `gh auth switch` reaches the status. After a 401, an exit 4 or a gone binary main
-  reads it at once, and whenever what `github:status` would answer differs from what the window
-  was last answered or told (`connection.ts`'s `connectionChanged`), main sends the payload-free
-  `github:connection-changed` and the window re-asks through `lib/github-recheck.ts` — so a
-  refused post takes Post away without a focus or a Settings visit. The binary is the reader's
-  login shell's `command -v gh` (`$SHELL -ilc` with a constant script, five seconds, stdin closed,
-  in its own process group, tracked, killed at quit and after a timeout by the grace rule), else a
-  fixed list of install
-  paths, else `missing` (`notInstalled` on the wire); `gh --version` must be at least `GH_MIN_VERSION`, 2.81.0, the first with
-  `auth status --json hosts`, a machine-readable answer that never holds a token (else `tooOld`);
-  then that answer's `state` decides, never the exit code, which is 0 whatever the sign-in's state.
-  The hazards the headers record, each closed in code: `--hostname github.com` on every call
-  (without it a reader signed in to one Enterprise host has every call sent there, and one signed in
-  elsewhere gets an anonymous answer that looks like success); a path after `--`, never a URL,
-  because `gh api` sends the github.com token to any `*.github.com` host a URL names and fills
-  `{owner}`-style placeholders from the working directory (which is userData, no repository); a
-  GraphQL body only on stdin through `--input -`, never `-F`, which reads a file for any value
-  starting with `@`; no `--cache`, which writes authenticated answers to disk;
-  `--allow-escape-sequences` on a diff only from gh 2.97.0, which refuses an escape byte on a pipe
-  without it, where older ones refuse the flag; an environment built from an allowlist over the
-  login shell's, never this process's, so a `GH_TOKEN`, an Enterprise token, `GH_HOST` or
-  `GH_DEBUG` the app was launched with never reaches `gh`, with `GH_TELEMETRY=0` set because each
-  `gh` may otherwise leave a detached `gh send-telemetry` behind; every `gh` spawned `detached` and
-  stopped by process group, because `gh` sets no timeout or size cap of its own and may start
-  `/usr/bin/security` to read its keychain item; at most four at once; stderr never read. The window
-  learns `GitHubStatus` and nothing more. **Unverified against a real `gh`:** the command lines, the
-  `--include` format and the exit codes were written from `gh`'s source (2.106.1) and run only
-  against the stand-in, because the development machine has no `gh`, by the owner's choice. The
-  GraphQL documents are checked against GitHub's published schema, and the activity read
-  (`activity.ts`) and its fixtures were written from that schema without a live answer.
-- **`main/agent-command/` runs the reader's command on Review.** The line is a program and its arguments, never a shell line: `shared/agent-command.ts` reads it by a three-sentence grammar (blanks separate, quotes group, a `{placeholder}` is its value inside its argument, a leading `~/` the home) and refuses anything a shell would read specially, each refusal a kind `lib/agent-command-words.ts` words with the way out, usually a script; `agent-command-shells.test.ts` holds every accepted line of a generated family to mean the same argument list to zsh, bash, sh, dash and ksh. It replaced a scanner that spliced quoted variable references into the reader's shell line, which two verifications walked round. The window proposes a line; main shows its own `dialog.showMessageBox` with the exact text and keeps it only on the reader's confirm (`handlers.ts`, after refusing an exposed run, a line the reading refuses, and a character the dialog cannot show as itself, an emoji's own selector and joiner aside). A stored line this build refuses is kept, never run, and reported by `command:status` as `refused`, so Settings shows it with the reason. Main runs the login shell (`-ilc`, `shell.ts`) on a constant script, `exec /usr/bin/env -- "$@"` behind a guard that refuses a PATH holding an entry that is not a full path (empty, `.`, relative: the command starts in someone else's worktree) or one inside the worktree, compared as text with `REVIEWER_WORKTREE` (measured literal in every shell here, under glob options too), and one line, `PROGRAM_STARTS_LINE`, written to both outputs just before `exec`, with the program and arguments as the shell's own arguments, so only a program file starts, never an alias, function, builtin or reserved word, and no value is ever shell text (`runner.test.ts` holds hostile values to one argument each, exactly their bytes, in every shell here and in zsh under a reader's options), its startup files read in the reader's home and the program started in the pull request's worktree main computes (the script moves there with the DEBUG trap cleared, zsh's `cd -q` and a `cd` function passed over, so no per-folder tool reads the pull request's files), in an environment built like `gh/shell-env.ts`'s, output to files under `userData/runs`, `detached` and `unref`ed, never stopped at quit or on a timer; Stop is the reader's (`runner.ts`). The check after Save asks the login shell, by a constant script with the name in a variable, only for its PATH and whether the name is also an alias or part of the shell; main then walks that PATH the way macOS's `execvp` does (`program-lookup.ts`, pure, with the file questions injected: a folder, a file that is not executable, a dangling link or a `#!` naming nothing are passed over), so the file Settings names is the file the run starts, and `runner.test.ts` holds that against what `env` starts in every shell. A name that is also an alias or a builtin is answered with the file and a sentence that a terminal would run the shell's own; no file is `notFound`, with the shell's meaning as the reason when there is one; a PATH that is not full paths is `unsafePath`, which stops Review (the press copies the prompt). A program written as a relative path is refused at Save. The failed run's tail is what follows `PROGRAM_STARTS_LINE`, so nothing the shell wrote before it is shown and nothing of the program's is filtered; without the line the program never started, and the tail is the shell's. A run names a pull request and values, never a path: the worktree and the history file are main's to find. Refused on an exposed run.
-- **`main/queue-watch/` is the one ask made while nobody looks.** Off unless the reader chooses an interval (`queueWatch`, Settings ▸ GitHub); it asks the queue through the reader `github/handlers.ts` lends out, so only as the reader's `gh`, and never on an exposed run. One check at a time, the next armed one interval after the last ended (`watch.ts`: an injected clock and scheduler, never `setInterval`); nothing armed while the Mac sleeps or its screen is locked, and one check, past the memo, ten seconds after both clear. It tells the reader about pull requests newly in "Needs your review" (`shared/queue-watch.ts`'s `watchStep`, the first check of a launch or a login being the baseline), by a silent banner when macOS shows one and by the Dock, a count and one bounce, when it refuses (`tell.ts`), which it does for every build not signed with a Developer ID (`shared/developer-signed.ts`, held to the bundle's signature by `check:package`). Nothing loud while a Reviewer window is focused. What it remembers is in memory for the launch. Main keeps the banner it showed and reads it again when it removes it (`handlers.ts`): a notification nothing holds is collected and its click goes nowhere, and Rollup drops a variable that is only written, which is how the first build shipped without it. The window learns of a change by `queue-watch:changed`, sent when why it is paused, what is unseen, or whether any check has answered yet moves (`watch.ts`'s `shown`), never for a later quiet check, says the reader is looking at the start screen by `queue-watch:seen` (the count clears, and what the window drew becomes the baseline without a request), and a click on the banner sends `queue-watch:show`.
-- Two seams reach the OS through `shell.openExternal`, deliberately separate: `external-links.ts`
-  admits https only (a link in a comment must never reach `file:` or a custom scheme;
-  `shared/external-url.ts` holds the predicate, so the renderer draws as links exactly what it
-  opens), and
-  `open-in-editor.ts` admits exactly the editor schemes in `shared/editors.ts`, on a path proven
-  inside the session's checkout by realpath. Don't widen either to serve the other.
-- **Every kind of review opens one way.** `main/review/guard.ts` opens a `.reviewer` folder and a `.reviewer.zip`, from File ▸ Open Review… (a file or a folder), a drop, argv or `rvw open`, through `loadReview(path, "tolerant")`, and maps each refusal onto a `ReviewOpenFailure` code in `openFailureOf`. `ReviewOrigin.digest` is set for a folder or zip only; when it differs from the files, the Summary and the rail say the review was edited since rvw wrote it (`lib/left-out.ts`), and `left-out.ts` also names unknown files a tolerant read dropped. Main reads the largest zip the caps allow in 1.2 to 1.9 s on its event loop (the guard's header has the measurement); it stays on main because a review an agent writes is a few dozen files, and the read moves to a `worker_threads` worker at that seam if the edge becomes common. Recent Reviews lists folders and zips, each read whole through the same shells, so a row shown as readable opens; a folder is dated by its newest entry. Main keeps each row's read (`RecentReads`, made in `main/index.ts`, carried on `ReviewOpenDeps.recentReads`) by a stamp: the real path plus size and mtime for a file, or plus `folderStamp` (newest mtime, entry count, bytes, from a walk that opens no file) for a folder. A refusal is kept too, and paths the listing no longer shows are dropped. Posting refuses a comment another copy's progress record holds for the same pull request and reviewed commit (`progress.postedElsewhere`, which reads every record in batches of `SCAN_BATCH`, 32, with no bound, because a bound failed open and re-posted; `posting.ts`'s `withCopies`). An unreadable record adds nothing. `electron-builder.yml` declares `.reviewer` a package document (`fileAssociations` with `isPackage`, and `UTExportedTypeDeclarations` for `dev.al.reviewer.review`), so Finder shows one as a file and opens it in the app; nothing claims `.zip`.
-
-## The CLI
-
-`cli/app.ts` routes fourteen verbs, in the order an agent meets them: `init`, `diff`, `add` (`overview`, `finding`, `evidence`, `postable`, `layer`), `check`, `emit`, `open`, `unpack`, `pack`, `show`, `brief`, `carry`, `schema`, `components`, `skills`. One file per verb under `cli/commands/`.
-
-`rvw init` writes the draft at `.rvw/review/` in the checkout, the one write `rvw` makes inside a repository, and adds `/.rvw/` to `$(git rev-parse --git-path info/exclude)`, so the draft is never untracked work and never in a working-tree diff. `git worktree remove` deletes it with the worktree; an emitted review is safe in `~/.rvw/reviews`. The draft's `review.json` pins the commits its refs name; `check`, `add`, `brief` and `emit` hold a draft to its pins (`cli/draft.ts`'s `checkPins` and `pinnedPatch`) and answer a moved ref with `pinMoved`, exit 2, naming `rvw init --repin`, because the default base is a fork point a `fetch` can move between `check` and `emit`. `rvw diff` with neither `--base` nor `--head`, in a checkout holding a draft, prints the draft's pinned range through the same `pinnedPatch` (refusing a moved pin the same way) and names it on stderr (`draftInCheckout`); a range flag is the caller's own range and resolves as before. `rvw add layer --skim` writes `skim: true`. `rvw init --repin` takes `--base` and `--head` to move the draft's refs before pinning, keeping its files: the way out for a head branch deleted after its merge, which `checkPins` names with the pinned commit. `rvw init --layers files` writes `layers/999-unsorted.md`, a scaffold `cli/scaffold.ts` keeps last (`rvw add layer` numbers new layers before it) and out of a draft's coverage, so `check --coverage` lists what it still holds. `rvw emit`, `rvw unpack` and `rvw pack` refuse an `--out` inside a review folder (`outInsideReview`), judged where the write would land: a symbolic link on the way is resolved through the nearest part of the path that exists. `cli/review-source.ts` finds the default draft and reads any kind for a verb; `cli/draft.ts` opens a draft (`openDraft`) and writes one file into it (`writeDraftFile`, never replacing unless asked).
-
-`rvw emit` reads the draft folder (a positional path or `--draft` naming a folder, else `.rvw/review/`); its range and body live in its files; `--repo` only says which checkout's `.rvw/review/` to read when no draft is named; `--pr` overrides `review.json`'s. Every written review names its draft (`draft: <path>` on stderr, `draft` under `--json`). It writes a sealed `.reviewer` folder by default, a `.reviewer.zip` with `--zip`, and reads a folder or zip's files back strictly before writing (under `--dry-run` too), so a text the folder cannot hold is a located refusal. `rvw check` places a draft at its pins and a written review (folder or zip) at `base...head` as the app places it, or against its embedded patch: `reviewedHead` is provenance, and checking there could pass a review whose anchors the app shows as absent. A problem in a folder prints as `<file>:<line>:<column> <kind> <message>`, and an anchor that does not place carries the nearest place that would. `check --coverage` prints each uncovered span as a range line to paste under `ranges: |`, uncapped.
-
-`rvw add` writes one entry per call: it builds the text with the core's writers, reads it back with `readReviewFiles` strict beside `review.json`, places it against the pinned diff with the same gate, and writes nothing on a problem (exit 1). A finding's id is its file's numeric prefix (`010`), and `cli/entry-id.ts` is the one lookup and the one refusal every verb uses, so `rvw add evidence 15` and `rvw brief 015-halfway` name the same file. A sealed folder or zip keeps its files' prefixes too, so its ids are the ones its folder shows. Ids are local to a draft: emit writes the folder afresh, so a draft's `015` is `020` once emitted, and a sealed folder someone renamed a file in by hand (an `015-x.md` slipped in) shows `015` until it is emitted again. `add` never renumbers: it appends after the last id, takes the midpoint for `add layer --after`, and refuses with `noRoom` when no number is left, because an id an earlier call printed must keep naming the same file. Each text comes on stdin, read by `cli/context.ts`'s `readStdinUnlessIdle`, which refuses a stdin silent for 200 ms instead of waiting on it; `add finding` also takes `--evidence <file>` and `--postable <file>`, all written or none, so a whole finding is one call. `add finding --replace <id>` and `add layer --replace <id>` write over an entry and keep its name; what the call leaves out is kept, and a finding whose place moves has every `<Finding at>` card that named exactly the old place rewritten (`cli/finding-tags.ts`, through the catalog's `TagLocation`). `add layer --rest` takes the lines no other chapter holds. Every verb gates through one function, `writeGate` in `cli/commands/add.ts`: `check`'s own gate with the head lookup `check` hands it, over the fields a write can be judged on alone (an anchor, a postable's references, a layer's ranges), with layer descriptions dropped because their tags name entries an author may not have written yet; so `add` never refuses what `check` accepts, and `add.test.ts` runs every verb over a draft whose texts hold cards, chapter links, `<Code>` and references at the head. `rvw check` on a draft whose `review.md` is still `rvw init`'s placeholder reports one `noOverview` problem (exit 1) and still prints coverage, because the skill writes the overview last; `emit` refuses the same draft with the same line. `add overview` writes `--title`, `--verdict`, `--because` and `--about`, keeps every one written and the body under `--replace` unless new ones are given, takes `none` to remove a verdict, a because or an about (free text has no spelling that cannot be a value, and an empty one is what an unset shell variable expands to, so it is written and refused instead), refuses a title holding a line break before reading anything, and refuses a because without a verdict, body or no body (`validateOverview`, the gate's own rule, judged on the front matter alone by `cli/review-source.ts`'s `overviewKeyProblems` and located at the key, which `check` and `emit` add whenever the folder's strict read refuses, whatever file it refused, because a refused read never reaches the gate that would have said it).
-
-`rvw show`, `rvw brief` and `rvw carry` read any kind through `cli/review-findings.ts`, a draft tolerantly entry by entry (`readDraftEntries`) so it lists mid-draft, and a written folder or zip the way the app opens it (tolerantly, what was left out said as a `warning:` line and as `leftOut` under `--json`), so they never refuse a review the app opens; one the tolerant read refuses too is exit 1 with its problems; `show` lists layers by the id `add layer --after` takes. `brief` prints exactly the app's Copy as Prompt (`src/shared/comment-prompt.ts`, moved out of the renderer with `src/shared/diff/snippet.ts`), cut from the reviewed diff, and leaves `postable` out as that writer does. `carry` uses git alone (`src/tools/review-carry.ts` is the pure half); `--into` writes every finding that is not gone into a draft, all or nothing. `rvw unpack` converts a zip into a folder, and `--draft` makes any kind an editable draft; `rvw pack` zips a sealed folder byte for byte and refuses one edited since sealing, unsealed, or a draft, with no `--force`, because the digest is the only thing that says the files are what the gate passed. `rvw skills --brief` prints `cli/grammar-card.ts`, the folder's grammar on one screen, its key rows read off the reader's own zod objects and held by `grammar-card.test.ts` to what the reader takes.
-
-`emit --dry-run` is the whole gate and every report with neither effect: nothing written, nothing opened, `out: null` under `--json`, and the exit code the real emit would give. It exists so an agent iterating on a draft stops filling `~/.rvw/reviews` and Recent Reviews with copies; replacing an earlier artifact on re-emit was rejected, because two reviews of one range in two styles are legitimate and nothing says which earlier file a new one supersedes.
-
-**Draft sugar compiles away; the artifact schema does not grow for authoring ease.** A draft's layer range may be a path alone (a `ranges: |` line naming a file): every changed line of the file, both sides, and the pure gate expands it into per-hunk ranges, one per side the hunk changes, before validating and writes the expanded form (`tools/whole-file-ranges.ts`, called from `emitReviewArtifact`), so older apps open the result and no reader of a range learns a second shape. What cannot expand is a located `wholeFileRange` problem, and every range position the gate reports is mapped back to the one the author wrote. The folder schemas `rvw schema` prints read the path-alone form as the folder reader does. Prefer this route for the next convenience too.
-
-Every gated run of `emit` and `check` prints `overview prose: N words (aim 100–250; warns past 400)` (`overviewWords` under `--json`), the target from `OVERVIEW_WORD_AIM` and `OVERVIEW_WORD_BUDGET` beside the count, counted by the one function the length warning uses (`tools/review-words.ts`: paragraphs, list items and callout text; not headings, tables, code or tag attributes). `rvw diff --lines` (implies `--json`) adds each hunk's lines with their text and old/new numbers (`changedLineUniverseWithLines`), read through `walkHunkLines`, the walk's own per-hunk step. `rvw diff --numbered` prints the same rows as text, each line behind a gutter of its old and new numbers, at 1.17 times the patch's bytes where `--lines --json` is 2.1 times it (measured on 0.6.0..d9fcd14, 404 files); `--stat` is one line per file; `--file` (repeatable) cuts any of them to the files named, after the capture and never as a git pathspec, which would turn a rename into an add; `--numbered --at <place>` keeps only the rows within `AT_CONTEXT_LINES` (8) of one place, for an anchor in a large file. All of them are `cli/diff-views.ts`, and every number in them comes from `hunkLines`, never a second numbering.
-
-Every `--json` is one line; `--pretty` indents it and implies `--json`. Both are read through `jsonLayout` in `cli/errors.ts`, whose `PRETTY_FLAG` says why it is a boolean and not `--json=pretty`.
-
-Someone else's text in `rvw`'s text output (file names, front-matter values, places, labels, claims, problem sentences, a brief's prompt) goes through `cli/shown-text.ts`'s `shownField`, or `shownBlock` for a body printed on lines of its own: `shared/unshowable.ts`'s rule, a line feed made a space inside a line, and a length cap (a block's per line, wider, because it quotes code), so a received review cannot retitle the terminal, reverse a line or forge a problem line. `--json` stays exact.
-
-`cli/app.ts` is pure data (one route map, no process, no I/O), so tests bind it to capturing streams and `cli/index.ts` binds it to the real process. The exit-code contract is closed: 0 ready, 1 review problems, 2 cannot-run, and
-nothing else leaves the process. Advice that does not make an artifact wrong — an overview body past
-its word budget, a diagram finding — is a `ValidationWarning` (`reviewWarnings` in `tools/review-validator.ts`), printed
-as a `warning:` line on stderr (`cli/warnings.ts`) or a `warnings` field under `--json`, only once
-the artifact is otherwise clean, and it never moves the exit code. A later check that wants to
-advise rather than refuse adds a warning kind; it does not add an exit code. Use `process.exitCode`, never `process.exit()` — on macOS stdout to
-a pipe is async and `exit()` discards what is still buffered, which is how `rvw diff` once silently
-truncated. `LocalContext` carries the whole process surface a verb reads (cwd, env, platform, home,
-stdin) so no test has to `chdir` or redefine `process.platform`.
-A text on fd 0 (`rvw add`'s) is read by `cli/context.ts`'s `readStdinUnlessIdle`, a loop that waits through `EAGAIN` once a first byte has come, never by one `readFileSync(0)`. fd 0 is non-blocking in every ordinary run of `rvw`: the bundle imports `node:process` as an ES module (for `vfile`, as found), node's wrapper for that import reads the `process.stdin` getter while the bundle loads, and the stream it builds sets O_NONBLOCK on a pipe. That is the bundler's and node's doing, so no edit to `cli/` prevents it. A read that catches up with a writer still writing then throws `EAGAIN`, which means "not yet"; one `readFileSync(0)` failed on it, which is how `rvw emit` once dropped large drafts piped by `cat`. The paused-writer test in `cli/exit-gate.test.ts` fails without the loop.
-
-The shebang must stay `#!/usr/bin/env node`: `bun build` treats a `bun` shebang as a bun-only
-artifact and emits a bundle that throws inside Stricli under any other runtime — and `rvw` runs
-under the reader's own `node`, the one on their PATH, which both launchers `exec`
-(`main/cli-install.ts`'s shim, `scripts/install-cli.sh`'s). Never under the app's binary: nothing
-uses `ELECTRON_RUN_AS_NODE`, and the packaged app's `runAsNode` fuse forbids it. `build:cli` (`scripts/build-cli.mjs`, `Bun.build` with one plugin) writes
-`dist/rvw.js` *and* `dist/package.json` (`{"type":"module"}`); both ship, and the installed
-`/usr/local/bin/rvw` is a shim that execs the app's copy, so editing `cli/` mid-session means
-re-running `bun run build:cli`.
+- **The app submits a review only when the reader presses Submit review.** `src/main/github/client.ts` POSTs only a `GraphqlDocument` from `src/main/github/graphql-documents.ts`. `gh` gets only the command lines `src/main/github/gh/call.ts` writes for a `GhCall`. Every spawn, restricted module, builtin, and package is on an allow-list. `src/main/github/never-submit.test.ts` holds all of it against the source. Never add a mutation, a `GhCall` kind, a spawn, a builtin, or a package without reading it.
+- **`gh` is a transport, never a token source.** Never run `gh auth token`, never read gh's config files or keychain item, and never set a token variable for a child. `gh` gets an environment built from an allow-list (`src/main/github/gh/env.ts`). The same test holds this.
+- **`rvw` has no network surface and no credentials.** `cli/no-github-credentials.test.ts` holds its import graph and the built `dist/rvw.js`, and `scripts/build-cli.mjs` refuses a bundle that took a `src/main/` module. Read the test before you add a spawn to `rvw`.
+- **The window is locked down.** `src/main/window-security.test.ts` holds the CSP in `src/renderer/index.html` and the window's `webPreferences`.
+- **The reader's command runs only after main's own confirmation dialog, and no shell parses it.** `src/shared/agent-command.ts` reads the line as a program and arguments, and values reach the program only as arguments or environment variables (`src/shared/agent-command-shells.test.ts`, `src/main/agent-command/runner.test.ts`). The command and the consent to Review automatically are main's to keep, never a `Settings` key.
+- **A packaged run started with a debugging, logging, or proxy switch runs no `gh` and no command** (`src/main/github/exposure.ts`).
 
 ## Tests
 
-**Keep tests few and real (the owner's rule, 2026-12-13).** A feature gets a handful of tests for the scenarios a reader will actually hit, and one drive of its main flow in the built app. No exhaustive matrices (fonts, zoom levels, hundreds of synthetic inputs) and no new test that pins a comment, a class name or a source layout. A new source-held test is for a guarantee the build must hold (never-submit, no credentials in `rvw`, the window's security), not for style. The suites described below exist and stay; this is about what gets added.
-
-`vitest run`, node environment, **no DOM**. Every test file is `.ts`; nothing renders React, and
-there is no jsdom or testing-library. That is a deliberate constraint, and the answers to it are:
-
-- Extract the decision into a pure function and test that (most of `lib/`, all of `tools/`).
-- When the invariant is real but nothing in the toolchain can see it, assert it **against the
-  source**: `dom-ids.test.ts`, `stores/review/navigation.test.ts`, `DiffView.test.ts`, `index.css.test.ts`, `themes.test.ts`,
-  `main/github/never-submit.test.ts` (on the TypeScript AST, the `gh` command lines included),
-  `cli/no-github-credentials.test.ts`
-  (on `cli/`, on the AST of every module `rvw` imports, and on the built `dist/rvw.js`),
-  `main/window-security.test.ts` (the renderer's CSP in `src/renderer/index.html`, and the one
-  window's `webPreferences`), `MermaidDiagram.test.ts` and
-  `document/ReladrawDiagram.test.ts` (each lazy library reached by one `import(`), and
-  `cli/skill-text.test.ts` (the skill an agent follows names only verbs, flags, tags and
-  front-matter keys `rvw` has, each tag written as the gate reads it, names every verb of the
-  folder loop). Each of those files opens with why it exists in that
-  form.
-- Genuinely DOM-only code (`shortcut-guard.ts`, `focus-regions.ts`'s `visibleRegions`) is left
-  untested rather than tested against a stub, and says so.
-
-Fixtures are shared, never re-hand-rolled: `src/shared/diff/fixtures.ts` (patches), `src/shared/review-files/fixtures.ts` (`EDGES_ARTIFACT`, and `generatedArtifact(seed)` over `GENERATED_SEEDS`, the inputs of the round-trip tests),
-`cli/fixtures.ts` (real temp git repos via `mkdtempSync`, plus the `rvw` spawn helpers),
-`src/main/github/fixtures.ts` (GitHub's REST JSON, cut down from live answers, and GraphQL answers
-built from GitHub's published schema, for a fake transport — no test touches the network),
-`src/main/github/gh-fixture.ts` (a launcher for `gh-stand-in.mjs`, a stand-in `gh` that answers
-`--version`, `auth status --json hosts` and `api … --include` from a table the way gh 2.106.1's
-source says it would, refuses the flags and subcommands Reviewer must never use, can hang or
-overflow on request, and records every argv, environment and stdin; `gh/gh.test.ts`,
-`gh/shell-env.test.ts` and `posting.test.ts` drive the real spawn path against it — every `gh`
-answer in the tests is the stand-in's, never a real `gh`'s),
-`src/main/agent-command/fixture.ts` (a scratch recorder executable and a scratch `HOME` whose `.zprofile`, `.bash_profile` and `.profile` put it on PATH and define an alias of it, for `runner.test.ts` and the driver),
-`src/renderer/src/stores/__fixtures__/bridge.ts` (a fake
-`window.reviewer`), and `createSessionSlice` for store state. `main/pull-request/flow.test.ts` plays
-GitHub with a local bare repository and `url.<base>.insteadOf`. `cli/bundle.setup.ts` is a
-`globalSetup` that builds `dist/rvw.js` once so parallel CLI suites don't race on it. A suite that
-spawns real processes sets its own budget per file (`vi.setConfig`, `SPAWN_SUITE_TIMEOUT_MS` in
-`cli/fixtures.ts`, or per test like `flow.test.ts`'s `SLOW_MS`) rather than raising the global 5s
-default: macOS scans a newly written executable on its first run, which alone has taken 38s.
-Heavy inputs carry their own budget too, and a timing claim is relative where it can be: the review store's suites (`review-store.test.ts`, `hostile.test.ts`, `folder-race.test.ts`) make one scratch root per file, removed by one `rm`, and budget each test that writes thousands of entries or a 32 MiB zip; `read.test.ts` times its layer grouping against a `classifyPath` pass over the same paths, and `front-matter.test.ts` its hostile inputs against `yaml` alone. `vitest.config.ts` sets `ELECTRON_OVERRIDE_DIST_PATH`, so a suite that loads `electron-store` under node never downloads Electron, which raced in a fresh checkout. So does a suite that scans the whole source: `main/github/never-submit.test.ts` and `cli/no-github-credentials.test.ts` each set 60s with `vi.setConfig`, because their reads of every file (or `rvw`'s graph and bundle) on the TypeScript AST are CPU-bound, grow with the tree, and took up to 16.5s under a full parallel run on a loaded machine while taking under 2s alone; each file's comment holds the measurements.
-`src/renderer/src/dev/preview.ts` is the hand-driven preview harness that seeds the stores for
-eyeballing screens, and `scripts/preview-shots.mjs` screenshots its scenes from a running preview
-server. `?state=overview-components` is the component gallery (`dev/component-gallery.ts`): every catalog tag, fence and fallback on one overview, plus a mermaid and a reladraw diagram wider than the column for the fit and the viewer, held by `component-gallery.test.ts` to the gate (it passes but for its two deliberate fallbacks) and to the catalog (every tag appears), so a new tag that is missing from the preview fails a test.
-
-To see the built app itself run — main, IPC, real git, the real spawn path for `gh` — use
-`scripts/app-drive.mjs`: `bun run build && node scripts/app-drive.mjs <outDir> <scenario>...`. Its
-header lists the named scenarios, and the headers of `app-drive-forms.mjs` (`review-forms`, one review emitted by the real CLI as JSON, folder and zip, drawn alike; `review-zip-time`, how long main is held by the largest legal zip), `app-drive-summary.mjs` (`summary`, a review written verb by verb by the built `dist/rvw.js`, so `build:cli` first, drawn and walked on its Summary, and Post from a row of a pull request's one), `app-drive-github.mjs`,
-`app-drive-command.mjs` (the reader's command, on `agent-command/fixture.ts`'s recorders) and
-`app-drive-watch.mjs` (main's background check of the queue) theirs. The last replaces main's
-`Notification`'s `show`, `Notification.remove` and the Dock's `setBadge` and `bounce` with
-recorders through `app.evaluate`, so nothing is shown on the machine, launches main with
-`--js-flags=--expose-gc` to hold that main keeps the notification it showed, and reaches every
-check after the first by emitting `suspend` and `resume` on `powerMonitor` and waiting the real
-ten seconds, so no product constant is shortened; it stubs `BrowserWindow.getFocusedWindow` for
-the one check about a focused window, because a locked screen leaves main with none focused.
-Every launch runs off screen under `REVIEWER_DRIVE_BACKGROUND` (`main/drive-background.ts`: an accessory app with no Dock icon, whose windows are never shown or focused but still lay out and paint; the driver checks it twice per launch), because the driver runs on a machine where someone is working, and a window that appears or takes the keyboard mid-sentence is the driver doing harm. Only an unpackaged build reads the flag: in a packaged one, a variable that hides every window would let any program run Reviewer out of the reader's sight.
-Each launches its own app under Playwright with scratch userData
-(`--user-data-dir`), a scratch `RVW_HOME`, a scratch `HOME` (so main's probe for `gh` and the
-reader's command, both the account's login shell, read no startup file of the reader's), the
-stand-in `gh`, Chromium's resolver refusing github.com, and `shell.openExternal` and
-`dialog.showMessageBox` replaced by recorders (the second answers main's confirmation as the
-scenario says, else Cancel); it saves screenshots, a JSON of what it saw and main's log, checks
-that no app, no `gh`, nothing in a `gh`'s process group and no other process the app started
-outlives it, except the reader's command, which is meant to (`command-outlives-quit` names its
-process group, and the driver waits for it instead), and exits 0 only when every check it saw
-passed or the scenario was skipped. What it still reads of the reader's: `ssh-alias` reads `~/.ssh/config`, which OpenSSH
-takes from the account's home and not from `$HOME`, to find a `Host` that resolves to github.com,
-and is skipped on a machine with none; and the driver stats the reader's userData, logs, `~/.rvw`,
-`~/.gitconfig` and `~/.local/bin/rvw` before and after, to report a change. It writes none of
-them, nor the reader's clipboard when that holds anything Electron cannot write back.
+- **Few and real** (the owner's rule, 2026-12-13). A feature gets a handful of tests for the scenarios a reader will hit. No exhaustive matrices, and no test that pins a comment, a class name, or a source layout. A test reads the source only for a guarantee the build must hold.
+- `vitest run` uses the node environment with no DOM, and every test file is `.ts`. Extract the decision into a pure function and test that. Leave DOM-only code untested rather than test it against a stub. A suite that spawns processes sets its own timeout per file instead of raising the global default.
+- Use the shared fixtures, never a hand-rolled copy: `src/shared/diff/fixtures.ts`, `src/shared/review-files/fixtures.ts`, `cli/fixtures.ts`, `src/main/github/fixtures.ts`, `src/main/github/gh-fixture.ts` (a stand-in `gh`), `src/main/agent-command/fixture.ts`, and `src/renderer/src/stores/__fixtures__/bridge.ts`. No test touches the network or a real `gh`.
+- To see the built app run, use `bun run build && node scripts/app-drive.mjs <outDir> <scenario>...`. It runs off screen with scratch userData, `HOME`, and `RVW_HOME`, and the stand-in `gh`.
 
 ## Gates
 
 ```bash
-bun run check   # tsgo × 4 projects, then oxlint, then oxfmt --check
+bun run check   # typecheck of the four projects, oxlint, oxfmt --check
 bun run test    # vitest
 ```
 
-Both must be clean before you are done; CI runs them plus `bun run build` and then `bun run
-check:bundle` against what that built — mermaid and reladraw must each be outside everything the window loads at
-launch and reachable only by a dynamic import, which is the bundler's to break with no line of
-`src/` changing, and no chunk may hold fflate (the zip code is main's and the CLI's) — and a macOS job that
-packages the app and runs `bun run check:package` against the real `.app`; the release workflow
-runs it again on the `.app` it ships. That last one exists because two shipped defects were
-invisible to every other check: `files:` in `electron-builder.yml` is an **allowlist**
-(electron-builder does not read `.gitignore`, so scratch directories and agent worktrees would
-otherwise ship), and `extraResources` must carry the CLI's module manifest beside its bundle.
-Widening either is a deliberate edit. It also reads `Info.plist` and fails on a missing `.reviewer` package declaration, a declaration that is not a package, or any claim on `.zip`, and checks that `fflate` shipped in `app.asar`.
+Run both before you are done. CI also runs `bun run build` and then `bun run check:bundle`, which fails when mermaid or reladraw is in a chunk the window loads at launch or when fflate is in any renderer chunk. A macOS job packages the app and runs `bun run check:package`, which checks the `files:` allowlist and `extraResources` in `electron-builder.yml`, the `.reviewer` package declaration, the Electron fuses, and the signature. Widening `files:` or `extraResources` is a deliberate edit. Markdown is excluded from `oxfmt` in `.prettierignore`.
 
-It also reads the Electron binary itself, because what it checks there is bytes in a Mach-O that
-no test and no yaml can see. `electronFuses:` in `electron-builder.yml` turns off `runAsNode`,
-`NODE_OPTIONS` and the inspector arguments and turns on `onlyLoadAppFromAsar` and embedded asar
-integrity — closing the ways to run code *as* Reviewer, which the Keychain trusts — and
-`check:package` reads the wire back with `@electron/fuses`' `getCurrentFuseWire` (not the
-`electron-fuses read` CLI, which misprints Electron 43's ninth fuse), so a renamed option fails CI
-instead of shipping an unfused app. Then `codesign --verify --deep --strict`: flipping a fuse
-invalidates the linker's ad-hoc signature, and an unsigned build re-signs only because of
-`resetAdHocDarwinSignature: true` — drop it and the app does not launch. Asar integrity only fully
-holds once the app is signed; unsigned, whoever can edit `app.asar` can rewrite the hash in
-`Info.plist` and re-sign ad hoc. The yaml's comments carry each fuse's reason.
+## Decisions already made
 
-Formatting is `oxfmt`, linting is `oxlint`; there is no prettier or eslint despite the
-`.prettierignore` filename, which oxfmt reads by convention.
+Reversing one needs a new reason, not a fresh first impression.
 
-To see it run: `bun run dev` (builds the CLI bundle, then `electron-vite dev`), or `bun run
-dev:fresh` to reset this machine to a first launch first. There is no npm script for
-`vite.preview.config.mts` — the browser-only preview is run ad hoc.
-
-## Decisions already made — don't re-litigate these
-
-Each of these was examined and kept deliberately. Reversing one needs a new reason, not a fresh
-first impression.
-
-- **Direct `git` invocation, not `simple-git` / `isomorphic-git`.** The runner already gives
-  argv-only spawning, a byte cap with a typed failure, a timeout, `GIT_*` env scrubbing and
-  kill-on-quit. `simple-git` provides none of them and you would rebuild all of it around the
-  library; `isomorphic-git` has no working-tree diff porcelain and no equivalent of the byte-stable
-  `DIFF_CONFIG`/`DIFF_ARGS` contract the app and CLI depend on agreeing about.
-- **The hand-rolled IPC registry.** It validates request *and* response against the one schema
-  table. `electron-trpc` would add a router, superjson and observables to buy nothing that isn't
-  already there.
-- **`shared/assert.ts`, `lib/fuzzy.ts`, `lib/relative-time.ts`.** A handful of lines each, and
-  each an exact fit for its one caller-set. A ranked fuzzy matcher would require a sortable tree,
-  which `@pierre/trees` is not; and `date-fns`/`dayjs` to replace the `Intl` call producing
-  `"7h"`/`"3d"`/`"2mo"` is strictly worse.
-- **Delegating the diff render to `@pierre/diffs`.** The app's job stops at the parse, the walk and
-  the anchors. Do not reimplement highlighting or the worker pool — `DiffWorkerPool.tsx` is
-  configuration, not a pool.
-- **`main/review/open-queue.ts`, not `p-queue`.** The queue is incidental; the point is the
-  window-ready gate.
-- **The substring diff search.** Find-in-diff wants substring, not tokens; a full-text index would
-  be slower to build and semantically wrong.
-- **The hand-rolled tab drag in `TabBar.tsx`.** One drag surface in the whole app.
-- **GitHub credentials: `gh` as a transport, never as a token source; nothing else.** `gh`'s token has `repo`, `read:org` and `gist` scopes that cannot
-  be removed, and `gh auth token` prints it to any process, so Reviewer never asks for it: it never
-  runs `gh auth token`, never reads gh's configuration files or keychain item, and never sets a
-  token variable for the child, so the token is never in main's memory, a crash record or IPC.
-  Instead it spawns `gh` with one of the closed set of command lines `gh/call.ts` writes
-  (`GhCall`), under an environment built from an allowlist (`gh/env.ts`), and reads the answer;
-  `never-submit.test.ts` holds both the set and the names that would read the token. This is no
-  wall against other programs — anything running as the reader can run `gh auth token` itself —
-  it keeps a `repo`-scoped token out of this one. Reviewer never runs `gh auth login` for the
-  reader either: the window offers the command to copy and type. Pasted tokens, anonymous reads
-  and a gh chosen by path were removed: one way in, one sign-in to explain.
-  Reviewer runs the reader's agent only through the command the reader wrote and confirmed in a dialog main shows itself (`main/agent-command/`): on a Review press, or, when the reader turns on Review automatically (off by default, `main/queue-watch/auto-review.ts`, the owner's 2026-12-14 reversal of "never on its own"), as a press main makes for a newly requested pull request within the reader's limits; turning it on or loosening a limit is confirmed in main's own dialog and kept in main's key (`queue-watch/consent.ts`), so a Settings value the window writes cannot widen it. The command is main's to keep, never a `Settings` key: a value the window can write is one anything that gets script into the window can write.
-- **No prompt before posting, Touch ID or otherwise.** Posting is a click in the window — Post on
-  a card or on a row of the Post to GitHub sheet, or the sheet's Post N, which sends its Ready
-  group, every comment not marked skipped or disagree, after the reader has read each one — and it
-  only ever makes pending drafts the reader submits on GitHub. `rvw` cannot post, and a run that another program
-  could drive is refused by `exposure.ts`. A Touch ID check was built and removed: it guarded a
-  click the reader had just made, and turning it off needed Touch ID too, which cost a settings
-  refusal and two failure states for no protection drafts lacked.
-- **The review folder and its zip are the only forms; `.reviewer.json` was removed.** The owner chose to drop JSON support outright, breaking older files and agents that still pipe a JSON draft.
-- **Front matter is YAML under the failsafe schema, `ranges` is a block scalar, and a place is read from its last colon.** Measured on 36 local artifacts: as YAML sequence items, 21 had notes holding `: ` or ` #` that became a mapping or were cut; failsafe keeps `2024`, `true` and `null` as the strings written. A path may hold `:`, so the line spec is found from the end.
-- **A finding's id is its file's numeric prefix, and `rvw add` never renumbers.** Identity stays out of the format (no authored id field). Renumbering would make an id an earlier `rvw add` printed name another finding, and a parallel writer may hold any name; when no number is left, `noRoom` asks for a `git mv`.
-- **`rvw check` places a written review at its head as the app does; `rvw brief` cuts code from the reviewed commit.** `check` answers "does this open clean", which is the app's placement; `brief` hands a fixer the code the claim was made about.
-- **The draft lives in the checkout at `.rvw/review/`, excluded through `info/exclude`.** Agent sandboxes allow writes there and working-tree diffs skip ignored files. The cost, accepted: `git worktree remove` deletes an unemitted draft.
-- **One archive suffix, `.reviewer.zip`, and the app claims the package but no `.zip`.** A zip is how a review is sent; claiming `.zip` would take every archive on the machine.
-- **Recent Reviews reads each folder and zip whole, cached by stamp, not a two-file peek.** A row shown as readable must open, and a folder's own mtime does not move when a nested file is edited.
-- **Zip reads stay on main's event loop.** The worst legal zip holds it 1.2 to 1.9 s, while a review an agent writes is a few dozen files; the guard's header says where a worker would go.
-- **`rvw pack` has no `--force`.** The digest is the only proof the files are what the gate passed; the gated way to zip an edit is `rvw unpack --draft`, then `rvw emit --zip`.
-- **`rvw brief` leaves out `postable`.** It prints the app's Copy as Prompt byte for byte, and that writer leaves it out on purpose: a fixer acts on the finding, and `postable` is written to the change's author.
-- **No single-stream bundle format, and no `rvw check --watch`.** A bundle brings back delimiters inside content; a fast `check` is enough.
-- **No `immer`** (breaks the no-op guards), **no `tinykeys`/`react-hotkeys-hook`** (the guard is
-  already centralized and the handlers are five-line switches), **no `dnd-kit`**, **no fuzzy-search
-  library**, **no `electron-window-state`** (last published 2022, unmaintained; and the clamp
-  against `screen.getAllDisplays()` that `main/window-state.ts` performs is the part naive
-  implementations get wrong, which is why this was rolled rather than installed).
+- Spawn `git` directly, not through `simple-git` or `isomorphic-git`. The runner already has argv-only spawning, caps, timeouts, env scrubbing, kill on quit, and the byte-stable diff contract.
+- Keep the hand-rolled IPC registry, not `electron-trpc`. It validates requests and responses against one table.
+- Keep `src/shared/assert.ts`, `src/renderer/src/lib/fuzzy.ts`, and `src/renderer/src/lib/relative-time.ts` hand-written. Each is a few lines for one set of callers.
+- `@pierre/diffs` renders, highlights, and pools workers. The app owns only the parse, the line walk, and the anchors.
+- `src/main/review/open-queue.ts`, not `p-queue`. The point is the window-ready gate.
+- Diff search is substring search, not a full-text index. The tab drag in `src/renderer/src/components/TabBar.tsx` is hand-rolled.
+- GitHub only through the reader's `gh`. No pasted tokens, no anonymous reads, no `gh` chosen by path, and Reviewer never runs `gh auth login`.
+- No prompt or Touch ID before posting. Posting makes pending comments only the reader sees.
+- The `.reviewer` folder and the `.reviewer.zip` are the only forms. A `.reviewer.json` is refused. The app claims the `.reviewer` package and no `.zip`.
+- Front matter is YAML under the failsafe schema, `ranges` is a block scalar, and a place is read from its last colon.
+- A finding's id is its file's numeric prefix, and `rvw add` never renumbers.
+- `rvw check` places a written review at its head, as the app does. `rvw brief` cuts code from the reviewed commit and leaves out `postable`.
+- The draft lives at `.rvw/review/` in the checkout, excluded through `info/exclude`.
+- Recent Reviews reads each folder and zip whole, cached by a stamp. Zip reads stay on main's event loop.
+- `rvw pack` has no `--force`. The digest is the only proof that the files are what the gate passed.
+- No single-stream bundle format, no `rvw check --watch`, no `immer`, `tinykeys`, `react-hotkeys-hook`, `dnd-kit`, fuzzy-search library, or `electron-window-state`.
