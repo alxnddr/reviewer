@@ -1,5 +1,4 @@
 import { memo, type ReactElement } from "react";
-import type { Comment } from "../../../shared/review";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShortcutHint } from "@/components/ui/kbd";
@@ -15,10 +14,7 @@ import { countLabel } from "../../../shared/plural";
 import { tallyDiscards, NO_DISCARDS } from "../../../shared/comment-discard";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 import { CARD_ACTION } from "@/components/CardAction";
-
-function CopyGlyph({ copied }: { copied: boolean }): ReactElement {
-  return copied ? <Check /> : <Copy />;
-}
+import { EMPTY_COMMENTS } from "@/components/DocumentWiring";
 
 export const CopyCommentPromptButton = memo(function CopyCommentPromptButton({
   commentId,
@@ -30,6 +26,7 @@ export const CopyCommentPromptButton = memo(function CopyCommentPromptButton({
     const copy = state.promptCopy;
     return copy?.scope === "comment" && copy.commentId === commentId ? copy.nonce : null;
   });
+  // Driven by the store's promptCopy nonce, so the menu's copy commands flash it too.
   const copied = useCopiedFlash(nonce);
 
   return (
@@ -45,7 +42,7 @@ export const CopyCommentPromptButton = memo(function CopyCommentPromptButton({
         className={CARD_ACTION}
         onClick={() => void copyCommentPrompt(commentId)}
       >
-        <CopyGlyph copied={copied} />
+        {copied ? <Check /> : <Copy />}
       </Button>
     </TooltipHint>
   );
@@ -70,7 +67,7 @@ export function CopyAllCommentsPromptButton(): ReactElement {
       className="shrink-0 text-text-muted"
       onClick={onClick}
     >
-      <CopyGlyph copied={copied} />
+      {copied ? <Check /> : <Copy />}
     </Button>
   );
   const hint = copied ? "Copied" : <ShortcutHint id="comment.copyAllPrompts" />;
@@ -102,5 +99,3 @@ export function CopyAllCommentsPromptButton(): ReactElement {
     </DropdownMenu>
   );
 }
-
-const EMPTY_COMMENTS: Comment[] = [];

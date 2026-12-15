@@ -1,6 +1,5 @@
 import { memo, useMemo, type ReactElement } from "react";
 import { History, MapPinOff, MessageSquare } from "lucide-react";
-import type { Comment } from "../../../shared/review";
 import { countLabel } from "../../../shared/plural";
 import {
   discardOf,
@@ -13,6 +12,8 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
+import { EMPTY_COMMENTS } from "@/components/DocumentWiring";
+import { FlatRuns } from "@/components/document/FlatRuns";
 import { PostingFoot } from "@/components/GitHubPosting";
 import { Elided } from "@/components/Elided";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
@@ -35,7 +36,6 @@ import {
 import { cn } from "@/lib/utils";
 import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
-const EMPTY_COMMENTS: Comment[] = [];
 const EMPTY_FILES: PatchFile[] = [];
 
 type CommentsPanelProps = {
@@ -53,20 +53,7 @@ const COMMENT_INDENT_PX = 20;
 
 function PlainBody({ body }: { body: string }): ReactElement {
   const runs = useMemo(() => flattenMarkdown(body), [body]);
-
-  return (
-    <>
-      {runs.map((run, index) =>
-        run.code ? (
-          <code key={index} className="font-mono">
-            {run.text}
-          </code>
-        ) : (
-          <span key={index}>{run.text}</span>
-        ),
-      )}
-    </>
-  );
+  return <FlatRuns runs={runs} codeClassName="font-mono" />;
 }
 
 type FileGroup = { file: string; rows: CommentNavEntry[] };

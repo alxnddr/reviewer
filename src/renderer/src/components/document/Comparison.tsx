@@ -1,27 +1,17 @@
 import { useContext, useMemo, type ReactElement } from "react";
-import { FileDiff, type FileDiffProps } from "@pierre/diffs/react";
+import { FileDiff } from "@pierre/diffs/react";
 import { sliceDiffStyle, sliceRows } from "@/lib/diff/slice";
-import { useSurfaceAppearance } from "@/lib/diff/use-diff-options";
-import {
-  FIGURE_PADDING_PX,
-  compareSideText,
-  compareSource,
-  planCompare,
-  reservedHeight,
-} from "@/lib/document-figures";
+import { compareSideText, compareSource, planCompare } from "@/lib/document-figures";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 import { DocumentFiguresContext } from "./context";
 import { FigureCaption } from "./FigureCaption";
 import type { TagProps } from "./tags";
+import { FigureNote } from "./FigureNote";
+import { useFigureOptions } from "./use-figure-options";
 import { useHeadText } from "./use-head-text";
-
-function Absent({ children }: { children: string }): ReactElement {
-  return <p className="px-3 py-2 text-xs text-text-muted">{children}</p>;
-}
 
 export function Comparison({ attributes }: TagProps<"Compare">): ReactElement {
   const { files, head, links } = useContext(DocumentFiguresContext);
-  const appearance = useSurfaceAppearance();
   const preference = useUiPrefsStore((state) => state.diffStyle);
   const { left, right, mode } = attributes;
 
@@ -40,33 +30,8 @@ export function Comparison({ attributes }: TagProps<"Compare">): ReactElement {
   );
   const style = plan.kind === "drawn" ? sliceDiffStyle(preference, plan.figure) : preference;
 
-  const options = useMemo(
-    (): NonNullable<FileDiffProps<undefined>["options"]> => ({
-      themeType: appearance.themeType,
-      theme: appearance.theme,
-      overflow: appearance.overflow,
-      unsafeCSS: appearance.unsafeCSS,
-      diffStyle: style,
-      disableFileHeader: true,
-      hunkSeparators: "simple",
-    }),
-    [appearance, style],
-  );
-  const columnOptions = useMemo(
-    (): NonNullable<FileDiffProps<undefined>["options"]> => ({
-      themeType: appearance.themeType,
-      theme: appearance.theme,
-      overflow: "wrap",
-      unsafeCSS: appearance.unsafeCSS,
-      diffStyle: "unified",
-      disableFileHeader: true,
-      hunkSeparators: "simple",
-    }),
-    [appearance],
-  );
-
-  const reserve = (rows: number): number =>
-    reservedHeight(rows, appearance.lineHeight, FIGURE_PADDING_PX);
+  const { options, reserve } = useFigureOptions(style);
+  const { options: columnOptions } = useFigureOptions("unified", "wrap");
 
   const body = ((): ReactElement => {
     switch (plan.kind) {
@@ -93,14 +58,18 @@ export function Comparison({ attributes }: TagProps<"Compare">): ReactElement {
           </div>
         );
       case "missing":
-        return <Absent>One of these ranges is not there to compare as the code stands now.</Absent>;
+        return (
+          <FigureNote>
+            One of these ranges is not there to compare as the code stands now.
+          </FigureNote>
+        );
       case "unavailable":
         return (
-          <Absent>
+          <FigureNote>
             {plan.why === "noCheckout"
               ? "There is no checkout to read these lines from."
               : "These lines could not be read."}
-          </Absent>
+          </FigureNote>
         );
     }
   })();

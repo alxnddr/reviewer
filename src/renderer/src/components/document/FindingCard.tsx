@@ -7,17 +7,16 @@ import { findingTarget } from "@/lib/finding-link";
 import { findingClaim } from "../../../../shared/markdown";
 import { cn } from "@/lib/utils";
 import { DocumentFiguresContext, InLink } from "./context";
+import { FlatRuns } from "./FlatRuns";
 import type { TagProps } from "./tags";
 
-function CardFace({
-  meta,
-  place,
-  claim,
-}: {
+type CardFaceProps = {
   meta: ReactNode;
   place: string;
   claim: ReactNode;
-}): ReactElement {
+};
+
+function CardFace({ meta, place, claim }: CardFaceProps): ReactElement {
   return (
     <>
       <span className="flex min-w-0 items-center gap-2">
@@ -57,15 +56,7 @@ export function FindingCard({ attributes }: TagProps<"Finding">): ReactElement {
     <CardFace
       meta={<CommentMeta comment={target} />}
       place={place}
-      claim={claim.map((run, index) =>
-        run.code ? (
-          <code key={index} className="font-mono text-[0.92em] font-normal">
-            {run.text}
-          </code>
-        ) : (
-          <span key={index}>{run.text}</span>
-        ),
-      )}
+      claim={<FlatRuns runs={claim} codeClassName="font-mono text-[0.92em] font-normal" />}
     />
   );
   if (inLink) {

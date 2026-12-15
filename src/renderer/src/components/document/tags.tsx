@@ -1,9 +1,7 @@
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import type { TagAttributes, TagName, TagPlacement } from "../../../../shared/document-components";
 import { readTagMark, tagFallback, type TagFallback } from "@/lib/document-tags";
-import { PILL } from "@/components/ui/pill";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
 import { Callout } from "./Callout";
 import { ChapterLink } from "./ChapterLink";
 import { CodeExcerpt } from "./CodeExcerpt";
@@ -45,7 +43,7 @@ function fallbackText(fallback: TagFallback): string {
 function FallbackChip({ name, fallback }: { name: string | null; fallback: TagFallback }) {
   return (
     <TooltipHint content={name === null ? "<>" : `<${name}>`} side="top" align="center">
-      <span className={cn(PILL, "mx-0.5 bg-border/40 align-baseline text-text-muted")}>
+      <span className="inline-flex shrink-0 items-center rounded px-1 py-0.5 text-xs leading-none mx-0.5 bg-border/40 align-baseline text-text-muted">
         {fallbackText(fallback)}
       </span>
     </TooltipHint>

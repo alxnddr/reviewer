@@ -1,22 +1,14 @@
 import { useContext, useMemo, type ReactElement } from "react";
-import { FileDiff, type FileDiffProps } from "@pierre/diffs/react";
+import { FileDiff } from "@pierre/diffs/react";
 import type { LineSpan, ReviewSide } from "../../../../shared/review";
 import { focusSelection, sliceDiffStyle, sliceRows } from "@/lib/diff/slice";
-import { useSurfaceAppearance } from "@/lib/diff/use-diff-options";
-import {
-  FIGURE_PADDING_PX,
-  planSlice,
-  reservedHeight,
-  type SlicePlan,
-} from "@/lib/document-figures";
+import { planSlice, type SlicePlan } from "@/lib/document-figures";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 import { DocumentFiguresContext } from "./context";
 import { FigureCaption } from "./FigureCaption";
+import { FigureNote } from "./FigureNote";
 import type { TagProps } from "./tags";
-
-function Absent({ children }: { children: string }): ReactElement {
-  return <p className="px-3 py-2 text-xs text-text-muted">{children}</p>;
-}
+import { useFigureOptions } from "./use-figure-options";
 
 export function DiffSlice({ attributes }: TagProps<"Diff">): ReactElement {
   const { files, links } = useContext(DocumentFiguresContext);
@@ -37,7 +29,6 @@ type SliceLinesProps = {
 };
 
 export function SliceLines({ plan, side, focus }: SliceLinesProps): ReactElement {
-  const appearance = useSurfaceAppearance();
   const preference = useUiPrefsStore((state) => state.diffStyle);
   const style = plan.kind === "drawn" ? sliceDiffStyle(preference, plan.slice) : preference;
   const selection = useMemo(
@@ -45,21 +36,7 @@ export function SliceLines({ plan, side, focus }: SliceLinesProps): ReactElement
     [plan, side, focus],
   );
 
-  const options = useMemo(
-    (): NonNullable<FileDiffProps<undefined>["options"]> => ({
-      themeType: appearance.themeType,
-      theme: appearance.theme,
-      overflow: appearance.overflow,
-      unsafeCSS: appearance.unsafeCSS,
-      diffStyle: style,
-      disableFileHeader: true,
-      hunkSeparators: "simple",
-    }),
-    [appearance, style],
-  );
-
-  const reserve = (rows: number): number =>
-    reservedHeight(rows, appearance.lineHeight, FIGURE_PADDING_PX);
+  const { options, reserve } = useFigureOptions(style);
 
   switch (plan.kind) {
     case "loading":
@@ -75,8 +52,8 @@ export function SliceLines({ plan, side, focus }: SliceLinesProps): ReactElement
         </div>
       );
     case "missing":
-      return <Absent>These lines are not in the diff as it stands now.</Absent>;
+      return <FigureNote>These lines are not in the diff as it stands now.</FigureNote>;
     case "unavailable":
-      return <Absent>The diff these lines come from is not loaded.</Absent>;
+      return <FigureNote>The diff these lines come from is not loaded.</FigureNote>;
   }
 }
