@@ -395,7 +395,7 @@ const CLI_PACKAGES: ReadonlyMap<string, string> = new Map([
   ["yaml", "the skills' front matter"],
   [
     "fflate",
-    "a `.reviewer.zip`'s read and write (`review-store/zip.ts`) — bytes in memory, no stream, no network",
+    "a `.reviewer.zip`'s read and write (`review-store/zip-read.ts`, `zip.ts`) — bytes in memory, no stream, no network",
   ],
   ["@pierre/diffs", "the diff parse the app shares"],
   ["micromark-extension-mdx-jsx", "the document tier's component tags (`shared/document.ts`)"],

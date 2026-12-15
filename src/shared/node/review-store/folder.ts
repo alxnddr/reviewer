@@ -1,6 +1,6 @@
 import { constants, type BigIntStats } from "node:fs";
 import { lstat, open, readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { errnoCode } from "../../errors";
 import { classifyPath, type ReviewFiles } from "../../review-files/names";
 import {
@@ -58,7 +58,7 @@ export async function readFolder(root: string): Promise<FolderRead> {
     );
     for (const { path, bytes } of read) {
       if (!(bytes instanceof Uint8Array)) {
-        return withName(bytes, path);
+        return insideFailure(bytes, path);
       }
       files.set(path, bytes);
     }
@@ -73,6 +73,10 @@ export async function folderStamp(
   return walk.ok ? { ok: true, stamp: walk.stamp } : walk;
 }
 
+type Listed = { absolute: string; path: string; stats: BigIntStats };
+
+type Walk = { found: Found[]; pending: Pending[]; entries: number; onDisk: number; newest: number };
+
 async function walkFolder(root: string): Promise<FolderWalk> {
   let rootStats;
   try {
@@ -83,79 +87,89 @@ async function walkFolder(root: string): Promise<FolderWalk> {
   if (!rootStats.isDirectory()) {
     return { ok: false, code: "wrongType" };
   }
-  const pending: Pending[] = [
-    { absolute: root, path: "", depth: 0, identity: identityOf(rootStats) },
-  ];
-  const found: Found[] = [];
-  let entries = 0;
-  let onDisk = 0;
-  let newest = Number(rootStats.mtimeMs);
-  for (let folder = pending.pop(); folder !== undefined; folder = pending.pop()) {
-    let names: string[];
-    try {
-      names = await readdir(folder.absolute);
-    } catch (error) {
-      return unreadable(error);
+  const walk: Walk = {
+    found: [],
+    pending: [{ absolute: root, path: "", depth: 0, identity: identityOf(rootStats) }],
+    entries: 0,
+    onDisk: 0,
+    newest: Number(rootStats.mtimeMs),
+  };
+  for (let folder = walk.pending.pop(); folder !== undefined; folder = walk.pending.pop()) {
+    const listed = await listFolder(folder, walk);
+    if (!Array.isArray(listed)) {
+      return listed;
     }
-    entries += names.length;
-    if (entries > MAX_REVIEW_ENTRIES) {
-      return { ok: false, code: "tooManyEntries" };
-    }
-    const twin = foldedTwin(names.toSorted());
-    if (twin !== null) {
-      const path = folder.path === "" ? twin : `${folder.path}/${twin}`;
-      return { ok: false, code: "duplicateEntry", name: shownName(path) };
-    }
-    const listed = await Promise.all(
-      names.toSorted().map(async (name) => {
-        const absolute = join(folder.absolute, name);
-        const path = folder.path === "" ? name : `${folder.path}/${name}`;
-        try {
-          return {
-            ok: true as const,
-            absolute,
-            path,
-            stats: await lstat(absolute, { bigint: true }),
-          };
-        } catch (error) {
-          return { ok: false as const, error };
-        }
-      }),
-    );
     for (const entry of listed) {
-      if (!entry.ok) {
-        return unreadable(entry.error);
-      }
-      const { absolute, path, stats } = entry;
-      if (stats.isSymbolicLink()) {
-        return { ok: false, code: "symlinkInside", name: shownName(path) };
-      }
-      if (classifyPath(path).kind === "ignored") {
-        continue;
-      }
-      newest = Math.max(newest, Number(stats.mtimeMs));
-      const identity = identityOf(stats);
-      if (stats.isDirectory()) {
-        if (folder.depth + 1 > MAX_FOLDER_DEPTH) {
-          return { ok: false, code: "tooDeep", name: shownName(path) };
-        }
-        pending.push({ absolute, path, depth: folder.depth + 1, identity });
-      } else if (stats.isFile()) {
-        const size = Number(stats.size);
-        onDisk += size;
-        if (onDisk > REVIEW_MAX_BYTES) {
-          return { ok: false, code: "tooLarge", measure: "onDisk" };
-        }
-        found.push({ path, absolute, size, identity });
-      } else {
-        return { ok: false, code: "specialFile", name: shownName(path) };
+      const refusal = takeEntry(walk, folder, entry);
+      if (refusal !== null) {
+        return refusal;
       }
     }
     if (!(await stillThere(folder))) {
       return { ok: false, code: "changedWhileReading", name: shownName(folder.path || ".") };
     }
   }
-  return { ok: true, found, stamp: { modifiedMs: newest, entries, bytes: onDisk } };
+  const stamp = { modifiedMs: walk.newest, entries: walk.entries, bytes: walk.onDisk };
+  return { ok: true, found: walk.found, stamp };
+}
+
+async function listFolder(folder: Pending, walk: Walk): Promise<Listed[] | ReviewSourceFailure> {
+  let names: string[];
+  try {
+    names = (await readdir(folder.absolute)).toSorted();
+  } catch (error) {
+    return unreadable(error);
+  }
+  walk.entries += names.length;
+  if (walk.entries > MAX_REVIEW_ENTRIES) {
+    return { ok: false, code: "tooManyEntries" };
+  }
+  const pathOf = (name: string): string => (folder.path === "" ? name : `${folder.path}/${name}`);
+  const twin = foldedTwin(names);
+  if (twin !== null) {
+    return { ok: false, code: "duplicateEntry", name: shownName(pathOf(twin)) };
+  }
+  const listed: Listed[] = [];
+  const settled = await Promise.allSettled(
+    names.map((name) => lstat(join(folder.absolute, name), { bigint: true })),
+  );
+  for (const [index, name] of names.entries()) {
+    const answer = settled[index];
+    if (answer === undefined || answer.status === "rejected") {
+      return unreadable(answer?.reason);
+    }
+    listed.push({ absolute: join(folder.absolute, name), path: pathOf(name), stats: answer.value });
+  }
+  return listed;
+}
+
+function takeEntry(walk: Walk, folder: Pending, entry: Listed): ReviewSourceFailure | null {
+  const { absolute, path, stats } = entry;
+  if (stats.isSymbolicLink()) {
+    return { ok: false, code: "symlinkInside", name: shownName(path) };
+  }
+  if (classifyPath(path).kind === "ignored") {
+    return null;
+  }
+  walk.newest = Math.max(walk.newest, Number(stats.mtimeMs));
+  const identity = identityOf(stats);
+  if (stats.isDirectory()) {
+    if (folder.depth + 1 > MAX_FOLDER_DEPTH) {
+      return { ok: false, code: "tooDeep", name: shownName(path) };
+    }
+    walk.pending.push({ absolute, path, depth: folder.depth + 1, identity });
+    return null;
+  }
+  if (!stats.isFile()) {
+    return { ok: false, code: "specialFile", name: shownName(path) };
+  }
+  const size = Number(stats.size);
+  walk.onDisk += size;
+  if (walk.onDisk > REVIEW_MAX_BYTES) {
+    return { ok: false, code: "tooLarge", measure: "onDisk" };
+  }
+  walk.found.push({ path, absolute, size, identity });
+  return null;
 }
 
 // node has no openat/fdopendir; this re-check narrows, but cannot close, a swap-and-swap-back race.
@@ -167,7 +181,7 @@ async function stillThere(folder: Pending): Promise<boolean> {
   }
 }
 
-function withName(failed: CappedFailure, path: string): ReviewSourceFailure {
+function insideFailure(failed: CappedFailure, path: string): ReviewSourceFailure {
   const name = shownName(path);
   switch (failed.kind) {
     case "grew":
@@ -177,6 +191,19 @@ function withName(failed: CappedFailure, path: string): ReviewSourceFailure {
       return { ok: false, code: "symlinkInside", name };
     case "special":
       return { ok: false, code: "specialFile", name };
+    case "error":
+      return unreadable(failed.error);
+  }
+}
+
+export function topFailure(failed: CappedFailure, path: string): ReviewSourceFailure {
+  switch (failed.kind) {
+    case "grew":
+    case "swapped":
+      return { ok: false, code: "changedWhileReading", name: shownName(basename(path)) };
+    case "special":
+    case "link":
+      return { ok: false, code: "wrongType" };
     case "error":
       return unreadable(failed.error);
   }

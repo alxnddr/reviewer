@@ -250,7 +250,7 @@ const ALLOWED_PACKAGES: ReadonlyMap<string, string> = new Map([
   ],
   [
     "fflate",
-    "a zipped review, inflated and written in memory by `shared/node/review-store/zip.ts` " +
+    "a zipped review, inflated by `shared/node/review-store/zip-read.ts` and written by `zip.ts` " +
       "(`fflate/browser`: no `worker_threads`); bytes in, bytes out, no I/O",
   ],
 ]);

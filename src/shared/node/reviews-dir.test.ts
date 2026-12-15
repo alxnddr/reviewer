@@ -26,28 +26,36 @@ describe("reviewsDir", () => {
 
 describe("reviewFileName", () => {
   it("names a review from repo, refs, and stamp, ending with its kind's suffix", () => {
-    const name = reviewFileName("/work/my-repo", "main", "feature", 1_700_000_000_000, "folder");
-    expect(name).toBe("my-repo-main-feature-1700000000000.reviewer");
-    expect(reviewFileName("/work/my-repo", "main", "feature", 1, "zip")).toBe(
-      "my-repo-main-feature-1.reviewer.zip",
+    const name = reviewFileName(
+      { repoPath: "/work/my-repo", base: "main", head: "feature" },
+      1_700_000_000_000,
+      "folder",
     );
+    expect(name).toBe("my-repo-main-feature-1700000000000.reviewer");
+    expect(
+      reviewFileName({ repoPath: "/work/my-repo", base: "main", head: "feature" }, 1, "zip"),
+    ).toBe("my-repo-main-feature-1.reviewer.zip");
   });
 
   it("slugs a branch ref's slashes so a path separator cannot escape into the name", () => {
-    const name = reviewFileName("/work/repo", "main", "feat/thing", 7, "folder");
+    const name = reviewFileName(
+      { repoPath: "/work/repo", base: "main", head: "feat/thing" },
+      7,
+      "folder",
+    );
     expect(name).toBe("repo-main-feat-thing-7.reviewer");
     expect(name).not.toContain("/feat");
   });
 
   it("caps a long sha so it does not swamp the name, keeping the leading identity", () => {
     const sha = "0123456789abcdef0123456789abcdef01234567";
-    const name = reviewFileName("/work/repo", sha, "main", 1, "folder");
+    const name = reviewFileName({ repoPath: "/work/repo", base: sha, head: "main" }, 1, "folder");
     expect(name).toContain("0123456789abcdef-main-1.reviewer");
     expect(name).not.toContain(sha);
   });
 
   it("falls back to `review` when the repo basename slugs to nothing", () => {
-    expect(reviewFileName("/", "main", "feature", 1, "folder")).toBe(
+    expect(reviewFileName({ repoPath: "/", base: "main", head: "feature" }, 1, "folder")).toBe(
       "review-main-feature-1.reviewer",
     );
   });

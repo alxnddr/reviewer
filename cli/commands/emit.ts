@@ -786,7 +786,7 @@ export function outPathFor(
   if (out !== undefined) {
     return resolve(context.cwd, out);
   }
-  const name = reviewFileName(range.repoPath, range.base, range.head, stamp, kind);
+  const name = reviewFileName(range, stamp, kind);
   return resolve(context.cwd, join(reviewsDir(context.env, context.home), name));
 }
 

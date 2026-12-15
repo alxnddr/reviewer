@@ -18,10 +18,10 @@ export function reviewsDir(
   return join(home || "/", ".rvw", "reviews");
 }
 
+type ReviewedRange = { repoPath: string; base: string; head: string };
+
 export function reviewFileName(
-  repoPath: string,
-  base: string,
-  head: string,
+  { repoPath, base, head }: ReviewedRange,
   stamp: number,
   kind: ReviewKind,
 ): string {

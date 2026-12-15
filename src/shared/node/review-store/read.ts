@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { errnoCode } from "../../errors";
 import type { ReviewArtifact } from "../../review";
 import type { ReviewFiles } from "../../review-files/names";
@@ -7,10 +7,10 @@ import type { ReadMode, ReviewFileProblem } from "../../review-files/problems";
 import { reviewFromFiles, type FileLocations } from "../../review-files/read";
 import { reviewKindOf, type ReviewKind } from "../../review-kind";
 import type { ReviewLeftOut } from "../../review-left-out";
-import { readCapped, readFolder } from "./folder";
+import { readCapped, readFolder, topFailure } from "./folder";
 import { REVIEW_MAX_BYTES, shownName, type ReviewSourceFailure } from "./limits";
 import { digestOf } from "./write";
-import { readZip } from "./zip";
+import { readZip } from "./zip-read";
 
 type ReviewSource = {
   ok: true;
@@ -53,17 +53,7 @@ export async function readReviewSource(path: string): Promise<ReviewSourceRead> 
   }
   const bytes = await readCapped(realPath, stats.size, { kind: "top" });
   if (!(bytes instanceof Uint8Array)) {
-    const name = shownName(basename(realPath));
-    switch (bytes.kind) {
-      case "grew":
-      case "swapped":
-        return { ok: false, code: "changedWhileReading", name };
-      case "special":
-      case "link":
-        return { ok: false, code: "wrongType" };
-      case "error":
-        return { ok: false, code: "unreadable", errno: errnoCode(bytes.error) ?? null };
-    }
+    return topFailure(bytes, realPath);
   }
   const zip = readZip(bytes);
   return zip.ok ? { ok: true, kind, files: zip.files, realPath, modifiedMs: stats.mtimeMs } : zip;
@@ -105,11 +95,17 @@ export async function loadReview(path: string, mode: ReadMode): Promise<ReviewLo
     artifact: read.artifact,
     leftOut: read.leftOut,
     locations: read.locations,
-    digest:
-      sealed === undefined ? "absent" : digestOf(source.files) === sealed ? "matches" : "differs",
+    digest: digestStatus(source.files, sealed),
     realPath,
     modifiedMs,
   };
+}
+
+function digestStatus(files: ReviewFiles, sealed: string | undefined): DigestStatus {
+  if (sealed === undefined) {
+    return "absent";
+  }
+  return digestOf(files) === sealed ? "matches" : "differs";
 }
 
 function invalidFiles(problems: readonly ReviewFileProblem[]): ReviewLoadFailure {
