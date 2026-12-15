@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import { BRANCH_SCENARIOS } from "./app-drive-branches.mjs";
 import { COMMAND_SCENARIOS } from "./app-drive-command.mjs";
 import { FORM_SCENARIOS } from "./app-drive-forms.mjs";
 import { GITHUB_SCENARIOS } from "./app-drive-github.mjs";
@@ -846,6 +847,7 @@ const SCENARIOS = {
   ...FORM_SCENARIOS,
   ...SUMMARY_SCENARIOS,
   ...TAB_SCENARIOS,
+  ...BRANCH_SCENARIOS,
 };
 
 /** How long a process group a scenario let outlive the app is waited for once the app is gone. */
