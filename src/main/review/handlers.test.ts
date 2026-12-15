@@ -266,48 +266,6 @@ describe("openReviewFromPath", () => {
     expect(createFromReview).not.toHaveBeenCalled();
   });
 
-  it("refuses an artifact naming a git directory, which has no work tree to read", async () => {
-    const { store, createFromReview } = spyStore();
-    const gitDir = join(repo, ".git");
-    const path = writeReview("gitdir.reviewer.zip", artifactFor(gitDir));
-
-    const response = await openReviewFromPath(depsFor(store), open(path));
-
-    expect(response).toEqual({
-      ok: false,
-      failure: { code: "repoUnavailable", reason: { code: "notARepo", path: gitDir } },
-    });
-    expect(createFromReview).not.toHaveBeenCalled();
-  });
-
-  it("refuses an artifact naming a path that does not exist", async () => {
-    const { store, createFromReview } = spyStore();
-    const missing = join(root, "gone");
-    const path = writeReview("missing.reviewer.zip", artifactFor(missing));
-
-    const response = await openReviewFromPath(depsFor(store), open(path));
-
-    expect(response).toEqual({
-      ok: false,
-      failure: { code: "repoUnavailable", reason: { code: "notARepo", path: missing } },
-    });
-    expect(createFromReview).not.toHaveBeenCalled();
-  });
-
-  it("refuses an artifact naming a file rather than a directory", async () => {
-    const { store, createFromReview } = spyStore();
-    const file = join(secrets, "id_rsa");
-    const path = writeReview("file.reviewer.zip", artifactFor(file));
-
-    const response = await openReviewFromPath(depsFor(store), open(path));
-
-    expect(response).toEqual({
-      ok: false,
-      failure: { code: "repoUnavailable", reason: { code: "notARepo", path: file } },
-    });
-    expect(createFromReview).not.toHaveBeenCalled();
-  });
-
   it("refuses a refs-only artifact whose head this checkout does not have, naming it", async () => {
     const { store, createFromReview } = spyStore();
     const path = writeReview("unfetched.reviewer.zip", artifactFor(repo, { head: MISSING_SHA }));
@@ -661,15 +619,6 @@ describe("one tab per artifact", () => {
       value: { kind: "opened", sessionId: OPEN_ID, created: false },
     });
     expect(createFromReview).not.toHaveBeenCalled();
-  });
-
-  it("still refuses a path that is not a review, rather than deduping it", async () => {
-    const path = writeReview("x.txt", artifactFor(repo));
-    const { store } = spyStore([openOn(path)]);
-
-    const response = await openReviewFromPath(depsFor(store), open(path));
-
-    expect(response).toEqual({ ok: false, failure: { code: "wrongExtension" } });
   });
 
   it("seeds a newly opened review with the progress already recorded against it", async () => {

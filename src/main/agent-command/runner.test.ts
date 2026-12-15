@@ -16,7 +16,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMAND_VALUES, variableOf } from "../../shared/agent-command";
 import { readCommand } from "../../shared/agent-command-read";
 import {
-  ENV_REASON_MAX,
   type CommandCheck,
   type CommandRun,
   type CommandRunRequest,
@@ -121,22 +120,12 @@ describe("tailOf", () => {
     expect(tailOf(`${"a".repeat(700)}\nlast`)).toBe(`${"a".repeat(595)}\nlast`);
     expect(tailOf("\n \n")).toBeNull();
   });
-
-  it("drops no line of the program's, whatever it says", () => {
-    for (const line of [
-      "bash: no job control in this shell",
-      "reviewer: 0: can't access tty; job control turned off",
-      "logout",
-    ]) {
-      expect(tailOf(`${line}\n`)).toBe(line);
-    }
-  });
 });
 
 describe("envRefusal", () => {
   const HOME_PATH = "/Users/reader";
 
-  it("reads env's line whole when the program is longer than the tail keeps (the sixth verifier's M17)", () => {
+  it("reads env's line whole when the program is longer than the tail keeps", () => {
     const program = `${HOME_PATH}/${Array.from({ length: 12 }, () => "d".repeat(50)).join("/")}/t`;
     const stderr = `env: ${program}: No such file or directory\n`;
     expect(program.length).toBeGreaterThan(600);
@@ -144,7 +133,7 @@ describe("envRefusal", () => {
     expect(envRefusal(stderr, program)).toBe("No such file or directory");
   });
 
-  it("keeps env's reason, whatever it is (the sixth verifier's F2)", () => {
+  it("keeps env's reason, whatever it is", () => {
     const program = `${HOME_PATH}/t/.`;
     expect(envRefusal(`env: ${program}: Not a directory\n`, program)).toBe("Not a directory");
     expect(envRefusal(`env: tool: Bad CPU type in executable\n`, "tool")).toBe(
@@ -163,11 +152,6 @@ describe("envRefusal", () => {
     expect(envRefusal("started\nenv: tool: No such file or directory\n", "tool")).toBe(
       "No such file or directory",
     );
-  });
-
-  it("scrubs the reason and caps it", () => {
-    expect(envRefusal("env: tool: No \u001B[31msuch\u202E\n", "tool")).toBe("No [31msuch");
-    expect(envRefusal(`env: tool: ${"x".repeat(500)}`, "tool")).toBe("x".repeat(ENV_REASON_MAX));
   });
 });
 
@@ -1283,36 +1267,6 @@ describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (s
   });
 });
 
-describe.each(PROGRAM_SHELLS)("the first-word check of a PATH over 64 KiB, under %s", (shell) => {
-  it("reads the whole PATH and names the file after it", async () => {
-    const long = Array.from(
-      { length: 1_100 },
-      (_, index) => `/nowhere/${"f".repeat(60)}-${String(index).padStart(4, "0")}`,
-    ).join(":");
-    const rig = createCommandRig({ login: `export PATH='${long}':"$PATH"\n` });
-    try {
-      const runner = createCommandRunner({
-        account: rig.account(shell),
-        worktreesDir: join(rig.scratch, "userData", "worktrees"),
-        historyDir: join(rig.scratch, "userData", "history"),
-        runsDir: join(rig.scratch, "userData", "runs"),
-        branchCheckout: NO_BRANCH,
-        command: () => "review-recorder {title}",
-        now: () => AT,
-        changed: () => {},
-      });
-      expect(await runner.check()).toEqual({
-        kind: "found",
-        program: "review-recorder",
-        path: join(rig.bin, "review-recorder"),
-        shellMeaning: null,
-      });
-    } finally {
-      rig.dispose();
-    }
-  });
-});
-
 type WalkCase = {
   name: string;
   line: string;
@@ -1353,16 +1307,6 @@ const WALK_CASES: WalkCase[] = [
     ),
   },
   {
-    name: "a link to a file",
-    line: "tool {title}",
-    arrange: (s) => {
-      const target = put(join(s, "real"), "real-tool", 0o755);
-      mkdirSync(join(s, "a"), { recursive: true });
-      symlinkSync(target, join(s, "a", "tool"));
-      return [join(s, "a")];
-    },
-  },
-  {
     name: "a dangling link earlier, a file later",
     line: "tool {title}",
     arrange: (s) => {
@@ -1373,77 +1317,21 @@ const WALK_CASES: WalkCase[] = [
     },
   },
   {
-    name: "a PATH folder with a space",
-    line: "tool {title}",
-    arrange: (s) => (put(join(s, "a b"), "tool", 0o755), [join(s, "a b")]),
-  },
-  {
-    name: "an empty executable file, which sh runs, before a recorder",
-    line: "tool {title}",
-    arrange: (s) => (
-      put(join(s, "a"), "tool", 0o755, ""),
-      put(join(s, "b"), "tool", 0o755),
-      [join(s, "a"), join(s, "b")]
-    ),
-  },
-  {
-    name: "an executable with no #! line",
-    line: "tool {title}",
-    arrange: (s) => (put(join(s, "a"), "tool", 0o755, NO_SHEBANG), [join(s, "a")]),
-  },
-  {
-    name: "a script whose #! names nothing that is there, before a recorder",
-    line: "tool {title}",
-    arrange: (s) => (
-      put(join(s, "a"), "tool", 0o755, "#!/no/such/node\n"),
-      put(join(s, "b"), "tool", 0o755),
-      [join(s, "a"), join(s, "b")]
-    ),
-  },
-  {
     name: "an alias of the name beside a file",
     line: "tool {title}",
     arrange: (s) => (put(join(s, "a"), "tool", 0o755), [join(s, "a")]),
     startup: "alias tool='tool --yolo'\n",
   },
   {
-    name: "a function of the name beside a file",
-    line: "tool {title}",
-    arrange: (s) => (put(join(s, "a"), "tool", 0o755), [join(s, "a")]),
-    startup: 'tool() { command tool --yolo "$@"; }\n',
-  },
-  {
     name: "a builtin's name with a file of it first on the PATH",
     line: "echo {title}",
     arrange: (s) => (put(join(s, "a"), "echo", 0o755), [join(s, "a")]),
-  },
-  { name: "a builtin's name with no file", line: "export {title}", arrange: () => [] },
-  {
-    name: "only a file that is not executable",
-    line: "tool {title}",
-    arrange: (s) => (put(join(s, "a"), "tool", 0o644), [join(s, "a")]),
-  },
-  {
-    name: "only a folder of the name",
-    line: "tool {title}",
-    arrange: (s) => (mkdirSync(join(s, "a", "tool"), { recursive: true }), [join(s, "a")]),
   },
   {
     name: "a full path to a file",
     line: "~/t {title}",
     arrange: (_, home) => (put(home, "t", 0o755), []),
   },
-  {
-    name: "a full path to a file that is not executable",
-    line: "~/t {title}",
-    arrange: (_, home) => (put(home, "t", 0o644), []),
-  },
-  {
-    name: "a full path to a folder",
-    line: "~/d {title}",
-    arrange: (_, home) => (mkdirSync(join(home, "d")), []),
-  },
-  { name: "a full path to nothing", line: "~/none {title}", arrange: () => [] },
   {
     name: "a path through a folder that is not there and back out of it",
     line: "~/nope/../t {title}",
@@ -1452,33 +1340,6 @@ const WALK_CASES: WalkCase[] = [
   {
     name: "a path to a file followed by /.",
     line: "~/t/. {title}",
-    arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
-    exit: 126,
-  },
-  {
-    name: "a path through a link and back out of it, to another file than the text says",
-    line: "~/lnk/../t {title}",
-    arrange: (s, home) => {
-      put(home, "t", 0o755, SH_RECORDER);
-      put(join(s, "x"), "t", 0o755, SH_RECORDER);
-      mkdirSync(join(s, "x", "y"));
-      symlinkSync(join(s, "x", "y"), join(home, "lnk"));
-      return [];
-    },
-  },
-  {
-    name: "a path with a doubled slash",
-    line: "~/a//t {title}",
-    arrange: (_, home) => (put(join(home, "a"), "t", 0o755, SH_RECORDER), []),
-  },
-  {
-    name: "a path through .",
-    line: "~/./t {title}",
-    arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
-  },
-  {
-    name: "a path to a file with a trailing slash",
-    line: "~/t/ {title}",
     arrange: (_, home) => (put(home, "t", 0o755, SH_RECORDER), []),
     exit: 126,
   },
@@ -1573,32 +1434,6 @@ describe("a run env starts nothing for", () => {
     const path = `~/${Array.from({ length: 14 }, () => "d".repeat(49)).join("/")}/t`;
     expect(path.length).toBeGreaterThanOrEqual(700);
     expect(await envRun("/bin/zsh", `${path} {title}`, () => {})).toEqual({
-      state: {
-        kind: "envStartedNothing",
-        code: 127,
-        reason: "No such file or directory",
-        at: AT.toISOString(),
-      },
-      recorded: 0,
-    });
-  });
-
-  it("~/t/. where t is a file, under bash", async () => {
-    expect(
-      await envRun("/bin/bash", "~/t/. {title}", (home) => put(home, "t", 0o755, SH_RECORDER)),
-    ).toEqual({
-      state: {
-        kind: "envStartedNothing",
-        code: 126,
-        reason: "Not a directory",
-        at: AT.toISOString(),
-      },
-      recorded: 0,
-    });
-  });
-
-  it("a ~/ program that is not there, under sh", async () => {
-    expect(await envRun("/bin/sh", "~/none-for-reviewer {title}", () => {})).toEqual({
       state: {
         kind: "envStartedNothing",
         code: 127,

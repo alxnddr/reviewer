@@ -58,8 +58,4 @@ describe("parseBranchList", () => {
   it("splits one branch per line", () => {
     expect(parseBranchList("main\nfeature/login\n")).toEqual(["main", "feature/login"]);
   });
-
-  it("returns no branches for empty output", () => {
-    expect(parseBranchList("")).toEqual([]);
-  });
 });

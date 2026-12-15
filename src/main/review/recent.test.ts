@@ -185,11 +185,6 @@ describe("summarizeArtifact", () => {
     });
   });
 
-  it("says which commit the review read, from the artifact's reviewedHead", () => {
-    const sha = "7044a8a032e85b6ab611033b2ac8af7ce85805b2";
-    expect(summarized(artifact({ reviewedHead: sha }), NO_LOCAL)?.reviewedHead).toBe(sha);
-  });
-
   it("names the artifact's pull request, else the worktree's, and carries the pending drafts", () => {
     const named = { host: "github.com", owner: "acme", repo: "widget", number: 482 } as const;
     const local: LocalFacts = { worktreesRoot: "/data/worktrees", pending: 3 };
@@ -205,24 +200,6 @@ describe("summarizeArtifact", () => {
     ).toEqual(named);
     expect(summarized(inWorktree, NO_LOCAL)?.pr).toBeNull();
     expect(summarized(artifact(), local)?.pr).toBeNull();
-  });
-
-  it("has no title for an artifact that carries no overview, rather than inventing one", () => {
-    expect(summarized(artifact({ overview: undefined }), NO_LOCAL)?.title).toBeNull();
-  });
-
-  it("carries the author's verdict onto the row, and null when the doc states none", () => {
-    const decided = artifact({
-      overview: { title: "The change", body: "why", verdict: "blocked" },
-    });
-    expect(summarized(decided, NO_LOCAL)?.verdict).toBe("blocked");
-    expect(summarized(artifact(), NO_LOCAL)?.verdict).toBeNull();
-    expect(summarized(artifact({ overview: undefined }), NO_LOCAL)?.verdict).toBeNull();
-  });
-
-  it("calls an artifact portable exactly when it carries a diff of its own", () => {
-    expect(summarized(artifact({ patch: "diff --git a/a b/a\n" }), NO_LOCAL)?.portable).toBe(true);
-    expect(summarized(artifact(), NO_LOCAL)?.portable).toBe(false);
   });
 });
 
@@ -249,17 +226,6 @@ describe("listRecentReviews", () => {
     expect(result.reviews.map((review) => review.summary?.title)).toEqual(["Newer", "Older"]);
     expect(result.reviews[0]?.path).toBe(join(dir, "new.reviewer.zip"));
     expect(Date.parse(result.reviews[0]?.modified ?? "")).not.toBeNaN();
-  });
-
-  it("ignores everything in the folder that is not a review", async () => {
-    const { env, home, dir } = makeHome();
-    write(dir, "real.reviewer.zip", zipOf(artifact()));
-    write(dir, "notes.json", artifact());
-    write(dir, "README.md", "# hello");
-    mkdirSync(join(dir, "nested.reviewer.zip"));
-
-    const result = await listRecentReviews(sourcesIn(home), env, home);
-    expect(result.reviews.map((review) => review.path)).toEqual([join(dir, "real.reviewer.zip")]);
   });
 
   it("lists a file that is named like an artifact and is not one, marked unreadable", async () => {

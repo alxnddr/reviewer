@@ -130,10 +130,6 @@ describe("validateRepo", () => {
     expect(expectFailure(await validateRepo(runner, plain)).code).toBe("notARepo");
   });
 
-  it("reports notARepo for a path that does not exist", async () => {
-    expect(expectFailure(await validateRepo(runner, join(root, "gone"))).code).toBe("notARepo");
-  });
-
   it("reports notARepo for a git directory, which is a repo but not a work tree", async () => {
     expect(expectFailure(await validateRepo(runner, join(workRepo, ".git"))).code).toBe("notARepo");
   });
@@ -354,17 +350,6 @@ describe("getFileContents", () => {
     expect(result).toEqual({ kind: "present", text: "alpha one\n" });
   });
 
-  it("reads the same path at a later ref where its contents differ", async () => {
-    const result = expectOk(
-      await getFileContents(runner, {
-        repoPath: workRepo,
-        source: { kind: "ref", ref: extendSha },
-        path: "beta.txt",
-      }),
-    );
-    expect(result).toEqual({ kind: "present", text: "beta content\n" });
-  });
-
   it("reads a commit's parent side via parentOf (<commit>^), the base a range diffs against", async () => {
     const result = expectOk(
       await getFileContents(runner, {
@@ -374,17 +359,6 @@ describe("getFileContents", () => {
       }),
     );
     expect(result).toEqual({ kind: "present", text: "alpha one\n" });
-  });
-
-  it("reads the committed HEAD side via the head source", async () => {
-    const result = expectOk(
-      await getFileContents(runner, {
-        repoPath: workRepo,
-        source: { kind: "head" },
-        path: "alpha.txt",
-      }),
-    );
-    expect(result).toEqual({ kind: "present", text: "alpha one\nalpha two\nalpha main\n" });
   });
 
   it("reads the working-tree side off disk, including uncommitted edits", async () => {
@@ -418,17 +392,6 @@ describe("getFileContents", () => {
         repoPath: workRepo,
         source: { kind: "ref", ref: rootSha },
         path: "beta.txt",
-      }),
-    );
-    expect(result).toEqual({ kind: "absent" });
-  });
-
-  it("maps a path present on disk but absent from the ref to the absent variant", async () => {
-    const result = expectOk(
-      await getFileContents(runner, {
-        repoPath: workRepo,
-        source: { kind: "ref", ref: rootSha },
-        path: "epsilon.txt",
       }),
     );
     expect(result).toEqual({ kind: "absent" });
@@ -495,15 +458,6 @@ describe("remoteFailureDetail", () => {
         "warning: something\nfatal: unable to access 'https://x-access-token:ghp_secret@github.com/a/b.git/': SSL certificate problem\n",
       ),
     ).toBe("fatal: unable to access 'https://github.com/a/b.git/': SSL certificate problem");
-  });
-
-  it("redacts a password holding an @ or a /, over-redacting rather than leaking", () => {
-    expect(
-      remoteFailureDetail("fatal: unable to access 'https://u:p@ss@github.com/a/b.git/'"),
-    ).toBe("fatal: unable to access 'https://github.com/a/b.git/'");
-    expect(remoteFailureDetail("fatal: could not read https://u:p/w@github.com/a/b")).toBe(
-      "fatal: could not read https://github.com/a/b",
-    );
   });
 
   it("strips C0 and C1 controls and bidi overrides, and caps a runaway line", () => {

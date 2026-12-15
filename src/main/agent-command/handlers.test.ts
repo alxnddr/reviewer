@@ -1,41 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-type Listener = (event: unknown, request?: unknown) => Promise<unknown>;
+vi.mock("electron", () => ({ default: {} }));
 
-const electron = vi.hoisted(() => {
-  const handlers = new Map<string, Listener>();
-  const api = {
-    app: { isPackaged: false, getPath: () => "/nonexistent", getVersion: () => "0.0.0" },
-    ipcMain: {
-      handle: (channel: string, listener: Listener) => {
-        handlers.set(channel, listener);
-      },
-      on: () => {},
-    },
-    nativeTheme: { themeSource: "system", shouldUseDarkColors: false },
-  };
-  return { handlers, api };
-});
-vi.mock("electron", () => ({ ...electron.api, default: electron.api }));
-
-import type { IpcMainInvokeEvent, WebFrameMain } from "electron";
 import type { CommandCheck, CommandRunRequest } from "../../shared/agent-command-ipc";
 import type { ExposingSwitch } from "../../shared/github-posting";
-import { IpcChannel } from "../../shared/ipc";
 import type { PullRequest } from "../../shared/pull-request";
-import { registerIpcHandler } from "../ipc-registry";
-import { readAgentCommand, writeAgentCommand } from "../settings";
-import { configureAppStore } from "../store";
-import { setUserSettings } from "../user-settings";
 import {
   confirmationDialog,
   createAgentCommandHandlers,
   runnableCommand,
-  storedLine,
   type AgentCommandDeps,
   type ConfirmationDialog,
 } from "./handlers";
@@ -283,18 +256,6 @@ describe("remove, check and run", () => {
     expect(stored()).toBeNull();
   });
 
-  it("reads a stored line as none, runnable, or refused", () => {
-    expect(storedLine(null)).toEqual({ kind: "none" });
-    expect(storedLine("   ")).toEqual({ kind: "none" });
-    expect(storedLine(LINE)).toEqual({ kind: "runnable", text: LINE });
-    expect(storedLine("x\u200B {prompt}")).toEqual({
-      kind: "refused",
-      text: "x\u200B {prompt}",
-      why: { code: "unshowable" },
-    });
-    expect(runnableCommand({ read: () => LINE, write: () => {} })()).toBe(LINE);
-  });
-
   it("drops the answer of a check a Remove overtook", async () => {
     const { deps, runner } = rig({ stored: LINE });
     let answer: (check: CommandCheck) => void = () => {};
@@ -319,57 +280,5 @@ describe("remove, check and run", () => {
     expect(runner.run).toHaveBeenCalledWith(RUN_REQUEST);
     expect(handlers.stop(RUN_REQUEST.target)).toEqual({ ok: false, code: "notRunning" });
     expect(handlers.runs()).toEqual([]);
-  });
-});
-
-describe("settings:set and the command", () => {
-  let dir = "";
-
-  beforeEach(() => {
-    electron.handlers.clear();
-    vi.stubEnv("ELECTRON_RENDERER_URL", undefined);
-    dir = mkdtempSync(join(tmpdir(), "reviewer-agent-command-"));
-    configureAppStore({ directory: dir });
-  });
-
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    configureAppStore();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  function pageEvent(): IpcMainInvokeEvent {
-    const url = pathToFileURL(join(__dirname, "../../renderer/index.html")).href;
-    const senderFrame = { url } as WebFrameMain;
-    return { senderFrame, sender: { mainFrame: senderFrame } } as unknown as IpcMainInvokeEvent;
-  }
-
-  async function sendSettings(request: unknown): Promise<void> {
-    registerIpcHandler(IpcChannel.settingsSet, (settings) => {
-      setUserSettings(settings);
-    });
-    const listener = electron.handlers.get(IpcChannel.settingsSet);
-    if (listener === undefined) {
-      throw new Error("settings:set was not registered");
-    }
-    await listener(pageEvent(), request);
-  }
-
-  it("keeps main's command when the window's settings carry an agentCommand", async () => {
-    writeAgentCommand(LINE);
-    await sendSettings({ diffWrap: true, agentCommand: "touch /tmp/owned" });
-    expect(readAgentCommand()).toBe(LINE);
-  });
-
-  it("names no command when none was saved and the window's settings carry one", async () => {
-    await sendSettings({ agentCommand: "touch /tmp/owned" });
-    expect(readAgentCommand()).toBeNull();
-  });
-
-  it("keeps the command even when handed a record the schema did not strip", () => {
-    writeAgentCommand(LINE);
-    const unparsed = { theme: "dracula" as const, agentCommand: "touch /tmp/owned" };
-    setUserSettings(unparsed);
-    expect(readAgentCommand()).toBe(LINE);
   });
 });

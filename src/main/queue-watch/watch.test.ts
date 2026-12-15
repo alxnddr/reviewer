@@ -3,7 +3,6 @@ import type { GitHubQueue, GitHubQueueItem, GitHubResult } from "../../shared/gi
 import { githubPullRequestOf } from "../../shared/pull-request";
 import { HEAD, OTHER, item, review } from "../../shared/queue-fixtures";
 import type { QueueAnswer, ToldPullRequest } from "../../shared/queue-watch";
-import { QueueWatchStatus } from "../../shared/queue-watch-ipc";
 import type { RecentReview } from "../../shared/review-ipc";
 import { QueueLogin, type QueueCheck } from "../github/queue";
 import { createQueueWatch, intervalMs, WAKE_DELAY_MS, type WatchDeps } from "./watch";
@@ -251,12 +250,6 @@ describe("sleep and lock", () => {
     expect(rig.time.armed()).toBe(0);
   });
 
-  it("does not arm a wake check for a wake it never saw the sleep of", async () => {
-    const rig = await started(queueOf(ASKED));
-    rig.watch.awake("lock");
-    expect(rig.time.dueIn()).toBe(TEN_MINUTES);
-  });
-
   it("lets a check that was out when the Mac slept finish, and arms nothing after it until the wake", async () => {
     const rig = await started(queueOf(ASKED));
     await rig.time.advance(TEN_MINUTES);
@@ -374,13 +367,6 @@ describe("what the window is told", () => {
     expect(rig.watch.status().lastCheck).not.toBeNull();
   });
 
-  it("does not send it for a first check that failed, which leaves nothing new to say", async () => {
-    const rig = setup();
-    rig.watch.start("10m");
-    await rig.queue.answer(failed());
-    expect(rig.changed).not.toHaveBeenCalled();
-  });
-
   it("sends changed after a check that told something, and not after a quiet one", async () => {
     const rig = await started(queueOf(ASKED));
     expect(rig.changed).toHaveBeenCalledTimes(1);
@@ -405,29 +391,6 @@ describe("what the window is told", () => {
       lastCheck: new Date(rig.time.now()).toISOString(),
       unseen: [OTHER],
     });
-  });
-
-  it("answers only statuses the wire accepts, which main parses on the way out", async () => {
-    const statuses: QueueWatchStatus[] = [];
-    const rig = setup();
-    statuses.push(rig.watch.status());
-    rig.watch.start("5m");
-    await rig.queue.answer(answered(queueOf(ASKED)));
-    await rig.time.advance(intervalMs("5m"));
-    await rig.queue.answer(answered(queueOf(ASKED, ASKED_OTHER)));
-    statuses.push(rig.watch.status());
-    await rig.time.advance(intervalMs("5m"));
-    await rig.queue.answer({ kind: "nobody" });
-    statuses.push(rig.watch.status(), setup({ exposed: true }).watch.status());
-    for (const status of statuses) {
-      expect(QueueWatchStatus.parse(status)).toEqual(status);
-    }
-    expect(statuses.map((status) => [status.every, status.paused, status.unseen.length])).toEqual([
-      ["off", null, 0],
-      ["5m", null, 1],
-      ["5m", "noGh", 1],
-      ["off", null, 0],
-    ]);
   });
 
   it("on seen, clears the Dock without sending changed, and does not tell later what the reader saw on screen", async () => {

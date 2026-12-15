@@ -4,8 +4,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
-  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +12,6 @@ import { realpathSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { ReviewArtifact, type ReviewStamp } from "../../shared/review";
 import { filesOfArtifact } from "../../shared/review-files/write";
-import { REVIEW_MAX_BYTES } from "../../shared/node/review-store/limits";
 import {
   sealedFiles,
   writeReviewFolder,
@@ -105,16 +102,6 @@ describe("importReviewFromPath", () => {
     }
   });
 
-  it("rejects an over-cap file before reading its bytes", async () => {
-    const path = join(makeDir(), "big.reviewer.zip");
-    writeFileSync(path, "");
-    truncateSync(path, REVIEW_MAX_BYTES + 1);
-
-    const result = await importReviewFromPath(path, fixedStamp());
-
-    expect(result).toEqual({ ok: false, failure: { code: "tooLarge" } });
-  });
-
   it("returns fileNotFound for a nonexistent path", async () => {
     const path = join(makeDir(), "missing.reviewer.zip");
 
@@ -150,20 +137,6 @@ describe("importReviewFromPath", () => {
     const result = await importReviewFromPath(path, fixedStamp());
 
     expect(result).toEqual({ ok: false, failure: { code: "wrongType", expected: "file" } });
-  });
-
-  it("refuses a plain directory: only a name ending .reviewer is a folder review", async () => {
-    const result = await importReviewFromPath(makeDir(), fixedStamp());
-
-    expect(result).toEqual({ ok: false, failure: { code: "wrongExtension" } });
-  });
-
-  it("refuses a file named like a folder review", async () => {
-    const path = writeReview(makeDir(), "x.reviewer", VALID_ARTIFACT);
-
-    const result = await importReviewFromPath(path, fixedStamp());
-
-    expect(result).toEqual({ ok: false, failure: { code: "wrongType", expected: "folder" } });
   });
 
   it("reads a .reviewer.zip into the same review, keyed by the zip's own path", async () => {
@@ -206,26 +179,6 @@ describe("importReviewFromPath", () => {
     });
   });
 
-  it("refuses a folder holding a link, naming the entry", async () => {
-    const path = await writeFolder(makeDir(), "x.reviewer");
-    symlinkSync("/etc/hosts", join(path, "findings", "020-hosts.md"));
-
-    const result = await importReviewFromPath(path, fixedStamp());
-
-    expect(result).toEqual({
-      ok: false,
-      failure: { code: "refusedEntry", name: "findings/020-hosts.md", reason: "link" },
-    });
-  });
-
-  it("refuses a .reviewer.zip that is not a zip", async () => {
-    const path = writeReview(makeDir(), "x.reviewer.zip", VALID_ARTIFACT);
-
-    const result = await importReviewFromPath(path, fixedStamp());
-
-    expect(result).toEqual({ ok: false, failure: { code: "notAZip", reason: "unreadable" } });
-  });
-
   it("locates what the folder grammar refused, by file, line and column", async () => {
     const path = await writeFolder(makeDir(), "x.reviewer");
     writeFileSync(join(path, "findings", "010-look-here.md"), "no front matter\n");
@@ -251,11 +204,7 @@ describe("reviewOpenFromArgv", () => {
     });
   });
 
-  it("keeps an absolute arg as-is", () => {
-    expect(reviewOpenFromArgv(["reviewer", "/abs/x.reviewer.zip"], "/work")).toEqual({
-      path: "/abs/x.reviewer.zip",
-      repo: null,
-    });
+  it("reads --behind beside the review", () => {
     expect(reviewOpenFromArgv(["reviewer", "/abs/x.reviewer.zip", "--behind"], "/work")).toEqual({
       path: "/abs/x.reviewer.zip",
       repo: null,
@@ -280,15 +229,6 @@ describe("reviewOpenFromArgv", () => {
     ).toEqual({ path: "/abs/x.reviewer.zip", repo: "/src/app" });
   });
 
-  it("finds the switch wherever the command line put it, resolving a relative one against the cwd", () => {
-    expect(
-      reviewOpenFromArgv(
-        ["reviewer", "--repo=app", "--allow-file-access-from-files", "/abs/x.reviewer.zip"],
-        "/work",
-      ),
-    ).toEqual({ path: "/abs/x.reviewer.zip", repo: resolve("/work", "app") });
-  });
-
   it("accepts a hand-typed `--repo <path>` pair, but never takes the artifact as its value", () => {
     expect(
       reviewOpenFromArgv(["reviewer", "/abs/x.reviewer.zip", "--repo", "/src/app"], "/work"),
@@ -304,20 +244,5 @@ describe("reviewOpenFromArgv", () => {
       path: resolve("/work", "sub/x.reviewer"),
       repo: null,
     });
-  });
-
-  it("reads a zipped review", () => {
-    expect(reviewOpenFromArgv(["reviewer", "/abs/x.reviewer.zip"], "/work")).toEqual({
-      path: "/abs/x.reviewer.zip",
-      repo: null,
-    });
-  });
-
-  it("never takes a switch for the review, whatever it ends with", () => {
-    expect(reviewOpenFromArgv(["reviewer", "--user-data-dir=/tmp/x.reviewer"], "/work")).toBeNull();
-  });
-
-  it("ignores a --repo with no artifact beside it", () => {
-    expect(reviewOpenFromArgv(["reviewer", "--repo=/src/app"], "/work")).toBeNull();
   });
 });

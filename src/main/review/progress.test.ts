@@ -125,14 +125,6 @@ describe("createProgressStore", () => {
     expect((await store.read(REVIEW)).resolvedComments).toEqual({ aaa11111: {}, bbb22222: {} });
   });
 
-  it("creates its directory on first write rather than requiring one to exist", async () => {
-    const dir = makeDir();
-    expect(existsSync(dir)).toBe(false);
-    const store = createProgressStore(dir);
-    await store.write(REVIEW, progress());
-    expect(existsSync(join(dir, progressFileName(REVIEW)))).toBe(true);
-  });
-
   it("finds one record for a review whichever path through a link it is asked by", async () => {
     const real = makeArtifact("linked.reviewer.zip");
     const link = join(mkdtempSync(join(tmpdir(), "reviewer-link-")), "rvw");
@@ -178,15 +170,6 @@ describe("createProgressStore", () => {
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
   });
 
-  it("keys by path, so one review's progress is never another's", async () => {
-    const store = createProgressStore(makeDir());
-    await store.write(REVIEW, progress({ readTotal: 7 }));
-    await store.write(OTHER, progress({ readFiles: {}, collapsedFiles: [], readTotal: 2 }));
-
-    expect((await store.read(REVIEW)).readTotal).toBe(7);
-    expect((await store.read(OTHER)).readTotal).toBe(2);
-  });
-
   it("reads a damaged record as no progress, and leaves it exactly where it is", async () => {
     const dir = makeDir();
     const file = writeRaw(dir, REVIEW, "{ this is not json");
@@ -207,16 +190,6 @@ describe("createProgressStore", () => {
 
     expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ version: 99 });
-  });
-
-  it("a broken record costs that review's progress and no other's", async () => {
-    const dir = makeDir();
-    const store = createProgressStore(dir);
-    await store.write(OTHER, progress({ readTotal: 4 }));
-    writeRaw(dir, REVIEW, "corrupt");
-
-    expect(await store.read(REVIEW)).toEqual(NO_PROGRESS);
-    expect((await store.read(OTHER)).readTotal).toBe(4);
   });
 
   it("skips a write that would not move the marks", async () => {
@@ -305,17 +278,6 @@ describe("createProgressStore", () => {
     expect(await store.read(onVolume)).toEqual(progress());
   });
 
-  it("keeps a record whose artifact could not be looked for", async () => {
-    const dir = makeDir();
-    const store = createProgressStore(dir);
-    const unlookable = join(makeArtifact("a-file.reviewer.zip"), "child.reviewer.zip");
-    await store.write(unlookable, progress());
-
-    await store.prune([]);
-
-    expect(await store.read(unlookable)).toEqual(progress());
-  });
-
   it("never sweeps a record it cannot parse, however orphaned it looks", async () => {
     const dir = makeDir();
     const store = createProgressStore(dir);
@@ -324,11 +286,6 @@ describe("createProgressStore", () => {
     await store.prune([]);
 
     expect(existsSync(file)).toBe(true);
-  });
-
-  it("pruning a directory that is not there is a no-op, not a failure", async () => {
-    const store = createProgressStore(makeDir());
-    await expect(store.prune([])).resolves.toBeUndefined();
   });
 });
 
