@@ -97,7 +97,7 @@ export const RepoInfo = z.object({
 });
 export type RepoInfo = z.infer<typeof RepoInfo>;
 
-export const OpenRepoOutcome = z.discriminatedUnion("kind", [
+const OpenRepoOutcome = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("opened"), repo: RepoInfo }),
   z.object({ kind: z.literal("canceled") }),
 ]);

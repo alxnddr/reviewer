@@ -132,7 +132,7 @@ export const GitHubPostFailure = z.discriminatedUnion("code", [
 ]);
 export type GitHubPostFailure = z.infer<typeof GitHubPostFailure>;
 
-export const PostableDigest = z.string().regex(/^[0-9a-f]{8}$/u);
+const PostableDigest = z.string().regex(/^[0-9a-f]{8}$/u);
 
 export function postableDigest(postable: string): string {
   return fnv1a(postable).toString(16).padStart(8, "0");
@@ -163,7 +163,7 @@ export const GitHubCommentUrl = z
   });
 export type GitHubCommentUrl = z.infer<typeof GitHubCommentUrl>;
 
-export const PostedComment = z.object({
+const PostedComment = z.object({
   state: PostedCommentState,
   postable: PostableDigest.nullable(),
   url: GitHubCommentUrl.nullable(),
@@ -191,7 +191,7 @@ export const GitHubPostResult = z.object({
 });
 export type GitHubPostResult = z.infer<typeof GitHubPostResult>;
 
-export function GitHubPostResultOf<Value extends z.ZodType>(value: Value) {
+function GitHubPostResultOf<Value extends z.ZodType>(value: Value) {
   return z.discriminatedUnion("ok", [
     z.object({ ok: z.literal(true), value }),
     z.object({ ok: z.literal(false), failure: GitHubPostFailure }),
@@ -239,7 +239,7 @@ export const GitHubSubmitRequest = z.object({
 });
 export type GitHubSubmitRequest = z.infer<typeof GitHubSubmitRequest>;
 
-export const GitHubSubmitResult = z.object({
+const GitHubSubmitResult = z.object({
   post: GitHubPostResult,
   notSubmitted: GitHubPostFailure.nullable(),
 });

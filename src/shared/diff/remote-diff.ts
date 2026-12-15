@@ -7,7 +7,7 @@ import type { HunkGeometry } from "./walk";
 
 export type IdentifiedAnchor = AnchorSpan & { id: string };
 
-export type DiffGeometry = ReadonlyMap<string, readonly HunkGeometry[]>;
+type DiffGeometry = ReadonlyMap<string, readonly HunkGeometry[]>;
 
 export function diffGeometry(files: readonly PatchFile[]): DiffGeometry {
   const geometry = new Map<string, readonly HunkGeometry[]>();

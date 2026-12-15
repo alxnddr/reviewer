@@ -9,7 +9,7 @@ export type WalkedLine = {
   index: number;
 };
 
-export type WalkVisitor = (line: WalkedLine) => boolean | void;
+type WalkVisitor = (line: WalkedLine) => boolean | void;
 
 export function walkFileLines(file: FileDiffMetadata, visit: WalkVisitor): void {
   for (const hunk of file.hunks) {

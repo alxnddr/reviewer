@@ -19,7 +19,7 @@ const SHELL_FAMILIES = {
   unsupported: "unsupported",
 } as const satisfies { [Family in ShellFamily]: Family };
 
-export const ShellFamilySchema = z.enum(SHELL_FAMILIES);
+const ShellFamilySchema = z.enum(SHELL_FAMILIES);
 
 export const UnsafePathEntry = z.object({
   entry: z.string(),
@@ -124,7 +124,7 @@ export const CommandProposeResponse = z.union([
 ]);
 export type CommandProposeResponse = z.infer<typeof CommandProposeResponse>;
 
-export const COMMAND_PROMPT_MAX = 64 * 1024;
+const COMMAND_PROMPT_MAX = 64 * 1024;
 
 const NO_NUL = (text: string): boolean => !text.includes("\0");
 

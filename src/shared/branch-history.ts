@@ -15,7 +15,7 @@ import {
 import type { ReviewComment } from "./review";
 import type { DiscardRecord } from "./review-progress";
 
-export type BranchHistoryInput = {
+type BranchHistoryInput = {
   repoPath: string;
   repoName: string;
   branch: string;

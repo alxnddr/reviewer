@@ -1,7 +1,7 @@
 import { shell } from "electron";
 import { realpath, stat } from "node:fs/promises";
 import { resolve, sep } from "node:path";
-import type { EditorChoice } from "../shared/contracts";
+import type { EditorChoice } from "../shared/editors";
 import type { EditorOpenRequest, EditorOpenResponse } from "../shared/editor-ipc";
 import { EDITORS, editorUrlFor } from "../shared/editors";
 import { errnoCode } from "../shared/errors";

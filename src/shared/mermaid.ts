@@ -38,7 +38,7 @@ const DIRECTIVE =
 const COMMENT_LINE = /^\s*%%(?!\{)[^\n]+\n?/gmu;
 const HTML_TAG = /<(\w+)([^>]*)>/gu;
 
-export function mermaidLines(source: string): number[] {
+function mermaidLines(source: string): number[] {
   const normalized = source
     .replaceAll(/\r\n?/gu, "\n")
     .replaceAll(

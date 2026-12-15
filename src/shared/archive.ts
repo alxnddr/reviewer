@@ -15,10 +15,10 @@ export const ArchivedPullRequest = z.object({
 });
 export type ArchivedPullRequest = z.infer<typeof ArchivedPullRequest>;
 
-export const ArchivedReview = z.object({ archivedAt: ArchivedAt });
+const ArchivedReview = z.object({ archivedAt: ArchivedAt });
 export type ArchivedReview = z.infer<typeof ArchivedReview>;
 
-export const ArchivedBranch = z.object({ archivedAt: ArchivedAt, head: CommitSha });
+const ArchivedBranch = z.object({ archivedAt: ArchivedAt, head: CommitSha });
 export type ArchivedBranch = z.infer<typeof ArchivedBranch>;
 
 export type ArchiveRecord = {

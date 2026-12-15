@@ -60,9 +60,9 @@ export type CommandPart =
 
 export type CommandWord = readonly CommandPart[];
 
-export type ProgramPart = Exclude<CommandPart, { kind: "value" }>;
+type ProgramPart = Exclude<CommandPart, { kind: "value" }>;
 
-export type CommandLine = { program: readonly ProgramPart[]; arguments: readonly CommandWord[] };
+type CommandLine = { program: readonly ProgramPart[]; arguments: readonly CommandWord[] };
 
 export const SPECIAL_CONSTRUCTS = [
   "and",

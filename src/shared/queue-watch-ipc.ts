@@ -35,7 +35,7 @@ export type AutoReviewStatus = z.infer<typeof AutoReviewStatus>;
 export const AutoReviewConfirmRequest = z.object({ limits: AutoReviewLimits });
 export type AutoReviewConfirmRequest = z.infer<typeof AutoReviewConfirmRequest>;
 
-export const AutoReviewConfirmRefusal = z.enum(["cancelled", "exposed", "noCommand"]);
+const AutoReviewConfirmRefusal = z.enum(["cancelled", "exposed", "noCommand"]);
 export type AutoReviewConfirmRefusal = z.infer<typeof AutoReviewConfirmRefusal>;
 
 export const AutoReviewConfirmResponse = z.discriminatedUnion("ok", [

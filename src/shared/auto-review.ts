@@ -86,7 +86,7 @@ export function autoReviewAllowed(
   );
 }
 
-export const AutoReviewAction = z.discriminatedUnion("kind", [
+const AutoReviewAction = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("review") }),
   z.object({ kind: z.literal("reReview"), since: CommitSha }),
 ]) satisfies z.ZodType<QueuePressAction>;
@@ -179,7 +179,7 @@ export type AutoReviewInput = {
   now: Date;
 };
 
-export type AutoReviewStep = {
+type AutoReviewStep = {
   start: AutoReviewCandidate | null;
   skipped: readonly AutoReviewSkip[];
   next: AutoReviewRecord;

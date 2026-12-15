@@ -7,8 +7,7 @@ import {
   CORE_HIGHLIGHT_LANGUAGES,
   DEFAULT_DIFF_THEME,
 } from "./highlight-warmup";
-import { THEMES } from "../../../../shared/themes";
-import { ThemeId } from "../../../../shared/contracts";
+import { ThemeId, THEMES } from "../../../../shared/themes";
 
 const APP_SURFACE_FILES = [
   { name: "src/lib/diff/patch.ts", grammar: "typescript" },

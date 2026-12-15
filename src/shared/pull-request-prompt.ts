@@ -10,7 +10,7 @@ export type PromptValues = {
   readonly history: string;
 };
 
-export type PromptFacts = {
+type PromptFacts = {
   readonly worktree: string;
   readonly base: string;
   readonly head: string;
@@ -54,7 +54,7 @@ export function promptFor(
   });
 }
 
-export type PressNotes = {
+type PressNotes = {
   readonly focus: string;
   readonly stack: {
     readonly position: number;

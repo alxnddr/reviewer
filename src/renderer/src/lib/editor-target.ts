@@ -1,5 +1,5 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import type { EditorChoice } from "../../../shared/contracts";
+import type { EditorChoice } from "../../../shared/editors";
 import { hunkSpan, walkFileLines } from "../../../shared/diff/walk";
 import { filesByAnchorPath, type PatchFile } from "../../../shared/diff/patch";
 import type { Comment, ReviewSide } from "../../../shared/review";

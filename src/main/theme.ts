@@ -1,6 +1,5 @@
 import { nativeTheme } from "electron";
-import { defaultTheme, resolveTheme, type ThemeId } from "../shared/contracts";
-import { THEMES } from "../shared/themes";
+import { defaultTheme, resolveTheme, type ThemeId, THEMES } from "../shared/themes";
 import { readSettings } from "./settings";
 
 function currentSelection(): ThemeId {

@@ -1,5 +1,6 @@
 import * as z from "zod";
-import { defaultTheme, EditorChoice, ThemeId } from "./contracts";
+import { EditorChoice } from "./editors";
+import { defaultTheme, ThemeId } from "./themes";
 
 export type NumberRange = { readonly min: number; readonly max: number; readonly step: number };
 

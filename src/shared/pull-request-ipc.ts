@@ -27,7 +27,7 @@ export const BaseSuggestion = z.object({
 });
 export type BaseSuggestion = z.infer<typeof BaseSuggestion>;
 
-export const PullRequestLocateOutcome = z.discriminatedUnion("kind", [
+const PullRequestLocateOutcome = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("found"),
     checkout: PullRequestCheckout,
@@ -145,7 +145,7 @@ export const PullRequestHeadRequest = z.object({
 });
 export type PullRequestHeadRequest = z.infer<typeof PullRequestHeadRequest>;
 
-export const PullRequestHistoryFailure = z.discriminatedUnion("code", [
+const PullRequestHistoryFailure = z.discriminatedUnion("code", [
   z.object({ code: z.literal("writeFailed") }),
   z.object({ code: z.literal("unexpected") }),
 ]);

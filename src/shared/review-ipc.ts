@@ -35,7 +35,7 @@ export const ReviewOpenFailure = z.discriminatedUnion("code", [
 ]);
 export type ReviewOpenFailure = z.infer<typeof ReviewOpenFailure>;
 
-export const ReviewOpenOutcome = z.discriminatedUnion("kind", [
+const ReviewOpenOutcome = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("opened"), sessionId: SessionId, created: z.boolean().default(true) }),
   z.object({ kind: z.literal("canceled") }),
 ]);

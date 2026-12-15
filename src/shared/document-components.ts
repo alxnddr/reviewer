@@ -57,7 +57,7 @@ const FocusLines = z
     }
     return { startLine, endLine };
   });
-export type FocusLines = z.output<typeof FocusLines>;
+type FocusLines = z.output<typeof FocusLines>;
 
 function focusInside(
   attributes: { at: TagLocation; focus?: FocusLines | undefined },
@@ -76,10 +76,10 @@ function focusInside(
   }
 }
 
-export const COMPARE_MODES = ["diff", "side"] as const;
+const COMPARE_MODES = ["diff", "side"] as const;
 export type CompareMode = (typeof COMPARE_MODES)[number];
 
-export type LocationRule = "hunk" | "head" | "lines";
+type LocationRule = "hunk" | "head" | "lines";
 
 export type LocatedAttribute = {
   attribute: string;
@@ -89,7 +89,7 @@ export type LocatedAttribute = {
 
 const MAX_TITLE_LENGTH = 120;
 
-export const CALLOUT_TONES = ["note", "risk", "decision", "question"] as const;
+const CALLOUT_TONES = ["note", "risk", "decision", "question"] as const;
 export type CalloutTone = (typeof CALLOUT_TONES)[number];
 
 const MAX_CHAPTER_LABEL_LENGTH = 200;
@@ -233,7 +233,7 @@ export function isTagName(name: string): name is TagName {
   return Object.hasOwn(DOCUMENT_TAGS, name);
 }
 
-export const RawAttribute = z.discriminatedUnion("kind", [
+const RawAttribute = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("literal"), name: z.string(), value: z.string() }),
   z.object({ kind: z.literal("valueless"), name: z.string() }),
   z.object({ kind: z.literal("expression"), name: z.string() }),
@@ -342,7 +342,7 @@ export function tagLocations(tag: DocumentTag): LocatedAttribute[] {
   }
 }
 
-export type NamedChapter = { attribute: string; label: string };
+type NamedChapter = { attribute: string; label: string };
 
 export function tagChapters(tag: DocumentTag): NamedChapter[] {
   switch (tag.name) {
@@ -357,7 +357,7 @@ export function tagChapters(tag: DocumentTag): NamedChapter[] {
   }
 }
 
-export type NamedFinding = { attribute: string; location: TagLocation };
+type NamedFinding = { attribute: string; location: TagLocation };
 
 export function tagFindings(tag: DocumentTag): NamedFinding[] {
   switch (tag.name) {

@@ -1,5 +1,4 @@
-import type { EditorChoice, ThemeId } from "../../../shared/contracts";
-import { EDITORS } from "../../../shared/editors";
+import { type EditorChoice, EDITORS } from "../../../shared/editors";
 import {
   DIFF_FONT_SIZE,
   DIFF_LINE_HEIGHT,
@@ -9,7 +8,7 @@ import {
   type Settings,
   type SettingsPatch,
 } from "../../../shared/settings";
-import { THEMES } from "../../../shared/themes";
+import { type ThemeId, THEMES } from "../../../shared/themes";
 import { COMMAND_LABEL } from "./agent-command-words";
 import { BRANCH_PROMPT_PLACEHOLDERS } from "./branch-prompt";
 import { PROMPT_PLACEHOLDERS } from "../../../shared/pull-request-prompt";

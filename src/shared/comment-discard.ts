@@ -41,7 +41,7 @@ export function withDiscard(
   return new Map(discards).set(key, discard);
 }
 
-export type DiscardTally = { open: number; total: number };
+type DiscardTally = { open: number; total: number };
 
 export function tallyDiscards(
   comments: readonly Comment[],

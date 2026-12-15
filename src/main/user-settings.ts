@@ -1,4 +1,4 @@
-import { defaultTheme } from "../shared/contracts";
+import { defaultTheme } from "../shared/themes";
 import type { Settings } from "../shared/settings";
 import { nativeTheme } from "electron";
 import { readUserSettings, writeUserSettings } from "./settings";

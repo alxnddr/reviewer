@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { resolveTheme, type ResolvedTheme } from "../../../shared/contracts";
+import { resolveTheme, type ResolvedTheme } from "../../../shared/themes";
 import {
   diffLineHeightPx,
   SETTINGS_DEFAULTS,

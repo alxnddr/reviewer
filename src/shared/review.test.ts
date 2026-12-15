@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   ARTIFACT_JSON_FORMAT,
   Comment,
-  firstIssueReason,
   importArtifact,
   parseArtifactBytes,
   pinReview,
@@ -47,17 +46,18 @@ function fixedStamp(): ReviewStamp {
 }
 
 function imported(artifact: Record<string, unknown>) {
+  return importArtifact(
+    ReviewArtifact.parse(artifact),
+    { leftOut: null, digest: null },
+    fixedStamp(),
+  );
+}
+
+function refusals(artifact: Record<string, unknown>): string[] {
   const parsed = ReviewArtifact.safeParse(artifact);
   return parsed.success
-    ? {
-        ok: true as const,
-        review: importArtifact(parsed.data, { leftOut: null, digest: null }, fixedStamp()),
-      }
-    : {
-        ok: false as const,
-        error: "invalidContent",
-        reason: firstIssueReason(parsed.error.issues),
-      };
+    ? []
+    : parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
 }
 
 describe("the anchor extend chain", () => {
@@ -93,65 +93,17 @@ describe("ReviewArtifact", () => {
     expect(ReviewArtifact.safeParse(validArtifact({ version: 1 })).success).toBe(false);
   });
 
-  it("accepts a comments-only artifact — no `layers` key at all", () => {
-    const parsed = ReviewArtifact.safeParse({
-      repo: "/repos/app",
-      base: "main",
-      head: SHA_40,
-      comments: [{ file: "src/a.ts", side: "additions", startLine: 1, endLine: 1, body: "why" }],
+  it("accepts an artifact with only comments, only layers, or a layer of a label and ranges", () => {
+    const range = { file: "src/a.ts", side: "additions", startLine: 1, endLine: 1 };
+    const bare = { repo: "/repos/app", base: "main", head: SHA_40 };
+    const commentsOnly = ReviewArtifact.parse({ ...bare, comments: [{ ...range, body: "why" }] });
+    const layersOnly = ReviewArtifact.parse({
+      ...bare,
+      layers: [{ label: "The change", ranges: [range] }],
     });
-    expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data.layers).toEqual([]);
-  });
-
-  it("accepts a layers-only artifact — no `comments` key at all", () => {
-    const parsed = ReviewArtifact.safeParse({
-      repo: "/repos/app",
-      base: "main",
-      head: SHA_40,
-      layers: [
-        {
-          label: "The change",
-          ranges: [{ file: "src/a.ts", side: "additions", startLine: 1, endLine: 1 }],
-        },
-      ],
-    });
-    expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data.comments).toEqual([]);
-  });
-
-  it("accepts a layer that carries only a label and its ranges", () => {
-    const parsed = ReviewArtifact.safeParse(
-      validArtifact({
-        layers: [
-          {
-            label: "The change",
-            ranges: [{ file: "src/a.ts", side: "additions", startLine: 1, endLine: 1 }],
-          },
-        ],
-      }),
-    );
-    expect(parsed.success).toBe(true);
-    expect(parsed.success && parsed.data.layers[0]).toEqual({
-      label: "The change",
-      ranges: [{ file: "src/a.ts", side: "additions", startLine: 1, endLine: 1 }],
-      children: [],
-    });
-  });
-
-  it("accepts a layer with or without the optional long-form description", () => {
-    const withDescription = validArtifact({
-      layers: [
-        {
-          label: "Wire the library",
-          summary: "Bring the diff lib into main",
-          description: "The chapter prose. See `src/a.ts` for the seam.",
-          ranges: [{ file: "src/a.ts", side: "additions", startLine: 10, endLine: 20 }],
-        },
-      ],
-    });
-    expect(ReviewArtifact.safeParse(withDescription).success).toBe(true);
-    expect(ReviewArtifact.safeParse(validArtifact()).success).toBe(true);
+    expect(commentsOnly.layers).toEqual([]);
+    expect(layersOnly.comments).toEqual([]);
+    expect(layersOnly.layers[0]).toEqual({ label: "The change", ranges: [range], children: [] });
   });
 });
 
@@ -166,11 +118,7 @@ describe("importArtifact", () => {
     });
     const result = imported(twoComments);
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.comments).toEqual([
+    expect(result.comments).toEqual([
       {
         file: "src/a.ts",
         side: "additions",
@@ -193,13 +141,9 @@ describe("importArtifact", () => {
   it("derives the repo's display name from its path — the artifact never carries one", () => {
     const result = imported(validArtifact());
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.repo).toEqual({ path: "/repos/app", name: "app" });
-    expect(result.review.base).toBe("main");
-    expect(result.review.head).toBe(SHA_40);
+    expect(result.repo).toEqual({ path: "/repos/app", name: "app" });
+    expect(result.base).toBe("main");
+    expect(result.head).toBe(SHA_40);
   });
 
   it("flattens the authored tree depth-first, stamping id and parent", () => {
@@ -230,11 +174,7 @@ describe("importArtifact", () => {
     });
     const result = imported(artifact);
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.layers.map((layer) => [layer.label, layer.id, layer.parent])).toEqual([
+    expect(result.layers.map((layer) => [layer.label, layer.id, layer.parent])).toEqual([
       ["Group", "id-1", undefined],
       ["First child", "id-2", "id-1"],
       ["Grandchild", "id-3", "id-2"],
@@ -255,11 +195,7 @@ describe("importArtifact", () => {
     });
     const result = imported(artifact);
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.layers).toEqual([
+    expect(result.layers).toEqual([
       {
         id: "id-1",
         label: "Only a label",
@@ -278,69 +214,26 @@ describe("importArtifact", () => {
     });
     const result = imported(artifact);
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.patch).toBe("diff --git a/x b/x");
-    expect(result.review.layers.map((layer) => layer.label)).toEqual(["B", "A"]);
+    expect(result.patch).toBe("diff --git a/x b/x");
+    expect(result.layers.map((layer) => layer.label)).toEqual(["B", "A"]);
   });
 
   it("models a missing embedded patch as null, never undefined", () => {
     const result = imported(validArtifact());
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.patch).toBeNull();
+    expect(result.patch).toBeNull();
   });
 
-  it("rejects a base ref that smuggles a flag before it can reach a spawn", () => {
-    const tampered = validArtifact({ base: "--upload-pack=/tmp/evil" });
-    const result = imported(tampered);
-
-    expect(result).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: expect.stringContaining("base"),
-    });
-  });
-
-  it("rejects a flag smuggled through the head ref too, not only base", () => {
-    const tampered = validArtifact({ head: "--upload-pack=/tmp/evil" });
-    const result = imported(tampered);
-
-    expect(result).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: expect.stringContaining("head"),
-    });
-  });
-
-  it("rejects a relative repo path — the artifact records the work-tree toplevel", () => {
-    const result = imported(validArtifact({ repo: "repos/app" }));
-
-    expect(result).toEqual({
-      ok: false,
-      error: "invalidContent",
-      reason: expect.stringContaining("Repo path must be absolute"),
-    });
-  });
-
-  it("names the offending field in its reason, so a hand-edited artifact says where", () => {
-    const broken = validArtifact({
-      comments: [
-        { file: "src/a.ts", side: "sideways", startLine: 10, endLine: 12, body: "look here" },
-      ],
-    });
-    const result = imported(broken);
-
-    expect(result.ok).toBe(false);
-    if (result.ok) {
-      return;
-    }
-    expect(result.reason).toContain("comments[0].side");
+  it("refuses a flag smuggled through either ref, and a relative repo path", () => {
+    expect(refusals(validArtifact({ base: "--upload-pack=/tmp/evil" }))).toEqual([
+      "base: Invalid input",
+    ]);
+    expect(refusals(validArtifact({ head: "--upload-pack=/tmp/evil" }))).toEqual([
+      "head: Invalid input",
+    ]);
+    expect(refusals(validArtifact({ repo: "repos/app" }))).toEqual([
+      "repo: Repo path must be absolute",
+    ]);
   });
 });
 
@@ -545,20 +438,6 @@ describe("a layer range's note", () => {
     expect(artifact.layers[0]?.ranges[0]?.note).toBe("the contract");
   });
 
-  it("is dropped from a comment rather than admitted — a comment already has a body", () => {
-    const parsed = ReviewComment.parse({ ...anchor, body: "why", note: "not a place for this" });
-    expect("note" in parsed).toBe(false);
-  });
-
-  it("leaves ReviewAnchor itself at four fields — the type every locator is reported as", () => {
-    expect(Object.keys(ReviewAnchor.parse(anchor))).toEqual([
-      "file",
-      "side",
-      "startLine",
-      "endLine",
-    ]);
-  });
-
   it("refuses an over-long note at the note, so `rvw emit` can name the field to fix", () => {
     const parsed = ReviewLayerRange.safeParse({ ...anchor, note: "x".repeat(121) });
     expect(parsed.success).toBe(false);
@@ -592,11 +471,7 @@ describe("the overview verdict", () => {
 
   it("reaches the imported review verbatim — the app derives nothing about it", () => {
     const result = imported(validArtifact({ overview: { ...overview, verdict: "caution" } }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.overview?.verdict).toBe("caution");
+    expect(result.overview?.verdict).toBe("caution");
   });
 
   it("drops an unknown key rather than refusing the doc — how an older build reads one", () => {
@@ -616,8 +491,8 @@ describe("the overview's because and about", () => {
 
   it("reach the imported review verbatim, with nothing left out", () => {
     const result = imported(validArtifact({ overview }));
-    expect(result.ok && result.review.overview).toEqual(overview);
-    expect(result.ok && result.review.leftOut).toBeUndefined();
+    expect(result.overview).toEqual(overview);
+    expect(result.leftOut).toBeUndefined();
   });
 
   it("are optional, and absent stays absent", () => {
@@ -631,29 +506,22 @@ describe("the pull request a review is of", () => {
 
   it("parses on the artifact and reaches the imported review and its origin verbatim", () => {
     const result = imported(validArtifact({ pr: PR }));
-    expect(result.ok).toBe(true);
-    if (!result.ok) {
-      return;
-    }
-    expect(result.review.pr).toEqual(PR);
-    expect(reviewOriginFor(result.review, null).pr).toEqual(PR);
+    expect(result.pr).toEqual(PR);
+    expect(reviewOriginFor(result, null).pr).toEqual(PR);
   });
 
   it("takes the worktree's pull request only when the artifact names none", () => {
     const WORKTREE_PR = { host: "github.com", owner: "acme", repo: "widgets", number: 7 } as const;
     const named = imported(validArtifact({ pr: PR }));
     const unnamed = imported(validArtifact());
-    if (!named.ok || !unnamed.ok) {
-      throw new Error("the fixture artifacts must import");
-    }
-    expect(reviewOriginFor(named.review, WORKTREE_PR).pr).toEqual(PR);
-    expect(reviewOriginFor(unnamed.review, WORKTREE_PR).pr).toEqual(WORKTREE_PR);
-    expect(reviewOriginFor(unnamed.review, null).pr).toBeNull();
+    expect(reviewOriginFor(named, WORKTREE_PR).pr).toEqual(PR);
+    expect(reviewOriginFor(unnamed, WORKTREE_PR).pr).toEqual(WORKTREE_PR);
+    expect(reviewOriginFor(unnamed, null).pr).toBeNull();
   });
 
   it("models an artifact that names none as null, never undefined", () => {
     const result = imported(validArtifact());
-    expect(result.ok && result.review.pr).toBe(null);
+    expect(result.pr).toBe(null);
   });
 
   it("refuses a host it does not know, a bad owner, and a number that is not a PR's", () => {

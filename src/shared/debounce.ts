@@ -4,7 +4,7 @@ export type Debouncer<T = void> = {
   cancel(): void;
 };
 
-export type DebouncerOptions<T> = {
+type DebouncerOptions<T> = {
   delayMs: number;
   onFire: (value: T) => void;
   unref?: boolean;
@@ -63,7 +63,7 @@ export function createDebouncer<T = void>({
   };
 }
 
-export type KeyedDebouncer<K, T = void> = {
+type KeyedDebouncer<K, T = void> = {
   notify(key: K, value: T): void;
   flush(key: K): void;
   flushAll(): void;

@@ -1,20 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { EDITOR_CHOICES, EDITOR_IDS, EDITORS, editorMeta, editorUrlFor } from "./editors";
+import { EDITORS, editorMeta, editorUrlFor } from "./editors";
 
 describe("EDITORS", () => {
-  it("lists every id exactly once, in the id tuple's order", () => {
-    expect(EDITORS.map((editor) => editor.id)).toEqual([...EDITOR_IDS]);
-  });
-
-  it("puts none ahead of the editors", () => {
-    expect(EDITOR_CHOICES).toEqual(["none", ...EDITOR_IDS]);
-  });
-
   it("gives every editor a label and a plain scheme", () => {
     for (const editor of EDITORS) {
       expect(editor.label.length, editor.id).toBeGreaterThan(0);
       expect(editor.scheme, editor.id).toMatch(/^[a-z][a-z0-9-]*$/u);
-      expect(editorMeta(editor.id)).toBe(editor);
+      expect(editorMeta(editor.id)).toEqual(editor);
     }
   });
 });

@@ -1,3 +1,5 @@
+import * as z from "zod";
+
 export type ThemeAppearance = "light" | "dark";
 
 export const THEME_IDS = [
@@ -8,9 +10,10 @@ export const THEME_IDS = [
   "dracula",
   "nord",
 ] as const;
-export type ThemeId = (typeof THEME_IDS)[number];
+export const ThemeId = z.enum(THEME_IDS);
+export type ThemeId = z.infer<typeof ThemeId>;
 
-export type ThemeMeta = {
+type ThemeMeta = {
   readonly id: ThemeId;
   readonly label: string;
   readonly appearance: ThemeAppearance;
@@ -18,50 +21,59 @@ export type ThemeMeta = {
   readonly windowBackground: string;
 };
 
-export const THEMES: readonly ThemeMeta[] = [
-  {
-    id: "pierre-light",
+const THEME_TABLE: Record<ThemeId, Omit<ThemeMeta, "id">> = {
+  "pierre-light": {
     label: "Pierre Light",
     appearance: "light",
     shikiTheme: "pierre-light",
     windowBackground: "#fafafa",
   },
-  {
-    id: "pierre-dark",
+  "pierre-dark": {
     label: "Pierre Dark",
     appearance: "dark",
     shikiTheme: "pierre-dark",
     windowBackground: "#141414",
   },
-  {
-    id: "github-light",
+  "github-light": {
     label: "GitHub Light",
     appearance: "light",
     shikiTheme: "github-light",
     windowBackground: "#ffffff",
   },
-  {
-    id: "github-dark",
+  "github-dark": {
     label: "GitHub Dark",
     appearance: "dark",
     shikiTheme: "github-dark",
     windowBackground: "#24292e",
   },
-  {
-    id: "dracula",
+  dracula: {
     label: "Dracula",
     appearance: "dark",
     shikiTheme: "dracula",
     windowBackground: "#282a36",
   },
-  {
-    id: "nord",
+  nord: {
     label: "Nord",
     appearance: "dark",
     shikiTheme: "nord",
     windowBackground: "#2e3440",
   },
-];
+};
+
+export const THEMES: readonly ThemeMeta[] = THEME_IDS.map((id) => ({ id, ...THEME_TABLE[id] }));
 
 export const DEFAULT_LIGHT: ThemeId = "pierre-light";
 export const DEFAULT_DARK: ThemeId = "pierre-dark";
+
+export type ResolvedTheme = {
+  readonly id: ThemeId;
+  readonly appearance: ThemeAppearance;
+};
+
+export function defaultTheme(systemDark: boolean): ThemeId {
+  return systemDark ? DEFAULT_DARK : DEFAULT_LIGHT;
+}
+
+export function resolveTheme(id: ThemeId): ResolvedTheme {
+  return { id, appearance: THEME_TABLE[id].appearance };
+}

@@ -11,7 +11,7 @@ export const GitHubOwner = z
     error: "Not a GitHub owner name (letters, digits, - and _)",
   });
 
-export const GitHubRepoName = z
+const GitHubRepoName = z
   .string()
   .max(MAX_NAME_LENGTH)
   .regex(/^[A-Za-z0-9._-]+$/u, { error: "Not a GitHub repository name (letters, digits, . - _)" })
@@ -53,11 +53,11 @@ export type PullRequestArg =
 
 export type PullRequestParseFailure = "notGitHub" | "unparseable";
 
-export type PullRequestArgResult =
+type PullRequestArgResult =
   | { ok: true; arg: PullRequestArg }
   | { ok: false; reason: PullRequestParseFailure };
 
-export type GitHubRemoteResult =
+type GitHubRemoteResult =
   | { ok: true; repo: GitHubRepo }
   | { ok: false; reason: PullRequestParseFailure };
 
@@ -223,7 +223,7 @@ export function githubPullRequestOf(repo: GitHubRepo, number: number): PullReque
 }
 
 // Lowercased (GitHub names are case-insensitive) and '.' as %2e: .github, x.lock and a..b are repo names git refuses as ref components.
-export function refComponent(name: string): string {
+function refComponent(name: string): string {
   return name.toLowerCase().replaceAll(".", "%2e");
 }
 

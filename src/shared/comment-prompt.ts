@@ -3,6 +3,7 @@ import type { CommentDiscard } from "./comment-discard";
 import { resolveAnchor } from "./diff/anchor";
 import type { PatchFile } from "./diff/patch";
 import { snippetForAnchor, type DiffSnippet } from "./diff/snippet";
+import { fenceFor, longestBacktickRun } from "./markdown-escape";
 
 export type ExportedComment = {
   file: string;
@@ -17,30 +18,6 @@ export type ExportedComment = {
   discard?: CommentDiscard;
 };
 
-export function exportedComment(
-  comment: ReviewComment,
-  file: PatchFile | null,
-  frozen: boolean,
-  discard: CommentDiscard | null,
-): ExportedComment {
-  const placed = resolveAnchor(
-    comment,
-    frozen ? { kind: "frozen" } : { kind: "derived", file: file?.fileDiff ?? null },
-  );
-  return {
-    file: comment.file,
-    side: comment.side,
-    startLine: comment.startLine,
-    endLine: comment.endLine,
-    body: comment.body,
-    ...(comment.tag === undefined ? {} : { tag: comment.tag }),
-    ...(comment.severity === undefined ? {} : { severity: comment.severity }),
-    ...(comment.evidence === undefined ? {} : { evidence: comment.evidence }),
-    ...(discard === null ? {} : { discard }),
-    outdated: placed.status === "outdated",
-  };
-}
-
 export const PROMPT_SNIPPET_MAX_LINES = 24;
 
 export type PromptComment = ExportedComment & { snippet: DiffSnippet | null };
@@ -51,22 +28,27 @@ export function promptCommentOf(
   frozen: boolean,
   discard: CommentDiscard | null,
 ): PromptComment {
-  const exported = exportedComment(comment, file, frozen, discard);
+  const placed = resolveAnchor(
+    comment,
+    frozen ? { kind: "frozen" } : { kind: "derived", file: file?.fileDiff ?? null },
+  );
+  const outdated = placed.status === "outdated";
   return {
-    ...exported,
+    file: comment.file,
+    side: comment.side,
+    startLine: comment.startLine,
+    endLine: comment.endLine,
+    body: comment.body,
+    ...(comment.tag === undefined ? {} : { tag: comment.tag }),
+    ...(comment.severity === undefined ? {} : { severity: comment.severity }),
+    ...(comment.evidence === undefined ? {} : { evidence: comment.evidence }),
+    ...(discard === null ? {} : { discard }),
+    outdated,
     snippet:
-      exported.outdated || file === null
+      outdated || file === null
         ? null
         : snippetForAnchor(file.fileDiff, comment, PROMPT_SNIPPET_MAX_LINES),
   };
-}
-
-export function longestBacktickRun(content: string): number {
-  let longest = 0;
-  for (const run of content.matchAll(/`+/gu)) {
-    longest = Math.max(longest, run[0].length);
-  }
-  return longest;
 }
 
 export function codeSpan(value: string): string {
@@ -76,10 +58,6 @@ export function codeSpan(value: string): string {
   const wouldStrip = inline.startsWith(" ") && inline.endsWith(" ") && /[^ ]/u.test(inline);
   const pad = touchesTick || wouldStrip ? " " : "";
   return `${ticks}${pad}${inline}${pad}${ticks}`;
-}
-
-function fenceFor(content: string): string {
-  return "`".repeat(Math.max(3, longestBacktickRun(content) + 1));
 }
 
 function promptRange(comment: PromptComment): string {

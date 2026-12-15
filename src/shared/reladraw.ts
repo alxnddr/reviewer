@@ -27,7 +27,7 @@ function drawOptions(library: ReladrawLibrary, theme: Theme | undefined): DrawOp
   return theme === undefined ? { measurer } : { measurer, theme };
 }
 
-export type ReladrawDrawing =
+type ReladrawDrawing =
   | { ok: true; svg: string; findings: DiagramFinding[] }
   | { ok: false; line: number | null; message: string };
 

@@ -5,8 +5,7 @@ import {
   type SupportedLanguages,
   type ThemesType,
 } from "@pierre/diffs";
-import type { ThemeId } from "../../../../shared/contracts";
-import { DEFAULT_DARK, DEFAULT_LIGHT, THEMES } from "../../../../shared/themes";
+import { DEFAULT_DARK, DEFAULT_LIGHT, type ThemeId, THEMES } from "../../../../shared/themes";
 
 function shikiThemeFor(id: string): DiffsThemeNames {
   const meta = THEMES.find((theme) => theme.id === id);

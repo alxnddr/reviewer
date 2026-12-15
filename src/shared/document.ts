@@ -24,7 +24,7 @@ function remarkDocumentSyntax(this: Processor): void {
   (data.fromMarkdownExtensions ??= []).push(mdxJsxFromMarkdown());
 }
 
-export type PlacementOf = (name: string) => TagPlacement | null;
+type PlacementOf = (name: string) => TagPlacement | null;
 
 const catalogPlacement: PlacementOf = (name) =>
   isTagName(name) ? DOCUMENT_TAGS[name].placement : null;
@@ -159,11 +159,9 @@ export const DOCUMENT_PLUGINS: PluggableList = [
 
 const processor = unified().use(remarkParse).use(DOCUMENT_PLUGINS);
 
-export type DocumentSyntaxFailure = { line: number; column: number; message: string };
+type DocumentSyntaxFailure = { line: number; column: number; message: string };
 
-export type DocumentParse =
-  | { ok: true; tree: Root }
-  | { ok: false; failure: DocumentSyntaxFailure };
+type DocumentParse = { ok: true; tree: Root } | { ok: false; failure: DocumentSyntaxFailure };
 
 const ThrownMessage = z.object({
   reason: z.string(),
@@ -241,7 +239,7 @@ export function rawTagOf(node: TagElement): RawTag {
 
 export type DocumentLinkKind = "link" | "Chapter";
 
-export type NestedLink = {
+type NestedLink = {
   inner: DocumentLinkKind;
   outer: DocumentLinkKind;
   line: number;

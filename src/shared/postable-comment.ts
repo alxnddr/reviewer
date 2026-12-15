@@ -7,9 +7,10 @@ import {
 import type { ReviewComment } from "./review";
 import type { CommitSha } from "./git";
 import type { PatchFile } from "./diff/patch";
+import { longestBacktickRun } from "./markdown-escape";
 import type { PullRequest } from "./pull-request";
 
-export type PostableReferences =
+type PostableReferences =
   | { kind: "inline" }
   | {
       kind: "github";
@@ -137,8 +138,7 @@ function urlSegment(segment: string): string {
 }
 
 export function codeSpan(text: string): string {
-  const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
-  const fence = "`".repeat(longest + 1);
+  const fence = "`".repeat(longestBacktickRun(text) + 1);
   const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
   return `${fence}${pad}${text}${pad}${fence}`;
 }

@@ -42,14 +42,14 @@ export function isExternalUrl(url: string): boolean {
 
 export type ReferenceSpan = { side: ReviewSide; startLine: number; endLine: number };
 
-export type FileReference = {
+type FileReference = {
   label: string;
   url: string;
   path: string;
   span: ReferenceSpan | null;
 };
 
-export type LinkTarget =
+type LinkTarget =
   | { kind: "external" }
   | { kind: "reference"; path: string; span: ReferenceSpan | null }
   | { kind: "malformed" };
@@ -85,7 +85,7 @@ export function readLinkTarget(url: string): LinkTarget {
 
 export type Place = { file: string; span: ReferenceSpan };
 
-export type RangeItem = { file: string; span: ReferenceSpan | null; note: string | null };
+type RangeItem = { file: string; span: ReferenceSpan | null; note: string | null };
 
 const NOTE_SEPARATOR = " | ";
 
@@ -160,7 +160,7 @@ export function rangeItemSpelling(range: ReviewLayerRange): string {
 
 export type MalformedForm = "suffix" | "definition";
 
-export type MalformedReference = { label: string; url: string; why: MalformedForm };
+type MalformedReference = { label: string; url: string; why: MalformedForm };
 
 function visitTargets(
   tree: Root,

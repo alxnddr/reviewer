@@ -26,10 +26,10 @@ export function promptHistory(answer: PullRequestHistoryResponse): PromptHistory
   }
 }
 
-export const NO_BRANCH_HISTORY =
+const NO_BRANCH_HISTORY =
   "no file to read: Reviewer could not write the branch's history this time";
 
-export const BRANCH_HISTORY_NOT_WRITTEN =
+const BRANCH_HISTORY_NOT_WRITTEN =
   "Reviewer could not write the branch's history, so the prompt names none.";
 
 export function branchPromptHistory(path: string | null): PromptHistory {

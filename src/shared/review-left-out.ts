@@ -37,7 +37,7 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export type UnknownKeys = { path: readonly PropertyKey[]; keys: readonly string[] };
+type UnknownKeys = { path: readonly PropertyKey[]; keys: readonly string[] };
 
 type DropNode = { drop: Set<string>; next: Map<string, DropNode> };
 

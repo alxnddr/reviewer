@@ -101,7 +101,7 @@ export type TabOrdinal = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
 
 export type TabCycleDirection = "next" | "previous";
 
-export type HistoryCommandDirection = "back" | "forward";
+type HistoryCommandDirection = "back" | "forward";
 
 type TabOrdinalEventPair = {
   [Ordinal in TabOrdinal]: readonly [Ordinal, `menu:activate-tab-${Ordinal}`];

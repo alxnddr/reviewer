@@ -234,7 +234,7 @@ export function anchorFromRange(
   };
 }
 
-export type SelectedRange = { startLine: number; endLine: number; side: ReviewSide };
+type SelectedRange = { startLine: number; endLine: number; side: ReviewSide };
 
 export function selectionRange(
   selection: CodeViewLineSelection | null,

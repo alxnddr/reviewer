@@ -22,7 +22,7 @@ export type GitHubFailure = z.infer<typeof GitHubFailure>;
 
 export type GitHubResult<T> = { ok: true; value: T } | { ok: false; failure: GitHubFailure };
 
-export function GitHubResultOf<Value extends z.ZodType>(value: Value) {
+function GitHubResultOf<Value extends z.ZodType>(value: Value) {
   return z.discriminatedUnion("ok", [
     z.object({ ok: z.literal(true), value }),
     z.object({ ok: z.literal(false), failure: GitHubFailure }),
@@ -43,7 +43,7 @@ export const DISPLAY_NAME_MAX = 256;
 const DisplayName = z.string().min(1).max(DISPLAY_NAME_MAX);
 
 // Must match img-src in src/renderer/index.html.
-export const AVATAR_ORIGIN = "https://avatars.githubusercontent.com";
+const AVATAR_ORIGIN = "https://avatars.githubusercontent.com";
 
 export const AvatarUrl = z
   .string()
@@ -90,9 +90,9 @@ export type GitHubComparison = z.infer<typeof GitHubComparison>;
 export const GitHubCompareResponse = GitHubResultOf(GitHubComparison);
 export type GitHubCompareResponse = GitHubResult<GitHubComparison>;
 
-export const DIFF_CHECK_MAX_ANCHORS = 5000;
+const DIFF_CHECK_MAX_ANCHORS = 5000;
 
-export const DiffCheckAnchor = z.object({
+const DiffCheckAnchor = z.object({
   id: z.string().min(1).max(64),
   file: z.string().min(1),
   side: ReviewSide,
@@ -122,13 +122,13 @@ export type GitHubDiffCheck = z.infer<typeof GitHubDiffCheck>;
 export const GitHubDiffCheckResponse = GitHubResultOf(GitHubDiffCheck);
 export type GitHubDiffCheckResponse = GitHubResult<GitHubDiffCheck>;
 
-export const ACTIVITY_CHECKS_MAX = 100;
-export const ACTIVITY_REVIEWS_MAX = 100;
-export const ACTIVITY_REQUESTED_MAX = 50;
-export const ACTIVITY_THREADS_MAX = 100;
-export const ACTIVITY_CLOSES_MAX = 10;
+const ACTIVITY_CHECKS_MAX = 100;
+const ACTIVITY_REVIEWS_MAX = 100;
+const ACTIVITY_REQUESTED_MAX = 50;
+const ACTIVITY_THREADS_MAX = 100;
+const ACTIVITY_CLOSES_MAX = 10;
 
-export const THREAD_PATH_MAX = 4096;
+const THREAD_PATH_MAX = 4096;
 const URL_MAX = 2048;
 
 export function isGitHubWebUrl(text: string): boolean {
@@ -147,7 +147,7 @@ export function isGitHubWebUrl(text: string): boolean {
   );
 }
 
-export const GitHubWebUrl = z.string().max(URL_MAX).refine(isGitHubWebUrl);
+const GitHubWebUrl = z.string().max(URL_MAX).refine(isGitHubWebUrl);
 
 export const CheckOutcome = z.enum(["passing", "failing", "running", "skipped"]);
 export type CheckOutcome = z.infer<typeof CheckOutcome>;
@@ -193,7 +193,7 @@ export type GitHubRequestedReviewer = z.infer<typeof GitHubRequestedReviewer>;
 export const ThreadLines = z.object({ start: z.int().positive(), end: z.int().positive() });
 export type ThreadLines = z.infer<typeof ThreadLines>;
 
-export const ThreadOrigin = z.object({ commit: CommitSha, lines: ThreadLines });
+const ThreadOrigin = z.object({ commit: CommitSha, lines: ThreadLines });
 export type ThreadOrigin = z.infer<typeof ThreadOrigin>;
 
 export const GitHubReviewThread = z.object({
@@ -217,7 +217,7 @@ export const GitHubClosingIssue = z.object({
 });
 export type GitHubClosingIssue = z.infer<typeof GitHubClosingIssue>;
 
-export const ACTIVITY_STACK_LAYERS_MAX = 50;
+const ACTIVITY_STACK_LAYERS_MAX = 50;
 
 export const GitHubStackLayer = z.object({
   position: z.int().positive(),

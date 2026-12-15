@@ -7,7 +7,7 @@ export type GitHubReference =
   | { kind: "commit"; sha: string }
   | { kind: "user"; login: string };
 
-export type GitHubReferenceMatch = {
+type GitHubReferenceMatch = {
   start: number;
   end: number;
   text: string;

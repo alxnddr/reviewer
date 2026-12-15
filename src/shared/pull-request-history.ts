@@ -3,6 +3,7 @@ import type { GitHubFailure } from "./github-ipc";
 import type { GitHubPostedRecordEntry, GitHubPostRecord } from "./github-posting";
 import { commentFingerprint } from "./fingerprint";
 import { codeSpan, postableComment } from "./postable-comment";
+import { fenceFor } from "./markdown-escape";
 import {
   pullRequestLabel,
   pullRequestUrl,
@@ -507,8 +508,7 @@ export function oneLine(text: string): string {
 
 export function fenced(text: string): string {
   const body = showable(text).replace(/\n+$/u, "");
-  const longest = Math.max(0, ...(body.match(/`+/gu) ?? []).map((run) => run.length));
-  const fence = "`".repeat(Math.max(3, longest + 1));
+  const fence = fenceFor(body);
   return `${fence}text\n${body}\n${fence}`;
 }
 

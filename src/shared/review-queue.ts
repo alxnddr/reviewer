@@ -9,9 +9,9 @@ export type QueueStanding =
   | { kind: "inProgress" }
   | { kind: "waiting" };
 
-export type QueueCoverage = "whole" | "sinceEarlier";
+type QueueCoverage = "whole" | "sinceEarlier";
 
-export type QueueReview = {
+type QueueReview = {
   review: RecentReview;
   covers: QueueCoverage;
   atHead: boolean;

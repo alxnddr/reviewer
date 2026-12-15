@@ -2,7 +2,7 @@ import type { FileDiffMetadata } from "@pierre/diffs";
 import type { ReviewAnchor } from "../review";
 import { walkFileLines } from "./walk";
 
-export type SnippetLineKind = "addition" | "deletion" | "context";
+type SnippetLineKind = "addition" | "deletion" | "context";
 
 export type SnippetLine = {
   kind: SnippetLineKind;

@@ -36,8 +36,8 @@ export type CommentSeverity = z.infer<typeof CommentSeverity>;
 
 const MAX_TAG_LENGTH = 24;
 
-export const RESERVED_TAGS = ["pre-existing", "decision", "question"] as const;
-export type ReservedTag = (typeof RESERVED_TAGS)[number];
+const RESERVED_TAGS = ["pre-existing", "decision", "question"] as const;
+type ReservedTag = (typeof RESERVED_TAGS)[number];
 
 export function reservedTag(tag: string | undefined): ReservedTag | null {
   if (tag === undefined) {
@@ -128,7 +128,7 @@ export const ReviewLayer = z.object({
 });
 export type ReviewLayer = z.infer<typeof ReviewLayer>;
 
-export type LayerInputEntry = { layer: ReviewLayerInput; ordinal: string; depth: number };
+type LayerInputEntry = { layer: ReviewLayerInput; ordinal: string; depth: number };
 
 export function walkLayerInputs(layers: readonly ReviewLayerInput[]): LayerInputEntry[] {
   const entries: LayerInputEntry[] = [];
@@ -214,11 +214,11 @@ export type ReviewSourceCheck =
   | { kind: "patchDiffers"; repo: RepoInfo }
   | { kind: "live"; repo: RepoInfo };
 
-export type ReviewPinFailure =
+type ReviewPinFailure =
   | { code: "repoUnavailable"; reason: GitFailure }
   | { code: "refsUnavailable"; missing: ReviewRef[] };
 
-export type ReviewPin =
+type ReviewPin =
   | { ok: true; repo: RepoInfo; reviewDiff: ReviewDiff }
   | { ok: false; failure: ReviewPinFailure };
 
@@ -298,10 +298,7 @@ export function repoDisplayName(path: string): string {
   return segments.at(-1) ?? path;
 }
 
-export function flattenLayers(
-  inputs: readonly ReviewLayerInput[],
-  stamp: ReviewStamp,
-): ReviewLayer[] {
+function flattenLayers(inputs: readonly ReviewLayerInput[], stamp: ReviewStamp): ReviewLayer[] {
   const layers: ReviewLayer[] = [];
   const visit = (input: ReviewLayerInput, parent: string | undefined): void => {
     const id = stamp.newId();
@@ -324,7 +321,7 @@ export function flattenLayers(
   return layers;
 }
 
-export type ParsedArtifactBytes =
+type ParsedArtifactBytes =
   | { ok: true; artifact: ReviewArtifact }
   | { ok: false; issues: z.core.$ZodIssue[] };
 
@@ -392,20 +389,7 @@ function parseJsonText(bytes: string): ParsedJson {
   }
 }
 
-// JSON.parse messages quote the input (V8 ~10 chars, JavaScriptCore 200+), so the reason is capped.
-const MAX_REASON_LENGTH = 200;
-
-export function firstIssueReason(issues: readonly z.core.$ZodIssue[]): string {
-  const issue = issues[0];
-  if (issue === undefined) {
-    return "The file is not a valid review.";
-  }
-  const path = z.core.toDotPath(issue.path);
-  const reason = path === "" ? issue.message : `${path} — ${issue.message}`;
-  return reason.length > MAX_REASON_LENGTH ? `${reason.slice(0, MAX_REASON_LENGTH)}…` : reason;
-}
-
-export type ImportFacts = { leftOut: ReviewLeftOut | null; digest: ReviewDigest | null };
+type ImportFacts = { leftOut: ReviewLeftOut | null; digest: ReviewDigest | null };
 
 export function importArtifact(
   artifact: ReviewArtifact,

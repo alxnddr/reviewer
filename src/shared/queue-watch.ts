@@ -24,7 +24,7 @@ export type SeenQueue = {
   unseen: ReadonlyMap<PullRequestKey, ToldPullRequest>;
 };
 
-export type WatchStep = { next: SeenQueue; told: readonly ToldPullRequest[] };
+type WatchStep = { next: SeenQueue; told: readonly ToldPullRequest[] };
 
 export type QueueAnswer = { queue: GitHubQueue; at: number };
 
@@ -182,12 +182,12 @@ export type Delivery = { kind: "untried" } | { kind: "banner" } | { kind: "dock"
 
 export type NotificationText = { title: string; body: string };
 
-export type TellPlan = {
+type TellPlan = {
   notify: NotificationText | null;
   badge: string;
 };
 
-export type ToldList = readonly [ToldPullRequest, ...ToldPullRequest[]];
+type ToldList = readonly [ToldPullRequest, ...ToldPullRequest[]];
 
 const TITLE_SHOWN_MAX = 80;
 

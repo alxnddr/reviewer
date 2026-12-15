@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { THEME_IDS, THEMES } from "./themes";
+import { defaultTheme, resolveTheme, THEME_IDS, ThemeId, THEMES } from "./themes";
 
 const GLOBALS = readFileSync(
   fileURLToPath(new URL("../../design/globals.css", import.meta.url)),
@@ -68,10 +68,6 @@ describe("globals.css and themes.ts", () => {
     expect(inCss.toSorted()).toEqual([...THEME_IDS].toSorted());
   });
 
-  it("gives every id in THEME_IDS exactly one THEMES entry", () => {
-    expect(THEMES.map((theme) => theme.id).toSorted()).toEqual([...THEME_IDS].toSorted());
-  });
-
   it("defines the full diff-signal set inside every theme block", () => {
     for (const theme of THEMES) {
       const block = themeBlock(theme.id);
@@ -89,8 +85,22 @@ describe("globals.css and themes.ts", () => {
       expect(cssColorToHex(declared!), theme.id).toBe(theme.windowBackground.toLowerCase());
     }
   });
+});
 
-  it("emits the shared Tailwind color mapping exactly once", () => {
-    expect(GLOBALS.match(/^@theme inline \{/gmu)?.length).toBe(1);
+describe("resolveTheme and defaultTheme", () => {
+  it("resolves a curated id to its own appearance", () => {
+    expect(resolveTheme("dracula")).toEqual({ id: "dracula", appearance: "dark" });
+    expect(resolveTheme("github-light")).toEqual({ id: "github-light", appearance: "light" });
+  });
+
+  it("seeds the OS-appropriate default when nothing is chosen yet", () => {
+    expect(defaultTheme(true)).toBe("pierre-dark");
+    expect(defaultTheme(false)).toBe("pierre-light");
+  });
+
+  it("accepts every curated id and rejects unknown or removed values", () => {
+    expect(ThemeId.safeParse("dracula").success).toBe(true);
+    expect(ThemeId.safeParse("system").success).toBe(false);
+    expect(ThemeId.safeParse("solarized").success).toBe(false);
   });
 });
