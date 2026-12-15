@@ -60,6 +60,7 @@ export function createDiffChecker(
       auth,
     ).then((diff) => {
       if (!diff.ok) {
+        // Only this ask's own entry: an evicted-then-re-asked key holds a newer request.
         if (diffs.get(key) === pending) {
           diffs.delete(key);
         }

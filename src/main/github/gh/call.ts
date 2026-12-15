@@ -28,8 +28,10 @@ export function parseGhVersion(stdout: string): GhVersion | null {
     : { major, minor, patch };
 }
 
+// Without --hostname, a gh signed in to an Enterprise host sends every call there.
 const GH_HOSTNAME = "github.com";
 
+// gh api treats "://" as a URL (sending the token to any *.github.com host) and fills {owner}/:owner placeholders from cwd.
 export const ApiPath = z
   .string()
   .max(8192)
@@ -95,6 +97,7 @@ export function ghArgv(call: GhCall): readonly string[] {
         "--method",
         "POST",
         "--include",
+        // Body on stdin only: -F reads a file for any value starting with @.
         "--input",
         "-",
         "graphql",
@@ -181,6 +184,7 @@ export function ghCallFor(url: string, init: RequestInit, version: GhVersion): G
           path: path.data,
           accept,
           etag: etag.success ? etag.data : null,
+          // gh >= 2.97.0 refuses an escape byte in a diff on a pipe without --allow-escape-sequences; older ones refuse the flag.
           allowEscapes: accept === "diff" && versionAtLeast(version, GH_ESCAPES_VERSION),
         }),
       };
@@ -264,6 +268,7 @@ function headersOf(text: string): Headers | null {
   return headers;
 }
 
+// --include: status line ends \n, headers end \r\n; gh exits 1 for any status above 299, so the exit code says nothing.
 export function createIncludeParser(): { push: (chunk: Uint8Array) => IncludeRead } {
   let buffered = new Uint8Array(0);
   return {
@@ -287,6 +292,7 @@ export function createIncludeParser(): { push: (chunk: Uint8Array) => IncludeRea
       if (buffered.length < after + 2) {
         return tooLong();
       }
+      // No headers at all: the blank line follows the status line at once.
       if (buffered[after] === CR && buffered[after + 1] === LF) {
         return {
           kind: "head",

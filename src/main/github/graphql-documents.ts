@@ -1,3 +1,4 @@
+// viewerDidAuthor is filtered by the caller too: GitHub does not document that this list holds only the viewer's reviews.
 const PENDING_REVIEW = `query PendingReview($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
@@ -26,6 +27,7 @@ const START_PENDING_REVIEW = `mutation StartPendingReview($pullRequestId: ID!, $
   }
 }`;
 
+// An unprovided startLine/startSide variable is absent, not null, which is "one line" to addPullRequestReviewThread.
 const ADD_PENDING_THREAD = `mutation AddPendingThread($reviewId: ID!, $path: String!, $line: Int!, $side: DiffSide!, $startLine: Int, $startSide: DiffSide, $body: String!) {
   addPullRequestReviewThread(input: { pullRequestReviewId: $reviewId, path: $path, line: $line, side: $side, startLine: $startLine, startSide: $startSide, body: $body, subjectType: LINE }) {
     thread { id comments(first: 1) { nodes { id state url } } }

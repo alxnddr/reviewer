@@ -92,6 +92,7 @@ export async function getPullRequestInfo(
     ok: true,
     value: {
       title: title.slice(0, TITLE_MAX),
+      // A merged pull request is closed with merged: true; GitHub's own page says Merged.
       state: merged === true || (raw.value.merged_at ?? null) !== null ? "merged" : state,
       draft: draft ?? false,
       base: branch.success ? branch.data : null,
@@ -100,6 +101,7 @@ export async function getPullRequestInfo(
       author: shown(raw.value.user?.login),
       ...(avatar.success ? { authorAvatar: avatar.data } : {}),
       headRef: shown(head.ref),
+      // A fork is a head under another owner; without both labels it cannot be told.
       headOwner:
         headOwner !== null &&
         baseOwner !== null &&

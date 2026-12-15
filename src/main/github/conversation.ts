@@ -90,6 +90,7 @@ export function cutText(text: string, max: number): CutText {
 
 function authorOf(raw: z.infer<typeof RawActor>, reader: boolean): ConversationAuthor {
   return {
+    // A deleted account is a null author.
     login: raw === null || raw.login === "" ? null : raw.login.slice(0, DISPLAY_NAME_MAX),
     bot: raw?.kind === "Bot",
     reader,

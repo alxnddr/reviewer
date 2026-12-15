@@ -239,6 +239,7 @@ function checkRunStateOutcome(state: z.infer<typeof CheckRunState>): CheckOutcom
     case "QUEUED":
     case "WAITING":
       return "running";
+    // Completed with no conclusion: neither passed nor failed.
     case "COMPLETED":
       return "skipped";
     case "ACTION_REQUIRED":

@@ -1,3 +1,4 @@
+// Built from an allowlist, never a copy of process.env: GH_TOKEN, GH_HOST, GH_DEBUG or an Enterprise token from the app's own launch must not reach gh.
 const PASSED_THROUGH = [
   "PATH",
   "HOME",
@@ -27,6 +28,7 @@ const SET: Readonly<Record<string, string>> = {
   GH_NO_EXTENSION_UPDATE_NOTIFIER: "1",
   GH_PAGER: "cat",
   GH_SPINNER_DISABLED: "1",
+  // Otherwise each gh may leave a detached gh send-telemetry in a process group our kill does not reach.
   GH_TELEMETRY: "0",
   NO_COLOR: "1",
   CLICOLOR: "0",

@@ -53,6 +53,7 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
     SHELL: options.shell,
     TMPDIR: options.tmpdir,
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    // Oh My Zsh's updater asks a question at startup; tmux plugins start a server.
     DISABLE_AUTO_UPDATE: "true",
     ZSH_TMUX_AUTOSTART: "false",
     TERM: "dumb",
@@ -87,6 +88,7 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
       }
       settled = true;
       clearTimeout(timer);
+      // Whatever .zshrc left running (a sleep, a daemon holding stdout) goes with the group.
       if (exited) {
         kill("SIGTERM");
       } else {
@@ -94,6 +96,7 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
       }
       resolve(answer);
     };
+    // Heard until the shell is gone: a quit inside the grace must still stop a shell that ignored SIGTERM.
     const onAbort = (): void => {
       settle(NO_SHELL);
       cancelGrace?.();
@@ -108,6 +111,7 @@ export function resolveShellEnv(options: ShellEnvOptions): Promise<ShellEnv> {
         return;
       }
       chunks.push(chunk);
+      // Answered once the end sentinel is out: a daemon .zshrc started may hold stdout open.
       const text = Buffer.concat(chunks).toString("utf8");
       if (text.includes(END)) {
         settle(shellEnvFrom(text) ?? NO_SHELL);

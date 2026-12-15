@@ -243,6 +243,7 @@ export async function findPendingReview(
               {
                 id: comment.id,
                 path: comment.path,
+                // Against the review's commit, not the pull request's head now.
                 line: comment.originalLine ?? comment.line,
                 startLine: comment.originalStartLine ?? comment.startLine,
                 side: sides.get(comment.id)?.side ?? null,
@@ -361,6 +362,7 @@ export async function addPendingThread(
     return { ok: false, failure: failureForErrors(errors, now) };
   }
   if (payload.thread === null) {
+    // Whatever error rode along, a null thread is GitHub declining the line.
     return { ok: true, value: { kind: "notInDiff" } };
   }
   const comment = payload.thread.comments.nodes.find((node) => node !== null) ?? null;
@@ -408,6 +410,7 @@ export async function commentState(
   }
   const { data, errors } = answer.value;
   if (data?.node == null) {
+    // Gone only when GitHub says so about this node; any other null (forbidden, SSO) says nothing about it.
     return notFoundAt(errors, ["node"])
       ? { ok: true, value: "gone" }
       : {

@@ -5,6 +5,7 @@ import { isGraphqlDocument, type GraphqlDocument } from "./graphql-documents";
 export const GITHUB_API_ORIGIN = "https://api.github.com";
 const GITHUB_API_HOST = "api.github.com";
 
+// GitHub answers 410 for a retired API version, which reads as badResponse.
 export const GITHUB_API_VERSION = "2026-03-10";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -83,6 +84,7 @@ export function apiUrl(path: string, query?: Readonly<Record<string, string>>): 
   if (!path.startsWith("/") || path.startsWith("//")) {
     return null;
   }
+  // The URL parser resolves . and .., turns \ into / and splits at ? and #; any of those would send the request elsewhere.
   const url = new URL(path, GITHUB_API_ORIGIN);
   if (url.pathname !== path || url.search !== "" || url.hash !== "") {
     return null;
@@ -135,6 +137,7 @@ export function resetAtFrom(response: Response, now: number): number {
   if (reset === null) {
     return clamp(now + (retryAfter === null ? UNSPECIFIED_RESET_MS : retryAfter * 1000));
   }
+  // x-ratelimit-reset is on GitHub's clock; read against its Date header it is a duration that survives a wrong local clock.
   const served = Date.parse(response.headers.get("date") ?? "");
   const at = Number.isNaN(served) ? reset * 1000 : now + (reset * 1000 - served);
   return at <= now ? clamp(now + UNSPECIFIED_RESET_MS) : clamp(at);
@@ -157,6 +160,7 @@ export function failureForStatus(response: Response, now: number): GitHubFailure
     }
     case 404:
       return { code: "notFound" };
+    // A 406 here is GitHub declining to render a diff past its size limits.
     case 406:
       return { code: "tooLarge" };
     case 422:
@@ -244,6 +248,7 @@ function createEtagCache(): {
       return entry;
     },
     set: (key, entry) => {
+      // Counted in UTF-16 units: a memory bound, not an exact byte count.
       if (entry.body.length > ETAG_MAX_BODY_BYTES) {
         entries.delete(key);
         return;
@@ -342,6 +347,7 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
         }
         return fail(failure);
       }
+      // A 2xx JSON error document would parse as an empty diff and put every comment outside it.
       if (!mediaMatches(response, call.media)) {
         await discard(response);
         return fail({ code: "badResponse", status: null });
@@ -405,6 +411,7 @@ export function createGitHubClient(options: GitHubClientOptions): GitHubClient {
         ? Promise.resolve(fail({ code: "badResponse", status: null }))
         : run(getOnly(call)),
     graphql: (auth, document, variables) =>
+      // The type holds against every string except one typed any.
       isGraphqlDocument(document)
         ? run({
             path: GRAPHQL_PATH,

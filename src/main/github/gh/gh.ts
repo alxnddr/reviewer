@@ -67,6 +67,7 @@ const AuthEntry = z.object({
 });
 const AuthStatus = z.object({ hosts: z.record(z.string(), z.array(AuthEntry)) });
 
+// With --json, gh exits 0 whatever the sign-in state; read the state, never the exit code.
 export function stateFromAuthStatus(stdout: string, version: GhVersion): GhState {
   let raw: unknown;
   try {
@@ -177,6 +178,7 @@ export function createGh(deps: GhDeps): Gh {
         return;
       }
       const running = child;
+      // Kill the process group: gh may start /usr/bin/security to read its keychain item.
       const kill = (killSignal: NodeJS.Signals): void => killChild(running, killSignal, true);
       if (why === "overflow") {
         kill("SIGKILL");
@@ -286,6 +288,7 @@ export function createGh(deps: GhDeps): Gh {
         case "stopped":
           return status.exit.why === "missing" ? { kind: "missing" } : { kind: "signedOut" };
         case "exited":
+          // 4 is "no hosts, no token" from a gh that ran its sign-in check before the command.
           return status.exit.code === 4
             ? { kind: "signedOut" }
             : stateFromAuthStatus(status.text, version);
@@ -296,6 +299,7 @@ export function createGh(deps: GhDeps): Gh {
 
   const shellOnce = (): Promise<ShellEnv> => {
     if (shell === null) {
+      // A probe's signal is kept until quit: a shell it timed out may still be inside its grace.
       shellAsking?.abort();
       const controller = new AbortController();
       shellAsking = controller;

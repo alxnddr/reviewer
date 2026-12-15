@@ -19,6 +19,7 @@ import type { GhVersion } from "../../../shared/github-posting";
 import { GH_AUTH_STATUS, GH_VERSION, ghArgv, ghCallFor } from "./call";
 import { REVERIFY_MS, stateFromAuthStatus, type Gh, type GhDeps } from "./gh";
 
+// macOS scans a newly written executable on its first run, which has taken 38s.
 vi.setConfig({ testTimeout: 120_000 });
 
 const HOME = realpathSync(tmpdir());

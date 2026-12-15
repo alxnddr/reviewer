@@ -12,6 +12,7 @@ export type ExposureInput = {
 };
 
 export function exposingSwitches(input: ExposureInput): ExposingSwitch[] {
+  // Packaged builds only: bun run dev starts Electron with its own debugging switches.
   if (!input.packaged) {
     return [];
   }

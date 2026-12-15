@@ -40,6 +40,7 @@ import {
 } from "./graphql";
 import type { PullRequestReader } from "./rest";
 
+// GitHub's secondary limit on creating content is about 80 a minute.
 export const PACE_MS = 1000;
 
 export type PostedEntries = GitHubPostRecord["comments"];
@@ -134,6 +135,7 @@ function withUrl(url: GitHubCommentUrl | null): { url?: GitHubCommentUrl } {
   return url === null ? {} : { url };
 }
 
+// A timeout, network error or 5xx on a write may still have landed: read back before deciding.
 function uncertain(failure: GitHubPostFailure): boolean {
   return (
     failure.code === "timeout" ||
@@ -413,6 +415,7 @@ export function createPoster(deps: PostingDeps): Poster {
 
     const readBack = async (): Promise<PendingReview | null> => {
       const again = await findPendingReview(deps.client, auth, pr, now());
+      // GitHub allows one pending review per reader, so the one read back is the one just started.
       if (!again.ok || again.value.mine.length !== 1) {
         return null;
       }
@@ -476,6 +479,7 @@ export function createPoster(deps: PostingDeps): Poster {
           postable: item.digest,
           ...withUrl(added.value.url),
         };
+        // A failure later in the batch must not lose this one.
         await deps.records.write(artifactPath, record);
         if (added.value.pending) {
           outcomes[item.comment.id] = { kind: "posted" };
@@ -509,6 +513,7 @@ export function createPoster(deps: PostingDeps): Poster {
         stoppedBy = failure;
         continue;
       }
+      // UNPROCESSABLE, which a no-longer-pending review answers, stops the batch too.
       outcomes[item.comment.id] = { kind: "failed", failure };
       stoppedBy = failure;
     }

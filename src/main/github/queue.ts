@@ -284,6 +284,7 @@ export function createQueueReader(
       }
       if (result.ok) {
         const at = now();
+        // Two asks out at once may answer out of order; the later arrival is the newer answer.
         if ((newest.get(key)?.at ?? -Infinity) <= at) {
           newest.set(key, { queue: result.value, at });
         }

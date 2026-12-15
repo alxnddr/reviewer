@@ -1,3 +1,4 @@
+// A stand-in for gh 2.106.1 for tests and app-drive: answers --version, auth status --json hosts and api --include from a table, refuses every other flag, and records each run.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from "node:fs";

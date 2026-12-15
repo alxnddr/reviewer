@@ -74,6 +74,7 @@ async function responseOf(run: GhRun, runner: GhRunner): Promise<Response> {
         if (status === 401) {
           runner.stale();
         }
+        // A null-body status's (empty) rest is left for gh to finish writing on its own.
         return new Response(NULL_BODY.has(status) ? null : bodyAfter(rest, reader), {
           status,
           headers,
