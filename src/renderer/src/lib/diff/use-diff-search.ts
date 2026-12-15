@@ -14,7 +14,7 @@ import { modalOpen } from "@/lib/shortcut-guard";
 
 const EMPTY_INDEX: readonly SearchIndexLine[] = [];
 
-type DiffSearchState = {
+export type DiffSearchState = {
   open: boolean;
   query: string;
   caseSensitive: boolean;
