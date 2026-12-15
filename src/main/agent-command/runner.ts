@@ -1,35 +1,10 @@
 import type { ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import {
-  access,
-  chmod,
-  lstat,
-  mkdir,
-  open,
-  realpath,
-  rename,
-  rm,
-  stat,
-  writeFile,
-  type FileHandle,
-} from "node:fs/promises";
-import { constants as osConstants } from "node:os";
-import { basename, dirname, join, relative, sep } from "node:path";
-import {
-  argvOf,
-  branchCommandLabel,
-  commandLabel,
-  programOf,
-  shellFamily,
-  type CommandValueName,
-  type CommandVariable,
-} from "../../shared/agent-command";
+import { open, type FileHandle } from "node:fs/promises";
+import { argvOf, programOf, shellFamily } from "../../shared/agent-command";
 import { readCommand } from "../../shared/agent-command-read";
 import {
   commandTargetKey,
-  ENV_REASON_MAX,
-  ShellMeaning,
   type CommandCheck,
   type CommandRun,
   type CommandRunRequest,
@@ -37,18 +12,27 @@ import {
   type CommandRunState,
   type CommandStopResponse,
   type CommandTarget,
-  type EnvExit,
-  type UnsafePathEntry,
 } from "../../shared/agent-command-ipc";
 import type { BranchName } from "../../shared/git";
-import { pullRequestUrl, type PullRequest } from "../../shared/pull-request";
-import { withoutUnshowable } from "../../shared/unshowable";
 import { KILL_GRACE_MS, killChild, terminateThenKill } from "../process-group";
-import { branchHistoryLocation, branchLocation } from "../local-branches/locations";
-import { historyLocation } from "../pull-request/history";
-import { isInside, realPath } from "../paths";
-import { worktreeLocation } from "../pull-request/worktrees";
-import { lookUp, searchesPath, type ExecAnswer } from "./program-lookup";
+import { checkFrom, checkOutputOf, execAnswer, type CheckRequest } from "./exec-answer";
+import {
+  historyOf,
+  runFiles,
+  workingDirectory,
+  type OpenedOutputs,
+  type RunFiles,
+} from "./run-files";
+import {
+  endedState,
+  ENV_CANNOT_START,
+  ENV_NOT_FOUND,
+  envRefusal,
+  tailOf,
+  type Exit,
+  type OutputEnd,
+} from "./run-output";
+import { asVariables, commandValues } from "./run-values";
 import {
   checkScript,
   PROGRAM_STARTS_LINE,
@@ -62,8 +46,8 @@ import {
 
 const TAIL_READ_BYTES = 8 * 1024;
 const MARKER_SEARCH_BYTES = 64 * 1024;
-const TAIL_LINES = 5;
-const TAIL_MAX = 600;
+const ARG_MAX = 1024 * 1024;
+const CHECK_OUTPUT_MAX = ARG_MAX + 64 * 1024;
 
 export const CHECK_TIMEOUT_MS = 5_000;
 
@@ -95,25 +79,23 @@ type Watched = {
   cancelGrace: (() => void) | null;
 };
 
-type RunFiles = { promptFile: string; stdoutLog: string; stderrLog: string };
-type OpenedOutputs = { stdout: FileHandle; stderr: FileHandle };
-
-export function tailOf(text: string): string | null {
-  const kept = withoutUnshowable(text)
-    .split("\n")
-    .filter((line) => line.trim() !== "");
-  const tail = kept.slice(-TAIL_LINES).join("\n");
-  if (tail === "") {
-    return null;
-  }
-  return tail.length > TAIL_MAX ? tail.slice(-TAIL_MAX) : tail;
-}
+type RunnerContext = {
+  deps: CommandRunnerDeps;
+  family: ScriptFamily;
+  grace: number;
+  checks: Set<() => void>;
+  at: () => string;
+};
 
 type RunOutput = { started: boolean; text: string };
 
+type OutputStart = { started: boolean; start: number };
+
+type Launched = { child: ChildProcess; exit: Promise<Exit> } | null;
+
 const MARKER = Buffer.from(`${PROGRAM_STARTS_LINE}\n`, "utf8");
 
-export function outputStart(head: Buffer, size: number): { started: boolean; start: number } {
+export function outputStart(head: Buffer, size: number): OutputStart {
   const marker = head.indexOf(MARKER);
   const after = marker === -1 ? 0 : marker + MARKER.length;
   return { started: marker !== -1, start: Math.max(after, size - TAIL_READ_BYTES) };
@@ -135,25 +117,6 @@ async function readRunOutput(path: string): Promise<RunOutput> {
   } finally {
     await handle?.close();
   }
-}
-
-type OutputEnd =
-  | { kind: "tail"; tail: string | null }
-  | { kind: "unsafePath"; path: string | null }
-  | { kind: "envStartedNothing"; code: EnvExit; reason: string };
-
-const ENV_NOT_FOUND = 127;
-const ENV_CANNOT_START = 126;
-
-export function envRefusal(stderr: string, program: string): string | null {
-  const body = stderr.endsWith("\n") ? stderr.slice(0, -1) : stderr;
-  const last = body.slice(body.lastIndexOf("\n") + 1);
-  const opening = `env: ${program}: `;
-  if (!last.startsWith(opening)) {
-    return null;
-  }
-  const reason = withoutUnshowable(last.slice(opening.length)).slice(0, ENV_REASON_MAX);
-  return reason === "" ? null : reason;
 }
 
 export function refusedPath(stderr: string): string | null {
@@ -185,319 +148,6 @@ async function readOutputEnd(files: RunFiles, code: number, program: string): Pr
   return { kind: "tail", tail: tailOf((await readRunOutput(files.stdoutLog)).text) };
 }
 
-export function unsafePathEntries(path: string, worktree: string | null): UnsafePathEntry[] {
-  return path.split(":").flatMap((entry): UnsafePathEntry[] => {
-    if (!entry.startsWith("/")) {
-      return [{ entry, why: "notFull" }];
-    }
-    const inside = worktree !== null && (entry === worktree || entry.startsWith(`${worktree}/`));
-    return inside ? [{ entry, why: "inWorktree" }] : [];
-  });
-}
-
-function signalOfExitCode(code: number): string | null {
-  const number = code - 128;
-  const found = Object.entries(osConstants.signals).find(([, value]) => value === number);
-  return found === undefined ? null : found[0];
-}
-
-function endedState(
-  code: number | null,
-  signal: NodeJS.Signals | null,
-  stopRequested: boolean,
-  at: string,
-  output: (code: number) => Promise<OutputEnd>,
-  worktree: string,
-): Promise<CommandRunState> {
-  if (code === null) {
-    return Promise.resolve({
-      kind: "signalled",
-      signal: signal ?? "unknown",
-      byReader: stopRequested,
-      at,
-    });
-  }
-  const reported = stopRequested ? signalOfExitCode(code) : null;
-  if (reported !== null) {
-    return Promise.resolve({ kind: "signalled", signal: reported, byReader: true, at });
-  }
-  if (code === 0) {
-    return Promise.resolve({ kind: "exited", code, at, tail: null });
-  }
-  return output(code).then((end): CommandRunState => {
-    switch (end.kind) {
-      case "unsafePath":
-        return {
-          kind: "unsafePath",
-          at,
-          entries: end.path === null ? [] : unsafePathEntries(end.path, worktree),
-        };
-      case "envStartedNothing":
-        return { kind: "envStartedNothing", code: end.code, reason: end.reason, at };
-      case "tail":
-        return { kind: "exited", code, at, tail: end.tail };
-    }
-  });
-}
-
-function isLevelsInside(root: string, directory: string, levels: number): boolean {
-  return isInside(root, directory) && relative(root, directory).split(sep).length === levels;
-}
-
-function targetLocation(root: string, target: CommandTarget): { path: string; levels: number } {
-  switch (target.kind) {
-    case "pullRequest":
-      return { path: worktreeLocation(root, target.pullRequest), levels: 2 };
-    case "branch":
-      return { path: branchLocation(root, target.repo, target.branch), levels: 3 };
-  }
-}
-
-async function prepareRun(
-  runsDir: string,
-  target: CommandTarget,
-  prompt: string,
-): Promise<RunFiles> {
-  await mkdir(runsDir, { recursive: true, mode: 0o700 });
-  const root = await realpath(runsDir);
-  const { path: directory, levels } = targetLocation(root, target);
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  if (
-    !isLevelsInside(root, await realpath(dirname(directory)), levels - 1) ||
-    (await realpath(directory)) !== directory
-  ) {
-    throw new Error(`Refusing a run directory outside ${root}: ${directory}`);
-  }
-  await chmod(directory, 0o700);
-  const files: RunFiles = {
-    promptFile: join(directory, "prompt.md"),
-    stdoutLog: join(directory, "stdout.log"),
-    stderrLog: join(directory, "stderr.log"),
-  };
-  const temp = join(directory, `.${randomUUID()}.tmp`);
-  try {
-    await writeFile(temp, prompt, { encoding: "utf8", flag: "wx", mode: 0o600 });
-    await rename(temp, files.promptFile);
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => {});
-    throw error;
-  }
-  return files;
-}
-
-const OUTPUT_FLAGS =
-  fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW;
-
-async function openOutputs(files: RunFiles): Promise<OpenedOutputs> {
-  const stdout = await open(files.stdoutLog, OUTPUT_FLAGS, 0o600);
-  try {
-    return { stdout, stderr: await open(files.stderrLog, OUTPUT_FLAGS, 0o600) };
-  } catch (error) {
-    await stdout.close();
-    throw error;
-  }
-}
-
-async function worktreeOf(worktreesDir: string, pr: PullRequest): Promise<string | null> {
-  const root = await realPath(worktreesDir);
-  if (root === null) {
-    return null;
-  }
-  const path = worktreeLocation(root, pr);
-  if ((await realPath(path)) !== path) {
-    return null;
-  }
-  try {
-    return (await lstat(path)).isDirectory() ? path : null;
-  } catch {
-    return null;
-  }
-}
-
-async function branchCheckoutOf(
-  deps: CommandRunnerDeps,
-  repo: string,
-  branch: BranchName,
-): Promise<string | null> {
-  const path = await deps.branchCheckout(repo, branch);
-  if (path === null || (await realPath(path)) !== path) {
-    return null;
-  }
-  try {
-    return (await lstat(path)).isDirectory() ? path : null;
-  } catch {
-    return null;
-  }
-}
-
-async function historyOf(historyDir: string, target: CommandTarget): Promise<string> {
-  const root = await realPath(historyDir);
-  if (root === null) {
-    return "";
-  }
-  const path =
-    target.kind === "pullRequest"
-      ? historyLocation(root, target.pullRequest)
-      : branchHistoryLocation(root, target.repo, target.branch);
-  try {
-    return (await lstat(path)).isFile() ? path : "";
-  } catch {
-    return "";
-  }
-}
-
-function targetValues(
-  target: CommandTarget,
-): Pick<Record<CommandValueName, string>, "label" | "pr"> {
-  switch (target.kind) {
-    case "pullRequest":
-      return {
-        label: commandLabel(target.pullRequest),
-        pr: pullRequestUrl(target.pullRequest),
-      };
-    case "branch":
-      return { label: branchCommandLabel(basename(target.repo), target.branch), pr: "" };
-  }
-}
-
-function commandValues(
-  request: CommandRunRequest,
-  places: { worktree: string; promptFile: string; history: string },
-): Record<CommandValueName, string> {
-  return {
-    worktree: places.worktree,
-    prompt_file: places.promptFile,
-    prompt: request.prompt,
-    title: withoutUnshowable(request.title),
-    ...targetValues(request.target),
-    base: request.base,
-    head: request.head,
-    since: request.kind === "reReview" ? request.since : "",
-    history: places.history,
-    author: withoutUnshowable(request.author ?? ""),
-    kind: request.kind === "reReview" ? "re-review" : "review",
-    focus: request.focus,
-  };
-}
-
-function asVariables(values: Record<CommandValueName, string>): Record<CommandVariable, string> {
-  return {
-    REVIEWER_WORKTREE: values.worktree,
-    REVIEWER_PROMPT_FILE: values.prompt_file,
-    REVIEWER_PROMPT: values.prompt,
-    REVIEWER_TITLE: values.title,
-    REVIEWER_LABEL: values.label,
-    REVIEWER_PR: values.pr,
-    REVIEWER_BASE: values.base,
-    REVIEWER_HEAD: values.head,
-    REVIEWER_SINCE: values.since,
-    REVIEWER_HISTORY: values.history,
-    REVIEWER_AUTHOR: values.author,
-    REVIEWER_KIND: values.kind,
-    REVIEWER_FOCUS: values.focus,
-  };
-}
-
-const ARG_MAX = 1024 * 1024;
-const CHECK_OUTPUT_MAX = ARG_MAX + 64 * 1024;
-
-type CheckOutput = { path: string; shellMeaning: ShellMeaning | null };
-
-export function checkOutputOf(stdout: string): CheckOutput | null {
-  const third = stdout.lastIndexOf("\u0000");
-  const second = third <= 0 ? -1 : stdout.lastIndexOf("\u0000", third - 1);
-  const first = second <= 0 ? -1 : stdout.lastIndexOf("\u0000", second - 1);
-  if (first === -1) {
-    return null;
-  }
-  const meaning = ShellMeaning.safeParse(stdout.slice(second + 1, third));
-  return {
-    path: stdout.slice(first + 1, second),
-    shellMeaning: meaning.success ? meaning.data : null,
-  };
-}
-
-async function fileAnswer(path: string): Promise<ExecAnswer> {
-  let isFile: boolean;
-  try {
-    const info = await stat(path);
-    if (info.isDirectory()) {
-      return { kind: "cannotStart", why: "folder" };
-    }
-    isFile = info.isFile();
-  } catch {
-    return { kind: "absent" };
-  }
-  try {
-    await access(path, fsConstants.X_OK);
-  } catch {
-    return { kind: "cannotStart", why: "notExecutable" };
-  }
-  return isFile ? { kind: "starts" } : { kind: "cannotStart", why: "notExecutable" };
-}
-
-const SHEBANG_READ = 512;
-
-async function interpreterOf(path: string): Promise<string | null> {
-  let handle: FileHandle | null = null;
-  try {
-    handle = await open(path, fsConstants.O_RDONLY);
-    const buffer = Buffer.alloc(SHEBANG_READ);
-    const { bytesRead } = await handle.read(buffer, 0, SHEBANG_READ, 0);
-    const head = buffer.subarray(0, bytesRead).toString("latin1");
-    if (!head.startsWith("#!")) {
-      return null;
-    }
-    const line = head.slice(2).split("\n")[0] ?? "";
-    const interpreter = line.replace(/^[ \t]+/u, "").split(/[ \t]/u)[0] ?? "";
-    return interpreter === "" ? null : interpreter;
-  } catch {
-    return null;
-  } finally {
-    await handle?.close();
-  }
-}
-
-async function execAnswer(candidate: string): Promise<ExecAnswer> {
-  const own = await fileAnswer(candidate);
-  const interpreter = own.kind === "starts" ? await interpreterOf(candidate) : null;
-  if (interpreter === null) {
-    return own;
-  }
-  const runs = await fileAnswer(interpreter);
-  switch (runs.kind) {
-    case "starts":
-      return runs;
-    case "absent":
-      return { kind: "cannotStart", why: "interpreterMissing" };
-    case "cannotStart":
-      return { kind: "cannotStart", why: "interpreterUnusable" };
-  }
-}
-
-export async function checkFrom(
-  program: string,
-  expanded: string,
-  output: CheckOutput,
-  answer: (candidate: string) => Promise<ExecAnswer>,
-): Promise<CommandCheck> {
-  const [first, ...rest] = unsafePathEntries(output.path, null);
-  if (first !== undefined) {
-    return { kind: "unsafePath", program, entries: [first, ...rest] };
-  }
-  const searched = searchesPath(expanded);
-  const shellMeaning = searched ? output.shellMeaning : null;
-  const lookup = await lookUp(expanded, output.path, answer);
-  switch (lookup.kind) {
-    case "found":
-      return { kind: "found", program, path: lookup.path, shellMeaning };
-    case "notFound":
-      return { kind: "notFound", program, searched, shellMeaning, passedOver: lookup.passedOver };
-  }
-}
-
-type Exit = { code: number | null; signal: NodeJS.Signals | null };
-
 function exitOf(child: ChildProcess): Promise<Exit> {
   return new Promise((resolve) => {
     child.once("exit", (code, signal) => resolve({ code, signal }));
@@ -511,6 +161,179 @@ function started(child: ChildProcess): Promise<boolean> {
   });
 }
 
+function settle(context: RunnerContext, watched: Watched, state: CommandRunState): void {
+  watched.run = { ...watched.run, state };
+  context.deps.changed();
+}
+
+function launch(
+  context: RunnerContext,
+  argv: ReturnType<typeof argvOf>,
+  values: ReturnType<typeof commandValues>,
+  outputs: OpenedOutputs,
+): Launched {
+  try {
+    const child = startShell({
+      account: context.deps.account,
+      script: runScript(context.family),
+      values: { kind: "run", argv, values: asVariables(values) },
+      stdout: outputs.stdout.fd,
+      stderr: outputs.stderr.fd,
+    });
+    return { child, exit: exitOf(child) };
+  } catch (error) {
+    console.error("The reader's login shell could not be started:", error);
+    return null;
+  }
+}
+
+function watchExit(context: RunnerContext, watched: Watched, ending: WatchedEnding): void {
+  void ending.exit.then(async (exit) => {
+    watched.cancelGrace?.();
+    watched.child = null;
+    const state = await endedState(exit, {
+      stopRequested: watched.stopRequested,
+      at: context.at(),
+      worktree: ending.worktree,
+      output: (code) => readOutputEnd(ending.files, code, ending.program),
+    });
+    settle(context, watched, state);
+  });
+}
+
+type WatchedEnding = { exit: Promise<Exit>; files: RunFiles; worktree: string; program: string };
+
+async function startRun(
+  context: RunnerContext,
+  command: string,
+  request: CommandRunRequest,
+): Promise<Watched | CommandRunResponse> {
+  const { deps } = context;
+  const reading = readCommand(command);
+  if (reading.kind !== "accepted") {
+    return { ok: false, code: "noCommand" };
+  }
+  const { target } = request;
+  const worktree = await workingDirectory(deps, target);
+  if (worktree === null) {
+    return { ok: false, code: "noWorktree" };
+  }
+  const prepared = await runFiles(deps, request);
+  if (prepared === null) {
+    return { ok: false, code: "promptNotWritten" };
+  }
+  const { files, outputs } = prepared;
+  const values = commandValues(request, {
+    worktree,
+    promptFile: files.promptFile,
+    history: await historyOf(deps.historyDir, target),
+  });
+  const argv = argvOf(reading.line, values, deps.account.home);
+  const watched: Watched = {
+    run: {
+      target,
+      program: reading.program,
+      shell: deps.account.shell,
+      startedAt: context.at(),
+      state: { kind: "running" },
+    },
+    child: null,
+    stopRequested: false,
+    cancelGrace: null,
+  };
+  const launched = launch(context, argv, values, outputs);
+  const running = launched !== null && (await started(launched.child));
+  await Promise.all([outputs.stdout.close(), outputs.stderr.close()]);
+  if (launched === null || !running) {
+    watched.run = { ...watched.run, state: { kind: "didNotStart" } };
+    return watched;
+  }
+  watched.child = launched.child;
+  launched.child.unref();
+  watchExit(context, watched, { exit: launched.exit, files, worktree, program: argv[0] });
+  return watched;
+}
+
+function startCheck(context: RunnerContext, expanded: string): ChildProcess | null {
+  try {
+    return startShell({
+      account: context.deps.account,
+      script: checkScript(context.family),
+      values: { kind: "check", program: expanded },
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+  } catch {
+    return null;
+  }
+}
+
+function probeCommand(context: RunnerContext, request: CheckRequest): Promise<CommandCheck> {
+  return new Promise<CommandCheck>((resolve) => {
+    const running = startCheck(context, request.expanded);
+    if (running === null) {
+      resolve({ kind: "noAnswer" });
+      return;
+    }
+    const kill = (signal: NodeJS.Signals): void => killChild(running, signal, true);
+    let cancelGrace: (() => void) | null = null;
+    let answered = false;
+    let exitCode: number | null | undefined;
+    const chunks: Buffer[] = [];
+    let bytes = 0;
+    const answer = (check: CommandCheck | Promise<CommandCheck>): void => {
+      if (!answered) {
+        answered = true;
+        clearTimeout(timer);
+        resolve(check);
+      }
+    };
+    const tryAnswer = (closed: boolean): void => {
+      if (exitCode === undefined) {
+        return;
+      }
+      const output = checkOutputOf(Buffer.concat(chunks).toString("utf8"));
+      if (output !== null) {
+        answer(checkFrom(request, output, execAnswer));
+      } else if (closed) {
+        answer({ kind: "noAnswer" });
+      }
+    };
+    const stopNow = (): void => {
+      cancelGrace?.();
+      kill("SIGKILL");
+      answer({ kind: "noAnswer" });
+    };
+    context.checks.add(stopNow);
+    const timer = setTimeout(() => {
+      cancelGrace = terminateThenKill(kill, context.grace);
+      answer({ kind: "noAnswer" });
+    }, context.deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+    running.stdout?.on("data", (chunk: Buffer) => {
+      bytes += chunk.length;
+      if (bytes <= CHECK_OUTPUT_MAX) {
+        chunks.push(chunk);
+      }
+      tryAnswer(false);
+    });
+    running.once("error", () => {
+      context.checks.delete(stopNow);
+      answer({ kind: "noAnswer" });
+    });
+    running.once("exit", (code) => {
+      cancelGrace?.();
+      context.checks.delete(stopNow);
+      exitCode = code;
+      tryAnswer(false);
+    });
+    running.once("close", () => tryAnswer(true));
+  });
+}
+
+function isOut(watched: Watched | undefined): boolean {
+  return watched?.run.state.kind === "running" || watched?.run.state.kind === "stopping";
+}
+
 export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
   const latest = new Map<string, Watched>();
   const preparing = new Set<string>();
@@ -519,35 +342,6 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
   const grace = deps.killGraceMs ?? KILL_GRACE_MS;
   const at = (): string => deps.now().toISOString();
 
-  const isOut = (watched: Watched | undefined): boolean =>
-    watched?.run.state.kind === "running" || watched?.run.state.kind === "stopping";
-
-  const settle = (watched: Watched, state: CommandRunState): void => {
-    watched.run = { ...watched.run, state };
-    deps.changed();
-  };
-
-  const watch = (
-    watched: Watched,
-    exit: Promise<Exit>,
-    files: RunFiles,
-    worktree: string,
-    program: string,
-  ): void => {
-    void exit.then(({ code, signal }) => {
-      watched.cancelGrace?.();
-      watched.child = null;
-      void endedState(
-        code,
-        signal,
-        watched.stopRequested,
-        at(),
-        (exitCode) => readOutputEnd(files, exitCode, program),
-        worktree,
-      ).then((state) => settle(watched, state));
-    });
-  };
-
   const start = async (
     command: string,
     request: CommandRunRequest,
@@ -555,145 +349,14 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
     if (family === "unsupported") {
       return { ok: false, code: "shellUnsupported" };
     }
-    const reading = readCommand(command);
-    if (reading.kind !== "accepted") {
-      return { ok: false, code: "noCommand" };
+    const outcome = await startRun({ deps, family, grace, checks, at }, command, request);
+    if ("ok" in outcome) {
+      return outcome;
     }
-    const target = request.target;
-    const worktree =
-      target.kind === "pullRequest"
-        ? await worktreeOf(deps.worktreesDir, target.pullRequest)
-        : await branchCheckoutOf(deps, target.repo, target.branch);
-    if (worktree === null) {
-      return { ok: false, code: "noWorktree" };
-    }
-    let files: RunFiles;
-    let outputs: OpenedOutputs;
-    try {
-      files = await prepareRun(deps.runsDir, target, request.prompt);
-      outputs = await openOutputs(files);
-    } catch (error) {
-      console.error("The prompt file for the reader's command could not be written:", error);
-      return { ok: false, code: "promptNotWritten" };
-    }
-    const values = commandValues(request, {
-      worktree,
-      promptFile: files.promptFile,
-      history: await historyOf(deps.historyDir, target),
-    });
-    const argv = argvOf(reading.line, values, deps.account.home);
-    const watched: Watched = {
-      run: {
-        target,
-        program: reading.program,
-        shell: deps.account.shell,
-        startedAt: at(),
-        state: { kind: "running" },
-      },
-      child: null,
-      stopRequested: false,
-      cancelGrace: null,
-    };
-    let child: ChildProcess | null = null;
-    try {
-      child = startShell({
-        account: deps.account,
-        script: runScript(family),
-        values: { kind: "run", argv, values: asVariables(values) },
-        stdout: outputs.stdout.fd,
-        stderr: outputs.stderr.fd,
-      });
-    } catch (error) {
-      console.error("The reader's login shell could not be started:", error);
-    }
-    const exit = child === null ? null : exitOf(child);
-    const running = child !== null && (await started(child));
-    await Promise.all([outputs.stdout.close(), outputs.stderr.close()]);
-    if (child === null || exit === null || !running) {
-      watched.run = { ...watched.run, state: { kind: "didNotStart" } };
-    } else {
-      watched.child = child;
-      child.unref();
-      watch(watched, exit, files, worktree, argv[0]);
-    }
-    latest.set(commandTargetKey(target), watched);
+    latest.set(commandTargetKey(request.target), outcome);
     deps.changed();
-    return { ok: true, run: watched.run };
+    return { ok: true, run: outcome.run };
   };
-
-  const probe = (
-    program: string,
-    expanded: string,
-    checkFamily: ScriptFamily,
-  ): Promise<CommandCheck> =>
-    new Promise<CommandCheck>((resolve) => {
-      let child: ChildProcess;
-      try {
-        child = startShell({
-          account: deps.account,
-          script: checkScript(checkFamily),
-          values: { kind: "check", program: expanded },
-          stdout: "pipe",
-          stderr: "ignore",
-        });
-      } catch {
-        resolve({ kind: "noAnswer" });
-        return;
-      }
-      const running = child;
-      const kill = (signal: NodeJS.Signals): void => killChild(running, signal, true);
-      let cancelGrace: (() => void) | null = null;
-      let answered = false;
-      let exitCode: number | null | undefined;
-      const chunks: Buffer[] = [];
-      let bytes = 0;
-      const answer = (check: CommandCheck | Promise<CommandCheck>): void => {
-        if (!answered) {
-          answered = true;
-          clearTimeout(timer);
-          resolve(check);
-        }
-      };
-      const tryAnswer = (closed: boolean): void => {
-        if (exitCode === undefined) {
-          return;
-        }
-        const output = checkOutputOf(Buffer.concat(chunks).toString("utf8"));
-        if (output !== null) {
-          answer(checkFrom(program, expanded, output, execAnswer));
-        } else if (closed) {
-          answer({ kind: "noAnswer" });
-        }
-      };
-      const stopNow = (): void => {
-        cancelGrace?.();
-        kill("SIGKILL");
-        answer({ kind: "noAnswer" });
-      };
-      checks.add(stopNow);
-      const timer = setTimeout(() => {
-        cancelGrace = terminateThenKill(kill, grace);
-        answer({ kind: "noAnswer" });
-      }, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
-      running.stdout?.on("data", (chunk: Buffer) => {
-        bytes += chunk.length;
-        if (bytes <= CHECK_OUTPUT_MAX) {
-          chunks.push(chunk);
-        }
-        tryAnswer(false);
-      });
-      running.once("error", () => {
-        checks.delete(stopNow);
-        answer({ kind: "noAnswer" });
-      });
-      running.once("exit", (code) => {
-        cancelGrace?.();
-        checks.delete(stopNow);
-        exitCode = code;
-        tryAnswer(false);
-      });
-      running.once("close", () => tryAnswer(true));
-    });
 
   return {
     run: async (request) => {
@@ -722,7 +385,8 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
         return { ok: false, code: "notRunning" };
       }
       watched.stopRequested = true;
-      settle(watched, { kind: "stopping" });
+      watched.run = { ...watched.run, state: { kind: "stopping" } };
+      deps.changed();
       watched.cancelGrace = terminateThenKill((signal) => killChild(child, signal, true), grace);
       return { ok: true };
     },
@@ -733,9 +397,14 @@ export function createCommandRunner(deps: CommandRunnerDeps): CommandRunner {
         return Promise.resolve({ kind: "notChecked" });
       }
       const reading = readCommand(command);
-      return reading.kind === "accepted"
-        ? probe(reading.program, programOf(reading.line, deps.account.home), family)
-        : Promise.resolve({ kind: "notChecked" });
+      if (reading.kind !== "accepted") {
+        return Promise.resolve({ kind: "notChecked" });
+      }
+      const expanded = programOf(reading.line, deps.account.home);
+      return probeCommand(
+        { deps, family, grace, checks, at },
+        { program: reading.program, expanded },
+      );
     },
     stopChecks: () => {
       for (const stop of checks) {
