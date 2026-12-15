@@ -129,6 +129,46 @@ function PendingMark({
   );
 }
 
+type PostButtonProps = {
+  where: string;
+  busy: boolean;
+  onPost: () => void;
+};
+
+function PostButton({ where, busy, onPost }: PostButtonProps): ReactElement {
+  return (
+    <TooltipHint
+      content={`Post to ${where} as a pending draft. Only you see it until you submit the review on GitHub.`}
+      side="top"
+      align="end"
+    >
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label={`Post to ${where} as a pending draft`}
+        className={CARD_ACTION}
+        disabled={busy}
+        onClick={onPost}
+      >
+        <Send />
+        Post
+      </Button>
+    </TooltipHint>
+  );
+}
+
+type CardNoteViewProps = { label: string; hint: string };
+
+function CardNoteView({ label, hint }: CardNoteViewProps): ReactElement {
+  return (
+    <TooltipHint content={hint} side="top" align="end">
+      <span tabIndex={0} className="mr-1 cursor-default text-xs text-warning">
+        {label}
+      </span>
+    </TooltipHint>
+  );
+}
+
 // Rendered in a CodeView portal that repaints only on its item's version bump, so PR state is read from the store, not props.
 export function PostControls({ comment }: { comment: Comment }): ReactElement | null {
   const pr = useReviewStore((state) => selectActiveSlice(state)?.reviewOrigin?.pr ?? null);
@@ -178,13 +218,7 @@ export function PostControls({ comment }: { comment: Comment }): ReactElement | 
       : ` Not checked against GitHub just now: ${githubPostFailureMessage(unverified, reader)}`;
   const noteText = cardNoteText(note, outside, askedAs ?? reader);
   const noteView =
-    noteText === null ? null : (
-      <TooltipHint content={noteText.hint} side="top" align="end">
-        <span tabIndex={0} className="mr-1 cursor-default text-xs text-warning">
-          {noteText.label}
-        </span>
-      </TooltipHint>
-    );
+    noteText === null ? null : <CardNoteView label={noteText.label} hint={noteText.hint} />;
 
   switch (posted) {
     case "submitted":
@@ -223,23 +257,11 @@ export function PostControls({ comment }: { comment: Comment }): ReactElement | 
   return (
     <>
       {noteView}
-      <TooltipHint
-        content={`Post to ${where} as a pending draft. Only you see it until you submit the review on GitHub.`}
-        side="top"
-        align="end"
-      >
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-label={`Post to ${where} as a pending draft`}
-          className={CARD_ACTION}
-          disabled={busy}
-          onClick={() => void postComments([comment.id], reader)}
-        >
-          <Send />
-          Post
-        </Button>
-      </TooltipHint>
+      <PostButton
+        where={where}
+        busy={busy}
+        onPost={() => void postComments([comment.id], reader)}
+      />
     </>
   );
 }

@@ -7,6 +7,7 @@ import {
   NO_DISCARDS,
   tallyDiscards,
   type CommentDiscard,
+  type CommentDiscards,
 } from "../../../shared/comment-discard";
 import type { PatchFile } from "../../../shared/diff/patch";
 import type { FitToContentRefs } from "@/lib/fit-panel";
@@ -68,10 +69,10 @@ function PlainBody({ body }: { body: string }): ReactElement {
   );
 }
 
-function groupByFile(
-  entries: readonly CommentNavEntry[],
-): { file: string; rows: CommentNavEntry[] }[] {
-  const groups: { file: string; rows: CommentNavEntry[] }[] = [];
+type FileGroup = { file: string; rows: CommentNavEntry[] };
+
+function groupByFile(entries: readonly CommentNavEntry[]): FileGroup[] {
+  const groups: FileGroup[] = [];
   for (const entry of entries) {
     const last = groups.at(-1);
     if (last !== undefined && last.file === entry.path) {
@@ -128,26 +129,7 @@ export function CommentsPanel({
     return null;
   }
   const tally = tallyDiscards(comments, discards);
-
-  const renderGroups = (groups: { file: string; rows: CommentNavEntry[] }[]): ReactElement[] =>
-    groups.map((group) => (
-      <li key={group.file}>
-        <FileHeading path={group.file} />
-        <ul>
-          {group.rows.map((entry) => (
-            <li key={entry.comment.id}>
-              <CommentRow
-                entry={entry}
-                active={entry.comment.id === activeCommentId}
-                discard={discardOf(discards, entry.comment)}
-                onPullRequest={onPullRequest}
-                onFocus={focusComment}
-              />
-            </li>
-          ))}
-        </ul>
-      </li>
-    ));
+  const rows = { activeCommentId, discards, onPullRequest, onFocus: focusComment };
 
   return (
     <div
@@ -172,14 +154,16 @@ export function CommentsPanel({
         >
           <div ref={fit?.contentRef}>
             <ul>
-              {renderGroups(placed)}
+              <CommentGroups groups={placed} {...rows} />
               {stranded.length > 0 && (
                 <li>
                   <RailCaption className="text-text-faint">
                     <MapPinOff aria-hidden="true" className="size-3 shrink-0" />
                     Not in this diff
                   </RailCaption>
-                  <ul>{renderGroups(stranded)}</ul>
+                  <ul>
+                    <CommentGroups groups={stranded} {...rows} />
+                  </ul>
                 </li>
               )}
             </ul>
@@ -191,8 +175,45 @@ export function CommentsPanel({
   );
 }
 
+type CommentGroupsProps = {
+  groups: FileGroup[];
+  activeCommentId: string | null;
+  discards: CommentDiscards;
+  onPullRequest: boolean;
+  onFocus: (commentId: string) => void;
+};
+
+function CommentGroups({
+  groups,
+  activeCommentId,
+  discards,
+  onPullRequest,
+  onFocus,
+}: CommentGroupsProps): ReactElement[] {
+  return groups.map((group) => (
+    <li key={group.file}>
+      <FileHeading path={group.file} />
+      <ul>
+        {group.rows.map((entry) => (
+          <li key={entry.comment.id}>
+            <CommentRow
+              entry={entry}
+              active={entry.comment.id === activeCommentId}
+              discard={discardOf(discards, entry.comment)}
+              onPullRequest={onPullRequest}
+              // onFocus takes the id, so every memoised row gets the same stable prop.
+              onFocus={onFocus}
+            />
+          </li>
+        ))}
+      </ul>
+    </li>
+  ));
+}
+
 function FileHeading({ path }: { path: string }): ReactElement {
   const { dir, name } = splitPath(path);
+  // The 4px gap sits inside the sticky box (pt-1); a margin would let rows show through above it.
   return (
     <RailCaption className="sticky top-0 z-10 h-8 overflow-hidden bg-sidebar pt-1">
       <FileTypeIcon path={path} className={RAIL_GLYPH} />
