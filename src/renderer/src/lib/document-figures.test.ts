@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ONE_HUNK_PATCH, RENAME_WITH_EDIT_PATCH } from "../../../shared/diff/fixtures";
 import { parsePatch } from "../../../shared/diff/patch";
+import { headSource } from "./head-files";
 import {
   compareSideText,
   compareSource,
@@ -271,9 +272,7 @@ describe("compareSource", () => {
 });
 
 describe("compareSideText", () => {
-  const source = { repoPath: "/repo", ref: "main" } as unknown as Parameters<
-    typeof compareSideText
-  >[1];
+  const source = headSource({ frozen: false, repoPath: "/repo", reviewedHead: null, head: "main" });
   const range = { side: "additions" as const, startLine: 2, endLine: 3 };
   const head = { kind: "head" } as const;
 

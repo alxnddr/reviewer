@@ -33,6 +33,7 @@ describe("remarkTagMarks", () => {
   });
 });
 
+// Guards an mdast-util-to-hast upgrade: unknown nodes must keep honouring data.hName/hProperties.
 describe("a mark through mdast-util-to-hast", () => {
   function markedElements(node: HastRoot | HastContent): Element[] {
     const own = node.type === "element" && TAG_MARK in node.properties ? [node] : [];

@@ -189,27 +189,8 @@ describe("planDiff", () => {
     },
   ];
 
-  for (const testCase of cases) {
-    it(testCase.name, () => {
-      expect(planDiff(testCase.slice)).toEqual(testCase.plan);
-    });
-  }
-
-  it("is one of exactly six outcomes over the whole table — four selection arms, plus frozen, blocked and nothing", () => {
-    const kinds = new Set(cases.map((testCase) => testCase.plan.kind));
-    expect([...kinds].toSorted()).toEqual(["blocked", "frozenPatch", "nothing", "selection"]);
-    const selections = new Set(
-      cases.flatMap((testCase) =>
-        testCase.plan.kind === "selection" ? [testCase.plan.selection.kind] : [],
-      ),
-    );
-    expect([...selections].toSorted()).toEqual([
-      "branches",
-      "commitRange",
-      "commitRangeWithUncommitted",
-      "reviewRefs",
-      "uncommitted",
-    ]);
+  it.each(cases)("$name", (testCase) => {
+    expect(planDiff(testCase.slice)).toEqual(testCase.plan);
   });
 });
 

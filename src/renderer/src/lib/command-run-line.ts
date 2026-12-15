@@ -1,12 +1,7 @@
 import type { CommandRun, CommandRunState } from "../../../shared/agent-command-ipc";
 import type { PressCommand, RunRefusal } from "../stores/agent-command";
-import {
-  named,
-  namedFirst,
-  PULL_REQUEST_SETTINGS_PLACE,
-  unsafeEntriesPhrase,
-  type CommandName,
-} from "./agent-command-words";
+import { named, namedFirst, unsafeEntriesPhrase, type CommandName } from "./agent-command-words";
+import { GITHUB_SETTINGS_PLACE } from "./github-failure-message";
 
 export const STILL_RUNNING_MS = 10_000;
 
@@ -62,7 +57,7 @@ function refusedLine(code: RunRefusal, name: CommandName, onClipboard: boolean):
       return line(`Your command was removed, ${instead.clause}`, copy);
     case "unsafePath":
       return line(
-        `Your PATH holds a folder that isn't a full path, so ${named(name)} didn't run. ${instead.sentence} ${PULL_REQUEST_SETTINGS_PLACE} says which folder.`,
+        `Your PATH holds a folder that isn't a full path, so ${named(name)} didn't run. ${instead.sentence} ${GITHUB_SETTINGS_PLACE} says which folder.`,
         copy,
         { settingsLink: true },
       );
@@ -116,7 +111,7 @@ function runStateLine(run: CommandRun, now: number): RunLine {
     case "unsafePath":
       return state.entries.length === 0
         ? line(
-            `${namedFirst(name)} didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in ${PULL_REQUEST_SETTINGS_PLACE} to see which.`,
+            `${namedFirst(name)} didn't start: your PATH held a folder that isn't a full path, or one inside the pull request's worktree. Check again in ${GITHUB_SETTINGS_PLACE} to see which.`,
             "copyPrompt",
             { settingsLink: true },
           )
@@ -133,13 +128,13 @@ function envLine(name: CommandName, state: EnvStartedNothing): RunLine {
   switch (state.code) {
     case 127:
       return line(
-        `There was no program named ${named(name)} to start. ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
+        `There was no program named ${named(name)} to start. ${GITHUB_SETTINGS_PLACE} says what Reviewer finds.`,
         "copyPrompt",
         { settingsLink: true },
       );
     case 126:
       return line(
-        `${namedFirst(name)} didn't start. The system said "${state.reason}". ${PULL_REQUEST_SETTINGS_PLACE} says what Reviewer finds.`,
+        `${namedFirst(name)} didn't start. The system said "${state.reason}". ${GITHUB_SETTINGS_PLACE} says what Reviewer finds.`,
         "copyPrompt",
         { settingsLink: true },
       );

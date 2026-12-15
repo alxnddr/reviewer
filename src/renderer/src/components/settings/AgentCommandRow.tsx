@@ -35,17 +35,15 @@ import {
   type CommandRowState,
   type EditingNotice,
 } from "@/lib/agent-command-row";
+import { checkLine, type CheckLine, valueMeaning } from "@/lib/agent-command-words";
 import {
-  checkLine,
-  type CheckLine,
   lineRefusalSentence,
   noteSentence,
   offSentence,
   proposeRefusalSentence,
   refusalSentence,
   STORED_REFUSED_SENTENCE,
-  valueMeaning,
-} from "@/lib/agent-command-words";
+} from "@/lib/agent-command-refusal-words";
 import { cn } from "@/lib/utils";
 import { useAgentCommandStore } from "@/stores/agent-command";
 import { useGitHubStore } from "@/stores/github";

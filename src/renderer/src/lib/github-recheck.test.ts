@@ -75,6 +75,7 @@ describe("the review queue across sign-ins", () => {
     expect(queueFor(useReviewQueueStore.getState().entry, "lee")).toBeNull();
   });
 
+  // React may run either effect first, so neither order may lose the new login's queue.
   const NEW_SIGN_IN = [
     ["a re-read on focus or main's word", () => rereadGitHubSignIn(null)],
   ] as const;

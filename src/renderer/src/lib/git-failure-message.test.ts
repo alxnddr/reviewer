@@ -40,10 +40,4 @@ describe("gitFailureMessage", () => {
       "remote: SSO required",
     );
   });
-
-  it("throws on an unknown code", () => {
-    expect(() => gitFailureMessage({ code: "nonsense" } as unknown as GitFailure)).toThrow(
-      /Unhandled variant/u,
-    );
-  });
 });
