@@ -50,6 +50,7 @@ function compareComments(a: ExportedComment, b: ExportedComment): number {
   return 0;
 }
 
+// CommonMark reads a trailing # run as a closing sequence, so leading and trailing runs are escaped.
 function headingText(text: string): string {
   const oneLine = text.replaceAll(/\s*[\r\n]+\s*/gu, " ").trim();
   return oneLine.replace(/^#/u, "\\#").replace(/(\s)(#+)$/u, "$1\\$2");
