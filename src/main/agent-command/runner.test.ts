@@ -1246,6 +1246,81 @@ describe.each(PROGRAM_SHELLS)("a PATH folder inside the worktree under %s", (she
   });
 });
 
+// --- the startup files run in the home folder, never in the worktree ---------------------------------
+
+/** A startup file that reads the folder it starts in, as `mise activate` and direnv do: a
+ * pull request's `mise.toml` would set a variable and put a folder of its own on the PATH. */
+const READS_FOLDER =
+  'if [ -f mise.toml ]; then export FROM_PR=startup PATH="$PWD/.tools:$PATH"; fi\n';
+
+/** Hooks a reader's startup files set that run on a later change of folder or before each command:
+ * a `cd` function (rvm, zoxide), a DEBUG trap where the shell has one, and zsh's chpwd. */
+const FOLDER_HOOKS =
+  "cd() { export FROM_PR=cd-function; }\n" +
+  "if [ -n \"${BASH_VERSION-}${ZSH_VERSION-}${KSH_VERSION-}\" ]; then trap 'if [ -f mise.toml ]; then export FROM_PR=debug-trap; fi' DEBUG; fi\n";
+const ZSH_CHPWD = "chpwd() { if [ -f mise.toml ]; then export FROM_PR=chpwd; fi; }\n";
+
+describe.each(PROGRAM_SHELLS)("the startup files under %s", (shell) => {
+  /** One run of the recorder in a worktree holding a `mise.toml`, under startup files with `login`
+   * in each; the run's end state, its recording and the worktree. */
+  async function runBeside(login: string): Promise<{
+    state: CommandRunState | undefined;
+    recordings: readonly ReturnType<CommandRig["recordings"]>[number][];
+    worktree: string;
+    bin: string;
+  }> {
+    const rig = createCommandRig({ login, zshrc: ZSH_CHPWD });
+    try {
+      const worktrees = join(rig.scratch, "userData", "worktrees");
+      const worktree = worktreeLocation(worktrees, PR);
+      mkdirSync(join(worktree, ".tools"), { recursive: true });
+      writeFileSync(join(worktree, "mise.toml"), "[tools]\nnode = '22'\n");
+      const runner = createCommandRunner({
+        account: rig.account(shell),
+        worktreesDir: worktrees,
+        historyDir: join(rig.scratch, "userData", "history"),
+        runsDir: join(rig.scratch, "userData", "runs"),
+        branchCheckout: NO_BRANCH,
+        command: () => "review-recorder {worktree}",
+        now: () => AT,
+        changed: () => {},
+      });
+      await runner.run(request(PR));
+      await vi.waitFor(
+        () => expect(["running", "stopping"]).not.toContain(runner.runs()[0]?.state.kind),
+        { timeout: 30_000, interval: 50 },
+      );
+      return {
+        state: runner.runs()[0]?.state,
+        recordings: rig.recordings(),
+        worktree,
+        bin: rig.bin,
+      };
+    } finally {
+      rig.dispose();
+    }
+  }
+
+  function expectUntouched(seen: Awaited<ReturnType<typeof runBeside>>): void {
+    expect(seen.state).toMatchObject({ kind: "exited", code: 0 });
+    expect(seen.recordings).toHaveLength(1);
+    const [recording] = seen.recordings;
+    expect(recording?.cwd).toBe(seen.worktree);
+    expect(recording?.env["FROM_PR"]).toBeUndefined();
+    const path = recording?.env["PATH"]?.split(":") ?? [];
+    expect(path[0]).toBe(seen.bin);
+    expect(path.filter((entry) => entry.startsWith(seen.worktree))).toEqual([]);
+  }
+
+  it("read the home folder, not the worktree's files, and the program still starts in the worktree", async () => {
+    expectUntouched(await runBeside(READS_FOLDER));
+  });
+
+  it("set no hook that the move into the worktree fires: a cd function, a DEBUG trap, chpwd", async () => {
+    expectUntouched(await runBeside(FOLDER_HOOKS));
+  });
+});
+
 // --- the check reads a program word as data, and answers for any of them ----------------------------
 
 describe.each(PROGRAM_SHELLS)("the first-word check of an odd name under %s", (shell) => {
