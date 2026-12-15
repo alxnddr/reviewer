@@ -11,7 +11,13 @@ import type { CommandTarget } from "../../../shared/agent-command-ipc";
 import { branchReviews, branchStage, type BranchRow } from "../../../shared/local-branches";
 import { localBranchKey } from "../../../shared/local-branches-ipc";
 import type { QueuePressAction } from "../../../shared/review-queue";
-import { ARCHIVABLE, ArchiveButton, ArchivedEntry, UnarchiveButton } from "@/components/Archive";
+import {
+  ARCHIVABLE,
+  ArchiveButton,
+  ArchivedEntry,
+  UNDER_ARCHIVE,
+  UnarchiveButton,
+} from "@/components/Archive";
 import { CommandRunLine } from "@/components/CommandRunLine";
 import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
 import { ReadRing } from "@/components/ReadRing";
@@ -226,38 +232,35 @@ function BranchRowView({
   return (
     <div
       className={cn(
-        "-mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-muted/80",
+        "relative -mx-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md px-2 py-1.5 hover:bg-muted/80",
         ARCHIVABLE,
       )}
     >
-      <TooltipHint
-        content={`${branch.name}: ${branch.ahead} ${branch.ahead === 1 ? "commit" : "commits"} ahead of ${base}`}
-        side="top"
-        align="start"
-      >
-        <span
-          className={cn(
-            "min-w-0 truncate text-sm leading-5 text-foreground",
-            stage.kind === "ready" && "font-semibold",
-          )}
+      {/* Its own row, so the button's width on the line below does not cut the name. */}
+      <span className="col-span-2 flex min-w-0 items-center justify-between gap-x-2">
+        <TooltipHint
+          content={`${branch.name}: ${branch.ahead} ${branch.ahead === 1 ? "commit" : "commits"} ahead of ${base}`}
+          side="top"
+          align="start"
         >
-          {branch.name}
-        </span>
-      </TooltipHint>
-      <span className="justify-self-end">
-        <BranchButtonView row={row} outcome={outcome} onPress={onPress} />
-      </span>
-      <span className="col-span-2 flex min-w-0 items-center gap-x-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
-        <span className="max-w-[40%] shrink-0 truncate">{repo.name}</span>
-        <span aria-hidden="true" className="text-text-faint">
-          ·
-        </span>
+          <span
+            className={cn(
+              "min-w-0 truncate text-sm leading-5 text-foreground",
+              stage.kind === "ready" && "font-semibold",
+            )}
+          >
+            {branch.name}
+          </span>
+        </TooltipHint>
         <span
-          className="shrink-0 text-text-faint tabular-nums"
+          className={cn("shrink-0 text-xs text-text-faint tabular-nums", UNDER_ARCHIVE)}
           title={absoluteTime(branch.committedAt)}
         >
           {shortAge(branch.committedAt, now)}
         </span>
+      </span>
+      <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+        <span className="min-w-0 shrink-[3] truncate">{repo.name}</span>
         <span aria-hidden="true" className="text-text-faint">
           ·
         </span>
@@ -275,12 +278,15 @@ function BranchRowView({
             {line.detail}
           </span>
         )}
-        {/* The press holds the first line's end, so the archive action takes the second's. */}
-        <ArchiveButton onArchive={onArchive} className="-my-0.5 ml-auto size-5 shrink-0" />
+      </span>
+      <span className="justify-self-end">
+        <BranchButtonView row={row} outcome={outcome} onPress={onPress} />
       </span>
       <div className="col-span-2">
         <BranchOutcomeView outcome={outcome} target={targetOf(row)} />
       </div>
+      {/* Last, so Tab meets it after the row's own button; drawn over the age, as a pull request's. */}
+      <ArchiveButton onArchive={onArchive} className="absolute top-1 right-1.5" />
     </div>
   );
 }
