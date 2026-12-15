@@ -7,6 +7,7 @@ import {
   anchorFromRange,
   buildDiffItems,
   pickAddAnchor,
+  reuseUnchangedItems,
   selectionRange,
   unplaceableComments,
   type CommentSlot,
@@ -531,5 +532,26 @@ describe("unplaceableComments", () => {
     expect(unplaceableComments(RENAMED, [beforeRename, beforePureRename, stranded])).toEqual([
       stranded,
     ]);
+  });
+});
+
+describe("reuseUnchangedItems", () => {
+  const files = parsePatch(TWO_HUNKS_PATCH + PATCH, "test");
+
+  it("hands back the previous list when a rebuild changed nothing", () => {
+    const comments = [comment()];
+    const first = buildDiffItems(files, comments, NO_UI, false);
+    const again = buildDiffItems(files, [...comments], NO_UI, false);
+    expect(reuseUnchangedItems(first, again)).toBe(first);
+  });
+
+  it("replaces only the item whose comment was edited", () => {
+    const first = buildDiffItems(files, [comment()], NO_UI, false);
+    const edited = buildDiffItems(files, [comment({ body: "look again" })], NO_UI, false);
+    const merged = reuseUnchangedItems(first, edited);
+    expect(merged).not.toBe(first);
+    for (const [index, item] of merged.entries()) {
+      expect(item === first[index]).toBe(item.id !== "src/foo.ts");
+    }
   });
 });

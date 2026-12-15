@@ -88,7 +88,6 @@ describe("buildDiffItems with moved blocks", () => {
       [comment()],
       NO_UI,
       false,
-      null,
       "unified",
       undefined,
       undefined,
@@ -106,7 +105,6 @@ describe("buildDiffItems with moved blocks", () => {
       [],
       NO_UI,
       false,
-      null,
       "unified",
       undefined,
       undefined,
@@ -124,17 +122,7 @@ describe("buildDiffItems with moved blocks", () => {
   it("leaves the moved lines ordinary additions and deletions", () => {
     // The acceptance criterion the detection half was built around, re-checked from the
     // render side: annotating a block changes nothing about the file it annotates.
-    const items = buildDiffItems(
-      FILES,
-      [],
-      NO_UI,
-      false,
-      null,
-      "unified",
-      undefined,
-      undefined,
-      BLOCKS,
-    );
+    const items = buildDiffItems(FILES, [], NO_UI, false, "unified", undefined, undefined, BLOCKS);
     const plain = buildDiffItems(FILES, [], NO_UI, false);
     for (const [index, item] of items.entries()) {
       expect(item.fileDiff).toBe(plain[index]?.fileDiff);

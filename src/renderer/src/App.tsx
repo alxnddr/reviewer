@@ -70,7 +70,6 @@ function pageForKey(key: string): DocPage | null {
 
 function usePageShortcuts(): void {
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
-  const surface = useReviewStore((state) => selectActiveSlice(state)?.surface ?? "diff");
   const openPage = useReviewStore((state) => state.openPage);
   const closePage = useReviewStore((state) => state.closePage);
 
@@ -84,6 +83,9 @@ function usePageShortcuts(): void {
         return;
       }
       event.preventDefault();
+      // Read at the press, not subscribed: a subscription here re-rendered the whole app on
+      // every page switch.
+      const surface = selectActiveSlice(useReviewStore.getState())?.surface ?? "diff";
       if (surface === page) {
         closePage();
       } else {
@@ -92,7 +94,7 @@ function usePageShortcuts(): void {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [hasOverview, surface, openPage, closePage]);
+  }, [hasOverview, openPage, closePage]);
 }
 
 /** j/k step the focused file, n/p walk the comments (on the Summary, its rows), ⏎ opens the
@@ -533,13 +535,14 @@ function useQueueWatch(): void {
  * session (`docTops`): two reviews both standing on their Summary are otherwise one mounted
  * scroller, and switching tabs would carry the first one's position into the second — and then
  * record it there. */
-function ReviewSurface({
-  surface,
-  sessionId,
-}: {
-  surface: Surface;
-  sessionId: string | null;
-}): ReactElement {
+function ReviewSurface({ sessionId }: { sessionId: string | null }): ReactElement {
+  // Subscribed here rather than in `App`, so a page switch re-renders the pane and not the shell.
+  // A page implies an overview exists; re-checked so a session without one never resolves to an
+  // empty screen.
+  const surface: Surface = useReviewStore((state) => {
+    const slice = selectActiveSlice(state);
+    return slice === null || slice.overview === null ? "diff" : slice.surface;
+  });
   switch (surface) {
     case "summary":
       return <SummaryScreen key={sessionId} />;
@@ -556,13 +559,6 @@ export function App(): ReactElement {
   // because the reader has a start tab focused over the one they have open (⌘T / the strip's
   // `+`).
   const activeStartTabId = useReviewStore((state) => state.activeStartTabId);
-  // A document page replaces the diff pane while it is the reader's stop. The slice's invariant
-  // (a page implies an overview exists) is re-checked here so a session without one can never
-  // resolve to an empty screen.
-  const surface = useReviewStore((state) => {
-    const slice = selectActiveSlice(state);
-    return slice === null || slice.overview === null ? "diff" : slice.surface;
-  });
   const openFailure = useReviewStore((state) => state.openFailure);
   const hydrate = useReviewStore((state) => state.hydrate);
   const openRepository = useReviewStore((state) => state.openRepository);
@@ -714,7 +710,7 @@ export function App(): ReactElement {
             // is for.
             <StartScreen key={activeStartTabId ?? "start"} failure={openFailure} />
           ) : (
-            <ReviewSurface surface={surface} sessionId={activeSessionId} />
+            <ReviewSurface sessionId={activeSessionId} />
           )}
         </AppShell>
       </ReviewDropZone>

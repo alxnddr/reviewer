@@ -1,4 +1,5 @@
 import {
+  memo,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -628,7 +629,7 @@ function FindingGroup({
             focused={focusedId === row.comment.id}
             figures={figures}
             editingPostable={editing === row.comment.id}
-            onEditPostable={(editingNow) => onEditing(editingNow ? row.comment.id : null)}
+            onEditing={onEditing}
           />
         ))}
       </ul>
@@ -642,7 +643,7 @@ type FindingRowProps = {
   focused: boolean;
   figures: FigureFiles;
   editingPostable: boolean;
-  onEditPostable: (editing: boolean) => void;
+  onEditing: (commentId: string | null) => void;
 };
 
 /** One finding: a row that opens in place. Takes its row and reads only the store's verbs, by
@@ -668,14 +669,17 @@ type FindingRowProps = {
  * for the author — the card's pull request glyph. A finding whose anchor no longer places draws
  * the card's Outdated line and no lines, and keeps an Open in diff of its own at the end, since
  * it has no slice header to carry one. */
-function FindingRow({
+// Memoised: a focus move or an opened row changes the props of one or two rows, not the page's.
+const FindingRow = memo(function FindingRow({
   row,
   open,
   focused,
   figures,
   editingPostable,
-  onEditPostable,
+  onEditing,
 }: FindingRowProps): ReactElement {
+  const onEditPostable = (editingNow: boolean): void =>
+    onEditing(editingNow ? row.comment.id : null);
   const toggleFinding = useReviewStore((state) => state.toggleFinding);
   const focusFinding = useReviewStore((state) => state.focusFinding);
   const openLayerComment = useReviewStore((state) => state.openLayerComment);
@@ -791,7 +795,7 @@ function FindingRow({
       )}
     </li>
   );
-}
+});
 
 /** Triage where reading ends. A kept finding offers Discard and Add note…; a discarded one says so,
  * with its note, and offers Restore and the note's editor. Discarding makes this the focused

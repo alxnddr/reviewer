@@ -47,7 +47,6 @@ export type CommentSlot =
        * card's place, and the postable's opens inside the card under the finding it is
        * rewriting for the author. */
       editing: CommentProse | null;
-      active: boolean;
       twoColumn: boolean;
       /** The reader's discard of this finding, or null for one they kept. Resolved here rather than read by the card, because the card is inside a
        * portal CodeView only re-renders on a `version` change — a mark looked up downstream
@@ -131,7 +130,7 @@ function slotKey(annotation: DiffLineAnnotation<DiffSlot>): string {
     case "comment":
       // The two editable prose fields go in as one JSON pair rather than `|`-joined, so a
       // `|` typed into either cannot shift the boundary between them and read as no change.
-      return `c|${annotation.side}|${annotation.lineNumber}|${slot.comment.id}|${slot.outdated ? 1 : 0}|${slot.editing ?? ""}|${slot.active ? 1 : 0}|${slot.twoColumn ? 1 : 0}|${JSON.stringify([slot.comment.body, slot.comment.postable ?? null, slot.discard])}`;
+      return `c|${annotation.side}|${annotation.lineNumber}|${slot.comment.id}|${slot.outdated ? 1 : 0}|${slot.editing ?? ""}|${slot.twoColumn ? 1 : 0}|${JSON.stringify([slot.comment.body, slot.comment.postable ?? null, slot.discard])}`;
     case "draft":
       return `d|${annotation.side}|${annotation.lineNumber}|${slot.anchor.startLine}-${slot.anchor.endLine}|${slot.twoColumn ? 1 : 0}`;
     case "moved":
@@ -176,7 +175,6 @@ export function buildDiffItems(
   comments: readonly Comment[],
   ui: CommentUiState,
   frozen: boolean,
-  activeCommentId: string | null = null,
   /** Resolved per file into each slot's `twoColumn`, which is what the frame reads
    * for its measure. Typed as the bare union rather than the store's `DiffStyle` so
    * this stays a leaf of the lib layer; the store imports from here, not the reverse. */
@@ -216,7 +214,6 @@ export function buildDiffItems(
           comment,
           outdated: resolution.status === "outdated",
           editing: ui.editing?.commentId === comment.id ? ui.editing.field : null,
-          active: activeCommentId === comment.id,
           twoColumn,
           discard: discardOf(discards, comment),
         },
@@ -238,6 +235,67 @@ export function buildDiffItems(
       version: annotationsVersion(annotations, collapsed),
     };
   });
+}
+
+/** `next` with every item that is identical to its counterpart in `previous` swapped for the
+ * previous object, and `previous` itself when every item is. CodeView compares its item list by
+ * identity and redraws on any difference, and `buildDiffItems` builds every item afresh, so
+ * without this a rebuild that changed nothing (or one file) redraws the whole surface. */
+export function reuseUnchangedItems(
+  previous: readonly CodeViewDiffItem<DiffSlot>[],
+  next: CodeViewDiffItem<DiffSlot>[],
+): readonly CodeViewDiffItem<DiffSlot>[] {
+  const byId = new Map(previous.map((item) => [item.id, item]));
+  let allReused = previous.length === next.length;
+  const merged = next.map((item, index) => {
+    const before = byId.get(item.id);
+    if (before !== undefined && sameItem(before, item)) {
+      if (previous[index] !== before) {
+        allReused = false;
+      }
+      return before;
+    }
+    allReused = false;
+    return item;
+  });
+  return allReused ? previous : merged;
+}
+
+function sameItem(a: CodeViewDiffItem<DiffSlot>, b: CodeViewDiffItem<DiffSlot>): boolean {
+  if (
+    a.type !== b.type ||
+    a.fileDiff !== b.fileDiff ||
+    a.collapsed !== b.collapsed ||
+    a.version !== b.version
+  ) {
+    return false;
+  }
+  const left = a.annotations ?? [];
+  const right = b.annotations ?? [];
+  return (
+    left.length === right.length &&
+    left.every(
+      (annotation, index) =>
+        annotation.side === right[index]?.side &&
+        annotation.lineNumber === right[index]?.lineNumber &&
+        shallowEqual(annotation.metadata, right[index]?.metadata),
+    )
+  );
+}
+
+function shallowEqual(a: object | undefined, b: object | undefined): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a === undefined || b === undefined) {
+    return false;
+  }
+  const right = new Map(Object.entries(b));
+  const left = Object.entries(a);
+  return (
+    left.length === right.size &&
+    left.every(([key, value]) => right.has(key) && Object.is(value, right.get(key)))
+  );
 }
 
 /** Comments whose file is absent from the loaded diff: with no host file item to

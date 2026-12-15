@@ -1,4 +1,10 @@
-import { useCallback, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useCallback,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import type { CodeViewProps } from "@pierre/diffs/react";
 import type { CommentProse, ReviewAnchor } from "../../../../shared/review";
 import type {
@@ -11,6 +17,7 @@ import type { CommentDiscard } from "../../../../shared/comment-discard";
 import { CommentEditor } from "@/components/CommentEditor";
 import { CommentThread } from "@/components/CommentThread";
 import { MovedBlockNote } from "@/components/diff/MovedBlockNote";
+import { selectActiveSlice, useReviewStore } from "@/stores/review";
 
 type AnnotationRenderer = NonNullable<CodeViewProps<DiffSlot>["renderAnnotation"]>;
 
@@ -40,6 +47,17 @@ export type CommentSlotHandlers = {
    * its own would mean two render props the surface has no way to accept. */
   onFollowMove: (path: string, span: ReferenceSpan) => void;
 };
+
+/** A card that reads its own ring off the store, so moving the focus re-renders two cards and
+ * changes no diff item (an item change costs CodeView a whole reconcile-and-render pass). */
+function FocusedCommentThread(
+  props: Omit<ComponentProps<typeof CommentThread>, "active">,
+): ReactElement {
+  const active = useReviewStore(
+    (state) => selectActiveSlice(state)?.activeCommentId === props.comment.id,
+  );
+  return <CommentThread {...props} active={active} />;
+}
 
 /** Comment cards, their editors, and the two pieces of state that say which is which.
  * Kept together because they are one closed loop: the state decides what a slot draws,
@@ -114,10 +132,9 @@ export function useCommentSlots({
       }
       return (
         <CommentAnnotationFrame twoColumn={slot.twoColumn}>
-          <CommentThread
+          <FocusedCommentThread
             comment={slot.comment}
             outdated={slot.outdated}
-            active={slot.active}
             discard={slot.discard}
             editingPostable={slot.editing === "postable"}
             onEdit={(field) => openEdit(slot.comment.id, field)}

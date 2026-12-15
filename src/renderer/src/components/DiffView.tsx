@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, type ReactElement } from "react";
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react";
-import type { FileDiffContentsLoader } from "@pierre/diffs";
+import type { CodeViewDiffItem, FileDiffContentsLoader } from "@pierre/diffs";
 import type { CommentProse, ReviewAnchor } from "../../../shared/review";
 import { CommentNavIndicator } from "@/components/CommentNavIndicator";
 import { DiffSearch } from "@/components/DiffSearch";
@@ -13,7 +13,11 @@ import {
 import { useGutterUtility } from "@/components/diff/DiffGutterAdd";
 import { useDiffSearch } from "@/lib/diff/use-diff-search";
 import { indexOfComment, navigableEntries, orderedComments } from "@/lib/diff/comment-navigation";
-import { buildDiffItems, type DiffSlot } from "../../../shared/diff/comment-annotations";
+import {
+  buildDiffItems,
+  reuseUnchangedItems,
+  type DiffSlot,
+} from "../../../shared/diff/comment-annotations";
 import type { MovedBlock } from "../../../shared/diff/moved";
 import type { ReferenceSpan } from "../../../shared/markdown";
 import type { CommentDiscard, CommentDiscards } from "../../../shared/comment-discard";
@@ -43,8 +47,8 @@ type DiffViewProps = {
    * is done upstream. */
   activeLayerId: string | null;
   /** The comment the reader is focused on (via `n`/`p` or the sidebar list), or
-   * null. Rings its card and positions the floating counter; the ring itself is driven
-   * through `buildDiffItems`. */
+   * null. Positions the floating counter; the card reads its own ring from the store, so a
+   * focus move changes no diff item. */
   activeCommentId: string | null;
   /** The jump this surface still owes — a focused comment, or the line a prose reference's
    * chip asked for — or null. Separate from `activeCommentId` because it survives the
@@ -151,32 +155,26 @@ export function DiffView({
   // is on screen — so the hook is handed the fold state and the way to undo it.
   const search = useDiffSearch(handleRef, files, collapsedPaths, onSetFileCollapsed);
 
-  const items = useMemo(
-    () =>
+  // The last list handed to CodeView, so an item that did not change keeps its identity and a
+  // rebuild that changed nothing hands back the same list (`reuseUnchangedItems`).
+  const lastItems = useRef<readonly CodeViewDiffItem<DiffSlot>[]>([]);
+  const items = useMemo(() => {
+    const next = reuseUnchangedItems(
+      lastItems.current,
       buildDiffItems(
         files,
         comments,
         { editing, draft },
         frozen,
-        activeCommentId,
         diffStyle,
         collapsedPaths,
         discards,
         movedBlocks,
       ),
-    [
-      files,
-      comments,
-      editing,
-      draft,
-      frozen,
-      activeCommentId,
-      diffStyle,
-      collapsedPaths,
-      discards,
-      movedBlocks,
-    ],
-  );
+    );
+    lastItems.current = next;
+    return next;
+  }, [files, comments, editing, draft, frozen, diffStyle, collapsedPaths, discards, movedBlocks]);
 
   // Every comment resolved against the loaded diff, in reading order — one sort, read
   // by both the floating counter below and the focus scroll in `useDiffScroll`.

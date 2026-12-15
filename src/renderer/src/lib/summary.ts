@@ -318,10 +318,27 @@ function standaloneBlocks(body: string, tree: Root): StandaloneBlock[] {
  * is read in the body. Read with plain CommonMark + GFM, the comment tier `CommentBody` draws a
  * body with, and flattened by the rail's own reading (`flattenMarkdown`), so the header says what
  * the rail would show for that line. */
-function headerReading(body: string): {
-  words: readonly PlainRun[];
-  wholeBlock: SourceSpan | null;
-} {
+type HeaderReading = { words: readonly PlainRun[]; wholeBlock: SourceSpan | null };
+
+// A pure function of the body that parses it up to three times; the page rebuilds every row on
+// each visit and each load, so the reading is kept per body text.
+const HEADER_READINGS = new Map<string, HeaderReading>();
+const HEADER_READINGS_CAP = 4096;
+
+function headerReading(body: string): HeaderReading {
+  const kept = HEADER_READINGS.get(body);
+  if (kept !== undefined) {
+    return kept;
+  }
+  if (HEADER_READINGS.size >= HEADER_READINGS_CAP) {
+    HEADER_READINGS.clear();
+  }
+  const reading = readHeader(body);
+  HEADER_READINGS.set(body, reading);
+  return reading;
+}
+
+function readHeader(body: string): HeaderReading {
   for (const { span, source } of standaloneBlocks(body, parseMarkdown(body))) {
     const blockRuns = flattenMarkdown(source);
     const blockText = runsText(blockRuns).trim();
