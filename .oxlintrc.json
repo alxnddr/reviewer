@@ -1,40 +1,125 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc", "react"],
+  "plugins": ["typescript", "unicorn", "oxc", "react", "import"],
   "categories": {
     "correctness": "error",
     "suspicious": "error",
     "pedantic": "error"
   },
   "rules": {
-    // React 17+ automatic JSX runtime (`jsx: "react-jsx"` in tsconfig.web.json): no React import is needed.
     "react/react-in-jsx-scope": "off",
-    // Arbitrary size metrics. This codebase deliberately keeps long, single-purpose reducers/components together.
-    "eslint/max-lines": "off",
-    "eslint/max-lines-per-function": "off",
-    // The codebase documents intent with trailing comments on purpose; see the module headers throughout.
-    "eslint/no-inline-comments": "off",
-    // Fires on Zod's `.catch()` (11 of 13 hits are `z.…nullable().catch(null)`), which is not a promise.
+    // Fires on zod's `.catch()`, which is not a promise.
     "unicorn/prefer-top-level-await": "off",
-    // 16 of the 20 hits are `describe`-scoped test helpers, which deliberately sit next to their
-    // only caller; a `describe` body runs once, so the "recreated on every call" premise is moot.
+    // Test helpers sit in the describe that uses them.
     "unicorn/consistent-function-scoping": "off",
-    // `x?.field != null` is the nullish test the store selectors want: `?.` yields `undefined`
-    // for an absent slice, so `!== null` alone would read it as present. Everything else stays strict.
-    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
-    // Kept for `return undefined` / `let x = undefined`, but not for arguments: the rule is
-    // type-blind, and a `request: void` parameter (preload's `invoke`) must still be passed.
-    "unicorn/no-useless-undefined": ["error", { "checkArguments": false }],
-    // Ids here are data (a layer id like `reviewer:uncovered`, a session uuid), and an id is not
-    // a selector: `querySelector("#" + id)` needs CSS.escape or it throws SyntaxError on `:`/`.`.
-    // `getElementById` takes the id verbatim, which is the only correct lookup for these.
+    // `x?.field != null` is the nullish test the store selectors want.
+    "eslint/eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    // A `request: void` parameter (preload's `invoke`) must still be passed.
+    "unicorn/no-useless-undefined": [
+      "error",
+      {
+        "checkArguments": false
+      }
+    ],
+    // Ids are data (`reviewer:uncovered`), and `querySelector("#" + id)` throws on `:`.
     "unicorn/prefer-query-selector": "off",
-    // `fileURLToPath(import.meta.url)` is deliberate: it is what Vite's esbuild config fallback and
-    // `bun build` rewrite when they relocate a module. See the comments in cli/fixtures.ts and
-    // vite.preview.config.mts — `import.meta.dirname` carries no such guarantee.
-    "unicorn/prefer-import-meta-properties": "off"
+    // `fileURLToPath(import.meta.url)` is what Vite and `bun build` rewrite when they move a module.
+    "unicorn/prefer-import-meta-properties": "off",
+    "eslint/max-lines": [
+      "error",
+      {
+        "max": 400,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "eslint/max-lines-per-function": [
+      "error",
+      {
+        "max": 100,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
+    ],
+    "eslint/complexity": [
+      "error",
+      {
+        "max": 15,
+        "variant": "modified"
+      }
+    ],
+    "eslint/max-params": [
+      "error",
+      {
+        "max": 4
+      }
+    ],
+    "eslint/max-depth": [
+      "error",
+      {
+        "max": 4
+      }
+    ],
+    "eslint/max-nested-callbacks": [
+      "error",
+      {
+        "max": 4
+      }
+    ],
+    "eslint/no-inline-comments": "error",
+    "eslint/no-nested-ternary": "error",
+    "eslint/no-warning-comments": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error",
+    "import/no-cycle": "error",
+    "import/max-dependencies": "off",
+    "import/no-unassigned-import": "off",
+    "import/default": "off"
   },
   "env": {
     "builtin": true
-  }
+  },
+  "ignorePatterns": ["src/tools/guided-artifacts/**", "out/**", "dist/**"],
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/fixtures.ts",
+        "**/*fixture*.ts",
+        "**/__fixtures__/**",
+        "**/*.setup.ts"
+      ],
+      "rules": {
+        "eslint/max-lines-per-function": "off",
+        "eslint/max-lines": [
+          "error",
+          {
+            "max": 800,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/renderer/src/stores/**"],
+      "rules": {
+        "eslint/max-lines-per-function": "off"
+      }
+    },
+    {
+      "files": ["scripts/**", "src/renderer/src/dev/**", "cli/no-github-credentials.test.ts"],
+      "rules": {
+        "eslint/max-lines": "off",
+        "eslint/max-lines-per-function": "off",
+        "eslint/complexity": "off"
+      }
+    }
+  ]
 }

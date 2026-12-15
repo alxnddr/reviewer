@@ -23,7 +23,7 @@ The owner's rules, since 2026-12-13. They override any skill or playbook that as
 - A file has at most 400 code lines. Tests and fixtures get 800.
 - A function has at most 100 code lines, a cyclomatic complexity of at most 15 (a `switch` counts once), at most 4 parameters (pass an options object instead), and nesting at most 4 deep.
 - No nested ternaries, no trailing comments, no `TODO` or `FIXME`, no `any`, no `@ts-ignore`, no import cycles.
-- `scripts/`, `src/renderer/src/dev/`, `src/main/github/never-submit.test.ts`, and `cli/no-github-credentials.test.ts` have no size limits. Test files and the zustand slice creators under `src/renderer/src/stores/` have no function-length limit.
+- `scripts/` has no size or complexity limits; `src/renderer/src/dev/` and `cli/no-github-credentials.test.ts` have no size limits. Test files and the zustand slice creators under `src/renderer/src/stores/` have no function-length limit.
 
 ## Layout
 
@@ -104,7 +104,7 @@ Four tsconfig projects enforce this at typecheck time. Before you add a director
 
 Read the named test before you change anything it covers, and never weaken a rule to make a change pass.
 
-- **The app submits a review only when the reader presses Submit review.** `src/main/github/client.ts` POSTs only a `GraphqlDocument` from `src/main/github/graphql-documents.ts`. `gh` gets only the command lines `src/main/github/gh/call.ts` writes for a `GhCall`. Every spawn, restricted module, builtin, and package is on an allow-list. `src/main/github/never-submit.test.ts` holds all of it against the source. Never add a mutation, a `GhCall` kind, a spawn, a builtin, or a package without reading it.
+- **The app submits a review only when the reader presses Submit review.** `src/main/github/client.ts` POSTs only a `GraphqlDocument` from `src/main/github/graphql-documents.ts`. `gh` gets only the command lines `src/main/github/gh/call.ts` writes for a `GhCall`. Every spawn, restricted module, builtin, and package is on an allow-list. The `src/main/github/never-submit*.test.ts` files hold all of it against the source, with their scanners in `test-support/source-scan/`. Never add a mutation, a `GhCall` kind, a spawn, a builtin, or a package without reading it.
 - **`gh` is a transport, never a token source.** Never run `gh auth token`, never read gh's config files or keychain item, and never set a token variable for a child. `gh` gets an environment built from an allow-list (`src/main/github/gh/env.ts`). The same test holds this.
 - **`rvw` has no network surface and no credentials.** `cli/no-github-credentials.test.ts` holds its import graph and the built `dist/rvw.js`, and `scripts/build-cli.mjs` refuses a bundle that took a `src/main/` module. Read the test before you add a spawn to `rvw`.
 - **The window is locked down.** `src/main/window-security.test.ts` holds the CSP in `src/renderer/index.html` and the window's `webPreferences`.
@@ -121,7 +121,7 @@ Read the named test before you change anything it covers, and never weaken a rul
 ## Gates
 
 ```bash
-bun run check   # typecheck of the four projects, oxlint, oxfmt --check
+bun run check   # typecheck of the four projects, oxlint, the comment check, oxfmt --check
 bun run test    # vitest
 ```
 
