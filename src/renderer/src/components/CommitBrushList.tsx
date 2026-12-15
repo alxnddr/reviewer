@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import type { LogEntry } from "../../../shared/git";
@@ -23,7 +24,7 @@ import { TooltipHint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { useCoarseNow } from "@/lib/use-coarse-now";
-import { brushContains, logEntryKey, type BrushRange } from "@/lib/selection";
+import { brushContains, logEntryKey, type BrushAction, type BrushRange } from "@/lib/selection";
 import { useReviewStore } from "@/stores/review";
 
 const DRAG_SCROLL_MARGIN = 24;
@@ -116,55 +117,21 @@ function CommitRow({ entry, index, selected, focused, now, offset }: CommitRowPr
   );
 }
 
-type CommitBrushListProps = {
-  entries: LogEntry[];
-  brush: BrushRange | null;
-  foot: ReactNode;
-  emptyMessage: ReactNode;
+type Point = { x: number; y: number };
+
+type BrushDrag = {
+  dragging: RefObject<boolean>;
+  onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
+  onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
+  endDrag: () => void;
 };
 
-export function CommitBrushList({
-  entries,
-  brush,
-  foot,
-  emptyMessage,
-}: CommitBrushListProps): ReactElement {
+function useBrushDrag(listRef: RefObject<HTMLDivElement | null>): BrushDrag {
   const previewBrush = useReviewStore((state) => state.previewBrush);
   const commitBrush = useReviewStore((state) => state.commitBrush);
-  const applyBrush = useReviewStore((state) => state.applyBrush);
-
-  const listRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
-  const dragPointRef = useRef<{ x: number; y: number } | null>(null);
+  const dragPointRef = useRef<Point | null>(null);
   const dragScrollFrameRef = useRef<number | null>(null);
-
-  const now = useCoarseNow();
-
-  const focusIndex = brush?.focus ?? null;
-  const [cursorIndex, setCursorIndex] = useState<number | null>(null);
-  const currentIndex = focusIndex ?? cursorIndex;
-
-  const virtualizer = useVirtualizer({
-    count: entries.length,
-    getScrollElement: () => listRef.current,
-    estimateSize: () => RAIL_ROW_TALL_PX,
-    overscan: OVERSCAN,
-    rangeExtractor: useCallback(
-      (range: { startIndex: number; endIndex: number; overscan: number; count: number }) => {
-        const rendered = defaultRangeExtractor(range);
-        return currentIndex === null || rendered.includes(currentIndex)
-          ? rendered
-          : [...rendered, currentIndex].toSorted((a, b) => a - b);
-      },
-      [currentIndex],
-    ),
-  });
-
-  useEffect(() => {
-    if (focusIndex !== null && !draggingRef.current) {
-      virtualizer.scrollToIndex(focusIndex, { align: "auto" });
-    }
-  }, [focusIndex, virtualizer]);
 
   useEffect(() => {
     return () => {
@@ -173,10 +140,6 @@ export function CommitBrushList({
       }
     };
   }, []);
-
-  if (entries.length === 0) {
-    return <RailNote>{emptyMessage}</RailNote>;
-  }
 
   const extendAtPoint = (x: number, y: number): void => {
     const index = rowIndexAtPoint(x, y);
@@ -239,30 +202,82 @@ export function CommitBrushList({
     }
   };
 
+  return { dragging: draggingRef, onPointerDown, onPointerMove, endDrag };
+}
+
+function brushKeyAction(key: string, shift: boolean, last: number): BrushAction | null {
+  switch (key) {
+    case "ArrowDown":
+      return { type: "step", direction: 1, extend: shift };
+    case "ArrowUp":
+      return { type: "step", direction: -1, extend: shift };
+    case "Home":
+      return shift ? { type: "extend", index: 0 } : { type: "set", index: 0 };
+    case "End":
+      return shift ? { type: "extend", index: last } : { type: "set", index: last };
+    default:
+      return null;
+  }
+}
+
+type CommitBrushListProps = {
+  entries: LogEntry[];
+  brush: BrushRange | null;
+  foot: ReactNode;
+  emptyMessage: ReactNode;
+};
+
+export function CommitBrushList({
+  entries,
+  brush,
+  foot,
+  emptyMessage,
+}: CommitBrushListProps): ReactElement {
+  const applyBrush = useReviewStore((state) => state.applyBrush);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const drag = useBrushDrag(listRef);
+
+  const now = useCoarseNow();
+
+  const focusIndex = brush?.focus ?? null;
+  const [cursorIndex, setCursorIndex] = useState<number | null>(null);
+  const currentIndex = focusIndex ?? cursorIndex;
+
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => RAIL_ROW_TALL_PX,
+    overscan: OVERSCAN,
+    // Keep the focus row mounted: aria-activedescendant must resolve to an element.
+    rangeExtractor: useCallback(
+      (range: { startIndex: number; endIndex: number; overscan: number; count: number }) => {
+        const rendered = defaultRangeExtractor(range);
+        return currentIndex === null || rendered.includes(currentIndex)
+          ? rendered
+          : [...rendered, currentIndex].toSorted((a, b) => a - b);
+      },
+      [currentIndex],
+    ),
+  });
+
+  useEffect(() => {
+    if (focusIndex !== null && !drag.dragging.current) {
+      virtualizer.scrollToIndex(focusIndex, { align: "auto" });
+    }
+  }, [focusIndex, virtualizer, drag.dragging]);
+
+  if (entries.length === 0) {
+    return <RailNote>{emptyMessage}</RailNote>;
+  }
+
   const items = virtualizer.getVirtualItems();
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    switch (event.key) {
-      case "ArrowDown":
-        event.preventDefault();
-        applyBrush({ type: "step", direction: 1, extend: event.shiftKey });
-        break;
-      case "ArrowUp":
-        event.preventDefault();
-        applyBrush({ type: "step", direction: -1, extend: event.shiftKey });
-        break;
-      case "Home":
-        event.preventDefault();
-        applyBrush(event.shiftKey ? { type: "extend", index: 0 } : { type: "set", index: 0 });
-        break;
-      case "End": {
-        event.preventDefault();
-        const last = entries.length - 1;
-        applyBrush(event.shiftKey ? { type: "extend", index: last } : { type: "set", index: last });
-        break;
-      }
-      default:
-        break;
+    const action = brushKeyAction(event.key, event.shiftKey, entries.length - 1);
+    if (action !== null) {
+      event.preventDefault();
+      applyBrush(action);
     }
   };
 
@@ -281,10 +296,10 @@ export function CommitBrushList({
           }
         }}
         onBlur={() => setCursorIndex(null)}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
+        onPointerDown={drag.onPointerDown}
+        onPointerMove={drag.onPointerMove}
+        onPointerUp={drag.endDrag}
+        onPointerCancel={drag.endDrag}
         onKeyDown={onKeyDown}
         className={cn("min-h-0 flex-1 overflow-y-auto", RAIL_LIST)}
       >
