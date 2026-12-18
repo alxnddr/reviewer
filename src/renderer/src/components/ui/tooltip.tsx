@@ -95,7 +95,13 @@ function TooltipHint({
         disabled={whenTruncated && !truncated}
         render={children}
       />
-      <TooltipContent side={side} align={align} anchor={anchor} className={className}>
+      {/* A hint is never clickable: a click on what it covers, such as a focused toolbar button's neighbour, must land. */}
+      <TooltipContent
+        side={side}
+        align={align}
+        anchor={anchor}
+        className={cn("pointer-events-none", className)}
+      >
         {content}
       </TooltipContent>
     </Tooltip>
