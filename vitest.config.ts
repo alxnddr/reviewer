@@ -12,7 +12,12 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "cli/**/*.test.ts"],
     exclude: [
       ...configDefaults.exclude,
-      ...(process.platform === "darwin" ? [] : ["src/main/agent-command/runner.test.ts"]),
+      ...(process.platform === "darwin"
+        ? []
+        : [
+            "src/main/agent-command/runner.test.ts",
+            "src/main/agent-command/runner-shells.test.ts",
+          ]),
     ],
     environment: "node",
     globalSetup: ["./cli/bundle.setup.ts"],

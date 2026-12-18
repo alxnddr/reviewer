@@ -66,7 +66,7 @@ jobs:
       # The reader's command runs through macOS's env and execvp, so its suite is excluded on
       # Linux (vitest.config.ts) and runs here.
       - name: Test the reader's command
-        run: bunx vitest run src/main/agent-command/runner.test.ts
+        run: bunx vitest run src/main/agent-command/runner.test.ts src/main/agent-command/runner-shells.test.ts
 
       - name: Package (unpacked .app)
         # No signing certificate on CI: disable auto-discovery so electron-builder produces an
