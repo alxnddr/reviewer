@@ -9,7 +9,7 @@ import { useCoarseNow } from "@/lib/use-coarse-now";
 import { useGitHubStore } from "@/stores/github";
 import { useQueueWatchStore } from "@/stores/queue-watch";
 
-const ON: QueueWatchEvery = "10m";
+const ON: QueueWatchEvery = "5m";
 
 type QueueWatchRowProps = {
   entry: WatchEntry;

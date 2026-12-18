@@ -85,7 +85,7 @@ describe("lastCheckSentence", () => {
 describe("the start page's words", () => {
   it("says what Notify me will do before it is pressed", () => {
     expect(NOTIFY_ME_HINT).toBe(
-      "Checks GitHub every 10 minutes while Reviewer is running, and tells you when a pull request needs your review.",
+      "Checks GitHub every 5 minutes while Reviewer is running, and tells you when a pull request needs your review.",
     );
   });
 });

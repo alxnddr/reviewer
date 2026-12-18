@@ -6,7 +6,7 @@ import type { QueueWatchDelivery } from "./queue-watch-row";
 
 type WatchEvery = Exclude<QueueWatchEvery, "off">;
 
-export const NOTIFY_ME_EVERY: WatchEvery = "10m";
+export const NOTIFY_ME_EVERY: WatchEvery = "5m";
 
 function everyPhrase(every: WatchEvery): string {
   switch (every) {

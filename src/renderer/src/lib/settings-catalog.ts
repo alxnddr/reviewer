@@ -216,7 +216,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
     key: "queueWatch",
     group: "github",
     label: "Tell me when a review is requested",
-    description: "Reviewer checks GitHub every 10 minutes while it runs, the window closed or not.",
+    description: "Reviewer checks GitHub every 5 minutes while it runs, the window closed or not.",
     keywords: "notify notification background dock badge check new review requests",
   },
   {

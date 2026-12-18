@@ -83,7 +83,7 @@ const BANNER_SENTENCE =
 const PAUSED_NO_GH =
   "Not checking, because gh isn't connected. Settings ▸ GitHub says how to connect it.";
 const TURNED_ON_DOCK =
-  "Reviewer now checks every 10 minutes. When a pull request needs your review, the Dock icon bounces and its row is marked New here.";
+  "Reviewer now checks every 5 minutes. When a pull request needs your review, the Dock icon bounces and its row is marked New here.";
 
 const WAKE_WAIT_MS = 40_000;
 const PAST_DUE_MS = 20_000;
@@ -424,7 +424,7 @@ export const WATCH_SCENARIOS = {
         return seen.notifications.length > 0 ? seen.notifications : null;
       });
       run.observe("announcement", announced);
-      run.check("Notify me writes every 10 minutes to settings.json", chosen === "10m", chosen);
+      run.check("Notify me writes every 5 minutes to settings.json", chosen === "5m", chosen);
       run.check(
         "Notify me announces once, silently, in the announcement's words and the one id",
         announced?.length === 1 &&
@@ -441,7 +441,7 @@ export const WATCH_SCENARIOS = {
       run.observe("statusAfterNotifyMe", dock);
       run.check(
         "macOS's refusal of the announcement makes the Dock the delivery, and the first check is made",
-        dock !== null && dock.every === "10m" && dock.paused === null,
+        dock !== null && dock.every === "5m" && dock.paused === null,
         dock ?? (await watchStatus(page)),
       );
       const line = await until(async () => {
@@ -472,8 +472,8 @@ export const WATCH_SCENARIOS = {
       const rowOn = await watchRowSays(page, DOCK_SENTENCE);
       run.observe("settingsRowOn", rowOn);
       run.check(
-        "Settings' row shows every 10 minutes, the Dock's sentence, and when it last checked",
-        (await trigger.innerText()).includes("Every 10 minutes") &&
+        "Settings' row shows every 5 minutes, the Dock's sentence, and when it last checked",
+        (await trigger.innerText()).includes("Every 5 minutes") &&
           rowOn?.includes("Last checked just now.") === true,
         { choice: await trigger.innerText(), row: rowOn },
       );

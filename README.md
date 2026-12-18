@@ -111,7 +111,7 @@ A pull request's title, branch names and author are written by other people. Rev
 
 ## Hear about new review requests
 
-Reviewer can check your pull requests every 10 minutes in the background and tell you when one starts needing your review: someone asks for your review, asks again, or pushes new commits after you reviewed. It needs `gh` and is off until you turn it on, with the bell in the heading of your pull requests or **Settings ▸ GitHub ▸ Tell me when a review is requested**.
+Reviewer can check your pull requests every 5 minutes in the background and tell you when one starts needing your review: someone asks for your review, asks again, or pushes new commits after you reviewed. It needs `gh` and is off until you turn it on, with the bell in the heading of your pull requests or **Settings ▸ GitHub ▸ Tell me when a review is requested**.
 
 A copy of Reviewer signed by its developer shows a silent macOS notification. Any other copy, such as one you built yourself, bounces its Dock icon once instead, because macOS doesn't show notifications from an app its developer didn't sign. Either way, the row is marked **New** on the start page. The first check after you turn it on, start Reviewer, or sign `gh` in as someone else tells you nothing. It notes what already needs your review. Reviewer doesn't check while your Mac sleeps or its screen is locked, or after you quit.
 
