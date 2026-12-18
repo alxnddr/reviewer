@@ -53,15 +53,24 @@ A place is `path:12-30` (lines of the new side) or `path:12-30@deletions` (lines
 
 Prose is markdown (CommonMark plus GFM): the overview body, a layer description, a finding's body, its evidence and its postable. The overview body and layer descriptions also take components (see "Figures"). A link to a path is a file reference, and it can name lines: `[the caller](src/worker.ts:88)`, `[…](src/worker.ts:88-91)`, or the old side with `[…](src/worker.ts:88-91@deletions)`; any other suffix is refused. In the overview body, a layer description and a postable, a reference takes the reader to the line, and the gate refuses one whose lines do not place. A reference may name a file the diff does not touch: it is read at the reviewed commit, so the file must exist there and the lines must be inside it, with no `@deletions` (an unchanged file has one side), and the app opens those lines over the prose instead of in the diff. Write it inline: the gate refuses a reference-style definition (`[label]: path`). In a finding's body and in evidence, a reference shows only its label and nothing checks it, so write a location there in backticks: `src/worker.ts:88`. An `https://` link opens in the browser.
 
-## Three parts, three jobs
+## Summary and Guide
+
+The app draws a review on two pages, and each has one job.
+
+- **The Summary is the status.** It shows the title, the verdict with its because, the about, and the findings grouped by severity. A reader who opens only this page knows what the change does, whether it lands, and what is wrong with it. Status goes here, in `--about`, `--verdict`, `--because` and the findings.
+- **The Guide is for understanding the change.** It shows the overview body and the layers. A reader opens it to understand how the change works before and while reading its diff. Status does not go here: no verdict, no list of findings, no tally of what you checked.
+
+If the user's prompt asks for something else, follow the prompt.
+
+## Parts and their jobs
 
 Each part has one job and a length. A part that runs past its length is usually doing another part's job.
 
 | Part | Where it goes | Its job | Length |
 |---|---|---|---|
-| About | `--about` | What the change does and why it exists | one or two sentences, one line |
-| Verdict and because | `--verdict`, `--because` | Whether it lands, and the one reason | a word, and one sentence on one line |
-| Overview body | `review.md`'s text | The argument of the change: how it works and what it rests on | 100–250 words of prose, plus any figures; `rvw` warns past 400 |
+| About | `--about`, on the Summary | What the change does and why it exists | one or two sentences, one line |
+| Verdict and because | `--verdict`, `--because`, on the Summary | Whether it lands, and the one reason | a word, and one sentence on one line |
+| Overview body | `review.md`'s text, on the Guide | How the change works and what it rests on, so the diff reads easily | 100–250 words of prose, plus any figures; `rvw` warns past 400 |
 | Layer summary | `--summary` | The point of one chapter | one line, about 12 words |
 | Layer description | `--describe` | What to know before reading the chapter's code | up to 60 words, plus any figure, or none |
 | Range note | ` \| note` after a range | What one file contributes to its chapter | one line |
@@ -87,18 +96,17 @@ Keep full sentences with their articles and verbs (no arrows standing in for ver
 
 ## The overview
 
-The overview is what the reader reads before the diff. Write `--about`, `--verdict` and `--because` on every review, and a severity on every finding: the app's first page is built from them: under the title, the verdict with its reason, then the about, then the findings grouped by severity.
+Write `--about`, `--verdict` and `--because` on every review, and a severity on every finding. The Summary is built from them: under the title, the verdict with its reason, then the about, then the findings grouped by severity.
 
 - Title the review with the change, not a category ("Networking changes").
 - `--about` says what the change does and why it exists: the bug, limit or pressure that forced the work, in one or two sentences on one line. If you cannot write it, you do not yet know what the change is.
-- `--verdict` says whether it lands: no findings, or only follow-ups that can wait → `ready`; a finding the reader should act on or decide before merging → `caution`; something must change first → `blocked`. Nothing computes it from severities. `--because` gives the reason in one sentence: why it lands as is, or the one thing that stops it. `rvw` refuses a because with no verdict.
-- The body starts with the argument of the change, since the about has already said what it is, and does not close on a verdict sentence, since the because says it.
+- `--verdict` says whether it lands: no findings, or only follow-ups that can wait → `ready`; a finding the reader should act on or decide before merging → `caution`; something must change first → `blocked`. Nothing computes it from severities. `--because` gives the reason in one sentence: why it lands as is, or the one thing that stops it. When what you ran is the reason, say it there: "`retry.test.ts` covers the new back-off, and it passes." `rvw` refuses a because with no verdict.
+- The body is for understanding, not status. It starts with how the change works, since the about has already said what it is. It does not restate the verdict, walk through the findings, or list what you checked.
 - Do not list the layers, count files, lines, findings or commits, or narrate paths; the app shows those.
 
-Pick one of these shapes for the body. **If the user's prompt asks for a shape, a length or an order, follow the prompt instead**: these are defaults, not rules.
+Pick one of these shapes for the body. **If the user's prompt asks for a shape, a length, an order, or status in the body, follow the prompt instead**: these are defaults, not rules.
 
-- **Walkthrough** (the default). Two to four supporting points at one level of abstraction, cause before effect or largest first: the approach, the decision that mattered and what it displaced, the invariant now enforced, the consequence for callers, the tradeoff accepted. Then what you checked and found sound, under a lead-in such as "Checked:": up to six items, each one thing you did, including which tests you ran and which you did not; link a test as a reference, changed or not. A short true list is how the reader tells clean from unread.
-- **Findings first**, when the verdict is `caution` or `blocked`, or the user wants the problems up front. For each finding that must change, a sentence on what it costs if it lands and its `<Finding>`; then one short paragraph on the approach, then "Checked:".
+- **Walkthrough** (the default). Two to four supporting points at one level of abstraction, cause before effect or largest first: the approach, the decision that mattered and what it displaced, the invariant now enforced, the consequence for callers, the tradeoff accepted. Point at the code each one rests on with a figure or a `<Chapter>`, so the reader knows where to look.
 - **Teach me the codebase**, when the user is new to the code or asks to learn it. Before the change, show the code it plugs into: a `<Code>` of the type or function everything else leans on, a diagram of the flow across files if one helps; then the change as a short numbered list, each step with the `<Diff>` that makes it indented under it. Lean on `<Chapter>` to hand the reader on to the layer that covers each step.
 
 Write the overview last, once the findings and layers exist, so its `<Finding>` and `<Chapter>` tags name things that are there.
@@ -131,7 +139,7 @@ Anchor to the smallest span that carries the point. The app shows findings in di
 Set a severity on every finding; three more parts are optional, and absent is a real answer for each.
 
 - **The tag** (`-t`, `--tag`) is a free-form label shown as a pill. Use one only when it changes how the finding is read; a category ("performance", "naming") rarely does. The app knows three: `pre-existing`, `decision` (a call the reader has to make, such as a threshold or a dropped case; nothing is broken yet) and `question` (the answer decides whether this is a finding).
-- **The severity** (`-s`, `--severity`) is `blocking` (must change before merge), `important` (should be addressed) or `minor` (worth knowing). The app's first page groups findings by it, so the reader sees how bad it is before reading any one. A ranking you already have maps: P0, critical, must-fix → `blocking`; P1, major, high → `important`; P2 and below, nit, info → `minor`. Leave it unset only when you cannot tell; an unranked finding is listed apart. Giving every finding the same severity tells the reader nothing.
+- **The severity** (`-s`, `--severity`) is `blocking` (must change before merge), `important` (should be addressed) or `minor` (worth knowing). The Summary groups findings by it, so the reader sees how bad it is before reading any one. A ranking you already have maps: P0, critical, must-fix → `blocking`; P1, major, high → `important`; P2 and below, nit, info → `minor`. Leave it unset only when you cannot tell; an unranked finding is listed apart. Giving every finding the same severity tells the reader nothing.
 - **The evidence** (`rvw add evidence`) is proof the reader cannot get from the card: the output of something that ran or searched the code exhaustively (a failing test, a repro script, a build, a search that lists every caller or shows there are none), or lines from outside the diff that the finding depends on: their `path:line` in backticks on a line of its own, then the lines in a fence under it, never the header inside the fence. Read those lines at the reviewed commit with `git show "${sha}:path"`, braces kept: zsh reads `$sha:src/…` as a modifier and mangles the path. Paste it verbatim, cut to the lines that show the claim. If it ran a script you wrote, include the script, short, in the evidence; never name a file the reader cannot see. Leave it out when everything the finding rests on is in the diff: the diff's own lines, your reasoning in a code block, or a `cat` of changed code only restate the body, and absent evidence honestly says the finding is reasoned. It renders folded under the body.
 - **The postable** (`rvw add postable`) is the finding as it would be posted to the change's author. Write it on every finding the reader might post when the review is of someone else's change (a pull request, started with `--pr`) or the user asked for it; leave it out on the user's own branch. The app copies or posts exactly it, never the body, and the reader can edit or remove it but cannot add one.
   - Write to the author as a careful human reviewer would: the problem, why it matters, what to do, courteous and specific; on a `question`, ask the question. Never say how the finding was reached: no agent, review, tour, evidence or "I ran". Tone rules the user gave for author comments come first.
@@ -143,7 +151,7 @@ When the prompt names a history file, the change was reviewed in Reviewer before
 
 - `rvw init` over a draft that `rvw emit` already published replaces it and prints the earlier review's path; a draft never emitted, or edited since, is refused.
 - `rvw carry <earlier review>` says, for each earlier finding, whether its lines are unchanged, changed since, or gone. `rvw carry <earlier review> --into .rvw/review` copies every finding that is not gone into your draft, at its carried place; then check each one against the code as it is now.
-- For each earlier finding, say in the new review whether it was addressed, still stands, or no longer applies. One that still stands is a finding again, anchored where the problem is now. One that was addressed or no longer applies goes in the overview's checked list by its file and line, with what settled it.
+- For each earlier finding, decide whether it was addressed, still stands, or no longer applies. One that still stands is a finding again, anchored where the problem is now. Say what became of the rest in the because, in one clause: "both earlier blocking findings are fixed".
 - An author's reply that says a finding is fixed is a claim. Check the code, not the reply.
 - Do not raise a finding the reader discarded again unless the code under it changed since; their note, when there is one, says why.
 - On a pull request, a finding the reader discarded was never posted, so the author has not seen it.
@@ -175,5 +183,5 @@ Exit 1 means the gate refused the review and **nothing was written**. Each probl
 To fix what a review found, read it back without opening every file:
 
 - `rvw show` lists the draft's findings, one line each: id, severity, place and claim; then its layers by id. Name a written review to read that one: `rvw show ~/.rvw/reviews/x.reviewer`.
-- `rvw brief 010` prints one finding as a self-contained prompt for the agent that will fix it: the place, the claim, the evidence and the code it was written about. It is the prompt the app's Copy as Prompt writes.
+- `rvw brief 010` prints one finding as a self-contained prompt for the agent that will fix it: the place, the claim, the evidence and the code it was written about. Paste it to the agent that fixes the finding.
 - After the fixes, `rvw carry ~/.rvw/reviews/x.reviewer` says which findings' lines changed.
