@@ -72,8 +72,8 @@ describe("stackItem", () => {
       },
       pr,
     );
-    expect(item?.text).toBe("Layer 2 of 3");
-    expect(item?.tooltip).toBe("A stack of 3 pull requests into main. Layer 1 merges first.");
+    expect(item?.text).toBe("PR 2 of 3");
+    expect(item?.tooltip).toBe("A stack of 3 pull requests into main. PR 1 merges first.");
     expect(item?.layers).toEqual([
       { position: 1, number: 481, title: "Bottom", current: false, state: "Merged" },
       { position: 2, number: 482, title: "Middle", current: true, state: null },

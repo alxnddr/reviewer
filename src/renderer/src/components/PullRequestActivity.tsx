@@ -4,12 +4,12 @@ import {
   ChevronDown,
   Clock,
   MessageSquare,
+  SquareStack,
   X,
   ChevronRight,
   CircleCheck,
   CircleDashed,
   CircleX,
-  Layers,
   MessagesSquare,
   type LucideIcon,
 } from "lucide-react";
@@ -261,7 +261,7 @@ function StackItemView({ pr, item }: { pr: PullRequest; item: StackItem }): Reac
     <li className="inline-flex shrink-0 items-center">
       <Popover>
         <PopoverTrigger className="-mx-1 inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-1 outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-[popup-open]:text-foreground">
-          <Layers aria-hidden="true" className="size-4 shrink-0 text-text-faint" />
+          <SquareStack aria-hidden="true" className="size-4 shrink-0 text-text-faint" />
           {item.text}
           <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
         </PopoverTrigger>

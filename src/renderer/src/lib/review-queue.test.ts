@@ -74,7 +74,7 @@ describe("withPressNotes", () => {
         stack: { position: 3, size: 3, trunk: "origin/main" },
       }),
     ).toBe(
-      "Review it.\n\nThis pull request is layer 3 of a stack of 3. Review the stack as one change: every commit from origin/main up to this pull request's head, not only its own layer.\n\nThe reader asks you to focus this review on:\n\nthe retry path",
+      "Review it.\n\nThis is pull request 3 of a stack of 3. Review the stack as one change: every commit from origin/main up to this pull request's head, not only its own commits.\n\nThe reader asks you to focus this review on:\n\nthe retry path",
     );
   });
 });

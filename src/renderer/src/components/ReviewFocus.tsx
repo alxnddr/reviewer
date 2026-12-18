@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react";
-import { ChevronDown, Layers, LoaderCircle, SquareTerminal } from "lucide-react";
+import { ChevronDown, LoaderCircle, SquareStack, SquareTerminal } from "lucide-react";
 import { FOCUS_MAX } from "../../../shared/agent-command-ipc";
 import { countLabel } from "../../../shared/plural";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -104,7 +104,7 @@ export function StackHeader({
   return (
     <div className="flex items-start gap-2 pt-1 pb-0.5 text-xs text-muted-foreground">
       <span className="flex h-[26px] min-w-0 items-center gap-2">
-        <Layers aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
+        <SquareStack aria-hidden="true" className="size-3.5 shrink-0 text-text-faint" />
         <span className="min-w-0 truncate">
           {group.trunk === null
             ? `Stack of ${group.size}`
@@ -146,8 +146,8 @@ function StackButton({
   const count = press.each.length;
   const eachDetail =
     runs || count === 1
-      ? `${countLabel(count, "review")}, one per layer, each postable to its pull request.`
-      : `${countLabel(count, "prompt")}, one per layer, each ready to copy from its row.`;
+      ? `${countLabel(count, "review")}, one per pull request, each postable to its pull request.`
+      : `${countLabel(count, "prompt")}, one per pull request, each ready to copy from its row.`;
   const trigger = (
     <PopoverTrigger
       disabled={busy}

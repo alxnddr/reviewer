@@ -68,7 +68,7 @@ export function withPressNotes(prompt: string, notes: PressNotes): string {
   if (notes.stack !== null) {
     const { position, size, trunk } = notes.stack;
     parts.push(
-      `This pull request is layer ${position} of a stack of ${size}. Review the stack as one change: every commit from ${trunk} up to this pull request's head, not only its own layer.`,
+      `This is pull request ${position} of a stack of ${size}. Review the stack as one change: every commit from ${trunk} up to this pull request's head, not only its own commits.`,
     );
   }
   const focus = notes.focus.trim();

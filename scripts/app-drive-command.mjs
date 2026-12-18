@@ -705,7 +705,7 @@ export const COMMAND_SCENARIOS = {
       run.check(
         "its prompt says it is the stack as one change",
         (whole?.env.REVIEWER_PROMPT ?? "").includes(
-          "layer 2 of a stack of 2. Review the stack as one change",
+          "pull request 2 of a stack of 2. Review the stack as one change",
         ),
         whole?.env.REVIEWER_PROMPT ?? null,
       );

@@ -77,8 +77,8 @@ export function stackItem(
   }
   const into = stack.trunk === null ? "" : ` into ${stack.trunk}`;
   return {
-    text: `Layer ${stack.position} of ${stack.size}`,
-    tooltip: `A stack of ${countLabel(stack.size, "pull request")}${into}. Layer 1 merges first.`,
+    text: `PR ${stack.position} of ${stack.size}`,
+    tooltip: `A stack of ${countLabel(stack.size, "pull request")}${into}. PR 1 merges first.`,
     layers: stack.layers.map((layer) => ({
       position: layer.position,
       number: layer.number,

@@ -240,7 +240,7 @@ function RowMeta({
       )}
       {item.draft && <span className="shrink-0 text-text-faint">Draft</span>}
       {!inStack && stack !== null && (
-        <span className="shrink-0 text-text-faint">{`Layer ${stack.position} of ${stack.size}`}</span>
+        <span className="shrink-0 text-text-faint">{`PR ${stack.position} of ${stack.size}`}</span>
       )}
       <StateWords line={line} stage={stage} />
     </span>
