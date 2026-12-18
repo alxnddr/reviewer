@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewSubmission } from "../../../shared/github-posting";
 import { afterSubmit, NO_POSTING, type PostingState } from "./github-posting";
-import { submitPanel, submittedSentence } from "./github-submit-panel";
+import { submitButton, submitPanel, submittedSentence } from "./github-submit-panel";
 
 const A = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
 
@@ -91,6 +91,31 @@ describe("submitting the review from the sheet", () => {
       phase: "failed",
       submitAs: "approve",
       failure: { code: "notAllPosted" },
+    });
+  });
+});
+
+describe("the title bar's Submit review button", () => {
+  it("counts the comments that would go: the ones it posts and the ones already pending", () => {
+    expect(submitButton({ busy: false, canPostHere: true, posting: 2, pending: 1 })).toEqual({
+      kind: "ready",
+      going: 3,
+    });
+    expect(submitButton({ busy: false, canPostHere: true, posting: 0, pending: 0 })).toEqual({
+      kind: "ready",
+      going: 0,
+    });
+  });
+
+  it("still shows when posting is blocked, with no count, so the sheet can say why", () => {
+    expect(submitButton({ busy: false, canPostHere: false, posting: 2, pending: 0 })).toEqual({
+      kind: "blocked",
+    });
+  });
+
+  it("shows that a post or a submit is under way", () => {
+    expect(submitButton({ busy: true, canPostHere: true, posting: 2, pending: 0 })).toEqual({
+      kind: "posting",
     });
   });
 });

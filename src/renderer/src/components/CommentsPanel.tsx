@@ -12,6 +12,8 @@ import type { PatchFile } from "../../../shared/diff/patch";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
 import { FlatRuns } from "@/components/document/FlatRuns";
+import { PostingStatus } from "@/components/PostingStatus";
+import { postingStatusShown, usePostingView } from "@/lib/use-posting-view";
 import { Elided } from "@/components/Elided";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -77,12 +79,25 @@ export function CommentsPanel(): ReactElement {
         <span className="min-w-0 flex-1 truncate">{commentsTitle(tally)}</span>
         {comments.length > 0 && <CopyAllCommentsPromptButton />}
       </div>
+      <PostingLine />
       {comments.length === 0 ? (
         <p className="px-3 py-3 text-xs text-text-muted">No comments in this review.</p>
       ) : (
         files !== null && <CommentList files={files} />
       )}
     </aside>
+  );
+}
+
+function PostingLine(): ReactElement | null {
+  const view = usePostingView();
+  if (view === null || !postingStatusShown(view)) {
+    return null;
+  }
+  return (
+    <div className="flex shrink-0 flex-col gap-1 border-b border-border px-3 py-2 text-xs leading-snug text-text-muted">
+      <PostingStatus view={view} />
+    </div>
   );
 }
 

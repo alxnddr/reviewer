@@ -58,10 +58,15 @@ function appMenu(): MenuItemConstructorOptions {
 
 const OPEN_PULL_REQUEST_ITEM_ID = "open-pull-request-on-github";
 const REFRESH_PULL_REQUEST_ITEM_ID = "refresh-pull-request";
+const SUBMIT_REVIEW_ITEM_ID = "submit-review";
 
 export function syncPullRequestMenuItem(snapshot: SessionSnapshot): void {
   const active = snapshot.sessions.find((session) => session.id === snapshot.activeSessionId);
-  for (const id of [OPEN_PULL_REQUEST_ITEM_ID, REFRESH_PULL_REQUEST_ITEM_ID]) {
+  for (const id of [
+    OPEN_PULL_REQUEST_ITEM_ID,
+    REFRESH_PULL_REQUEST_ITEM_ID,
+    SUBMIT_REVIEW_ITEM_ID,
+  ]) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item !== undefined && item !== null) {
       item.enabled = active?.reviewOrigin?.pr != null;
@@ -114,6 +119,14 @@ function fileMenu(): MenuItemConstructorOptions {
       {
         ...tabItem({ label: "Open Pull Request on GitHub" }, IpcEvent.menuOpenPullRequestOnGitHub),
         id: OPEN_PULL_REQUEST_ITEM_ID,
+        enabled: false,
+      },
+      {
+        ...tabItem(
+          { label: "Submit Review…", accelerator: "Shift+CmdOrCtrl+S" },
+          IpcEvent.menuSubmitReview,
+        ),
+        id: SUBMIT_REVIEW_ITEM_ID,
         enabled: false,
       },
       tabItem(

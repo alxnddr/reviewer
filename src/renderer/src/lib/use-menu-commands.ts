@@ -4,7 +4,8 @@ import { refreshPullRequest } from "@/stores/pull-request-refresh";
 import { useEditorStore } from "@/stores/editor";
 import { usePullRequestStore } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
-import { useReviewStore } from "@/stores/review";
+import { openPostSheet } from "@/lib/use-posting-view";
+import { selectActivePr, useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
 
@@ -44,6 +45,17 @@ function refreshActivePullRequest(): void {
   }
 }
 
+function submitActiveReview(): void {
+  const state = review();
+  if (
+    state.activeStartTabId === null &&
+    state.activeSessionId !== null &&
+    selectActivePr(state) !== null
+  ) {
+    openPostSheet(state.activeSessionId);
+  }
+}
+
 export function useMenuCommands(): void {
   useEffect(() => {
     const bridge = window.reviewer;
@@ -66,6 +78,7 @@ export function useMenuCommands(): void {
       bridge.onOpenSettingsCommand(() => useSettingsStore.getState().toggleDialog()),
       bridge.onToggleSidebarCommand(() => useUiPrefsStore.getState().toggleRail()),
       bridge.onToggleCommentsCommand(() => useUiPrefsStore.getState().toggleComments()),
+      bridge.onSubmitReviewCommand(submitActiveReview),
       bridge.onOpenRepoInEditorCommand(openRepoInEditor),
       bridge.onOpenPullRequestOnGitHubCommand(() => openActiveOnGitHub("pullRequest")),
       bridge.onRefreshPullRequestCommand(refreshActivePullRequest),

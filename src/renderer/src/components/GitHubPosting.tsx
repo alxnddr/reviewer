@@ -1,5 +1,4 @@
 import type { ReactElement } from "react";
-import { Send } from "lucide-react";
 import { countLabel } from "../../../shared/plural";
 import { pullRequestLabel } from "../../../shared/pull-request";
 import { Button } from "@/components/ui/button";
@@ -11,59 +10,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { TooltipHint } from "@/components/ui/tooltip";
-import { PostingStatus } from "@/components/PostingStatus";
 import { shortSha } from "@/lib/refs";
-import { postingStatusShown, usePostingView } from "@/lib/use-posting-view";
-import { RailFoot } from "@/components/rail";
-import { usePostSheetStore } from "@/stores/post-sheet";
 import { selectActiveSlice, useReviewStore, selectActivePr } from "@/stores/review";
-
-export function PostingFoot(): ReactElement | null {
-  const view = usePostingView();
-  const open = usePostSheetStore((state) => state.open);
-  if (view === null) {
-    return null;
-  }
-  const { sheet, pr } = view;
-  const onGitHub = sheet.rows.some((row) => row.group === "onGitHub");
-  const entry = sheet.rows.length > 0 && (view.canPostHere || onGitHub);
-  if (!entry && !postingStatusShown(view)) {
-    return null;
-  }
-  const ready = sheet.readyCount;
-  return (
-    <RailFoot className="flex-wrap">
-      <PostingStatus view={view} lineClassName="w-full" />
-      {entry && (
-        <TooltipHint
-          content={`Read every comment for the author, then post them to ${pullRequestLabel(pr)} as pending drafts. Only you see them until you submit the review on GitHub.`}
-          side="top"
-          align="start"
-        >
-          <Button
-            variant="chrome"
-            size="xs"
-            aria-label={
-              ready === 0
-                ? "Post to GitHub…"
-                : `Post to GitHub…, ${countLabel(ready, "comment")} ready`
-            }
-            onClick={() => open(view.sessionId)}
-          >
-            <Send />
-            Post to GitHub…
-            {ready > 0 && (
-              <span className="ml-0.5 rounded-full bg-border/70 px-1.5 text-2xs leading-4 font-medium text-foreground tabular-nums">
-                {ready}
-              </span>
-            )}
-          </Button>
-        </TooltipHint>
-      )}
-    </RailFoot>
-  );
-}
 
 export function HeadMovedDialog(): ReactElement {
   const question = useReviewStore((state) => selectActiveSlice(state)?.posting.headMoved ?? null);

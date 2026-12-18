@@ -67,3 +67,27 @@ function submittedAs(submitAs: ReviewSubmission): string {
       return "You requested changes";
   }
 }
+
+type SubmitButtonInput = {
+  busy: boolean;
+  canPostHere: boolean;
+  posting: number;
+  pending: number;
+};
+
+export type SubmitButton =
+  | { kind: "posting" }
+  | { kind: "blocked" }
+  | { kind: "ready"; going: number };
+
+export function submitButton({
+  busy,
+  canPostHere,
+  posting,
+  pending,
+}: SubmitButtonInput): SubmitButton {
+  if (busy) {
+    return { kind: "posting" };
+  }
+  return canPostHere ? { kind: "ready", going: posting + pending } : { kind: "blocked" };
+}

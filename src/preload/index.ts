@@ -95,6 +95,7 @@ const bridge: ReviewerBridge = {
   onOpenSettingsCommand: (listener) => subscribeCommand(IpcEvent.menuOpenSettings, listener),
   onToggleSidebarCommand: (listener) => subscribeCommand(IpcEvent.menuToggleSidebar, listener),
   onToggleCommentsCommand: (listener) => subscribeCommand(IpcEvent.menuToggleComments, listener),
+  onSubmitReviewCommand: (listener) => subscribeCommand(IpcEvent.menuSubmitReview, listener),
   onOpenRepoInEditorCommand: (listener) =>
     subscribeCommand(IpcEvent.menuOpenRepoInEditor, listener),
   onOpenPullRequestOnGitHubCommand: (listener) =>

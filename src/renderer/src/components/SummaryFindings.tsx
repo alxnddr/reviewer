@@ -56,7 +56,6 @@ export function FindingCounts({ model }: { model: SummaryModel }): ReactElement 
 type FindingsProps = {
   model: SummaryModel;
   counted: boolean;
-  postDoor: ReactElement | null;
   figures: FigureFiles;
 };
 
@@ -64,7 +63,7 @@ function findingRowDomId(commentId: string): string {
   return `summary-finding-${commentId}`;
 }
 
-export function Findings({ model, counted, postDoor, figures }: FindingsProps): ReactElement {
+export function Findings({ model, counted, figures }: FindingsProps): ReactElement {
   const openFindings = useReviewStore(
     (state) => selectActiveSlice(state)?.openFindings ?? NO_OPEN_FINDINGS,
   );
@@ -108,14 +107,11 @@ export function Findings({ model, counted, postDoor, figures }: FindingsProps): 
           Findings
         </h2>
         {counted && model.total > 0 && <FindingCounts model={model} />}
-        <span className="ml-auto flex items-center gap-3">
-          {model.open !== model.total && (
-            <span className="text-sm text-text-muted tabular-nums">
-              {`${model.open} of ${model.total} open`}
-            </span>
-          )}
-          {postDoor}
-        </span>
+        {model.open !== model.total && (
+          <span className="ml-auto text-sm text-text-muted tabular-nums">
+            {`${model.open} of ${model.total} open`}
+          </span>
+        )}
       </div>
       {model.total === 0 ? (
         <p className="mt-4 rounded-lg border border-dashed border-border px-4 py-3 text-sm text-text-muted">

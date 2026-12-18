@@ -223,6 +223,25 @@ export function postingScene(name: string): PostingScene | undefined {
       });
     case "overview-post-ready":
       return base(comments, { sheetOpen: false, opensOn: "overview" });
+    case "post-busy":
+      return base(comments, {
+        sheetOpen: false,
+        posting: { ...NO_POSTING, busy: true, askedAs: { kind: "gh", login: "sam" } },
+      });
+    case "post-stopped":
+      return base(comments, {
+        sheetOpen: false,
+        posting: {
+          ...NO_POSTING,
+          askedAs: { kind: "gh", login: "sam" },
+          stopped: {
+            failure: { code: "network" },
+            ids: [first, second].flatMap((c) => (c === undefined ? [] : [c.id])),
+          },
+        },
+      });
+    case "post-signed-out":
+      return base(comments, { status: { kind: "signedOut" } });
     default:
       return undefined;
   }

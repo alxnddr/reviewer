@@ -30,7 +30,7 @@ import { PostingStatus } from "@/components/PostingStatus";
 import { GROUP_ORDER, SheetGroup } from "@/components/PostSheetRows";
 import {
   postingStatusShown,
-  useOpenSubmitPanel,
+  submitBlocked,
   usePostingView,
   type PostingView,
 } from "@/lib/use-posting-view";
@@ -68,124 +68,98 @@ type SheetBodyProps = {
 };
 
 function SheetBody({ view, onClose, listRef }: SheetBodyProps): ReactElement {
-  const { pr } = view;
-  const panel = usePostSheetStore((state) => state.panel);
   const submission = view.posting.submission;
-  const status = postingStatusShown(view);
-  const submitting = panel === "submit" && view.canPostHere;
+  const blocked = submitBlocked(view);
+  const status = postingStatusShown(view, blocked !== null);
   return (
     <>
       <DialogHeader className="px-5 pt-4 pb-3">
         <DialogTitle>
-          {sheetTitle(submitting, submission?.phase === "submitted")} {pullRequestLabel(pr)}
+          {submission?.phase === "submitted" ? "Review submitted on" : "Submit your review on"}{" "}
+          {pullRequestLabel(view.pr)}
         </DialogTitle>
         <DialogDescription className="text-text-muted">
-          {submitting
-            ? "Everyone on the pull request sees your review and its comments once it is submitted."
-            : "Post comments as pending drafts only you see, or submit them as your review."}
+          Post comments as drafts only you see, or submit them with your review for everyone on the
+          pull request.
         </DialogDescription>
         {status && (
           <p className="flex flex-col gap-1 text-xs leading-snug text-text-muted">
-            <PostingStatus view={view} onBeforeSettings={onClose} />
+            <PostingStatus view={view} onBeforeSettings={onClose} hideBlocked={blocked !== null} />
           </p>
         )}
       </DialogHeader>
-      {submitting ? (
-        <SubmitPanel view={view} onClose={onClose} />
+      {submission?.phase === "submitted" ? (
+        <SubmittedPanel
+          sessionId={view.sessionId}
+          pr={view.pr}
+          sentence={submittedSentence(submission.submitAs, submission.comments)}
+          onClose={onClose}
+        />
       ) : (
-        <CommentsPanel view={view} onClose={onClose} listRef={listRef} />
+        <>
+          <CommentRows view={view} onClose={onClose} listRef={listRef} />
+          {blocked === null ? (
+            <SubmitPanelBody view={view} />
+          ) : (
+            <BlockedPanel view={view} reason={blocked} onClose={onClose} />
+          )}
+        </>
       )}
     </>
   );
 }
 
-function SubmitPanel({ view, onClose }: { view: PostingView; onClose: () => void }): ReactElement {
-  const submission = view.posting.submission;
-  if (submission?.phase === "submitted") {
-    return (
-      <SubmittedPanel
-        sessionId={view.sessionId}
-        pr={view.pr}
-        sentence={submittedSentence(submission.submitAs, submission.comments)}
-        onClose={onClose}
-      />
-    );
-  }
-  return <SubmitPanelBody view={view} />;
+function CommentRows({ view, onClose, listRef }: SheetBodyProps): ReactElement {
+  return (
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      aria-label="Comments for the author"
+      className="min-h-16 flex-1 overflow-y-auto border-t border-border px-5 pb-2 outline-none"
+    >
+      {view.sheet.rows.length === 0 ? (
+        <p className="py-4 text-sm text-text-muted">
+          No comments to post. Approve, or write a summary, to submit.
+        </p>
+      ) : (
+        GROUP_ORDER.map((group) => (
+          <SheetGroup key={group} group={group} view={view} onClose={onClose} />
+        ))
+      )}
+    </div>
+  );
 }
 
-function sheetTitle(submitting: boolean, submitted: boolean): string {
-  if (!submitting) {
-    return "Post to";
-  }
-  return submitted ? "Review submitted on" : "Submit your review on";
-}
-
-function CommentsPanel({ view, onClose, listRef }: SheetBodyProps): ReactElement {
-  const { pr, posting, sheet, canPostHere } = view;
-  const postComments = useReviewStore((state) => state.postComments);
-  const openSubmit = useOpenSubmitPanel();
-  const sendable = canPostHere && sheet.batch.length > 0;
+function BlockedPanel({
+  view,
+  reason,
+  onClose,
+}: {
+  view: PostingView;
+  reason: string;
+  onClose: () => void;
+}): ReactElement {
+  const { pr, sheet } = view;
   return (
     <>
-      <div
-        ref={listRef}
-        tabIndex={-1}
-        aria-label="Comments for the author"
-        className="min-h-0 flex-1 overflow-y-auto border-t border-border px-5 outline-none"
-      >
-        {GROUP_ORDER.map((group) => (
-          <SheetGroup key={group} group={group} view={view} onClose={onClose} />
-        ))}
-      </div>
-      {(sheet.pending > 0 || canPostHere) && (
+      <p className="shrink-0 border-t border-border px-5 py-4 text-sm leading-snug text-text-muted">
+        <WithSettingsLink text={reason} onBeforeOpen={onClose} />
+      </p>
+      {sheet.pending > 0 && (
         <DialogFooter className="mx-0 mb-0 items-center border-border px-5 py-3 sm:justify-between">
-          <span className="flex items-center gap-2 text-xs text-text-muted">
-            {sheet.pending > 0 && (
-              <span className="mr-1">{countLabel(sheet.pending, "draft")} pending</span>
-            )}
-            {sheet.pending > 0 && !canPostHere && (
-              <TooltipHint
-                content={`Open the Files tab of ${pullRequestLabel(pr)}, where you submit your review`}
-                side="top"
-                align="start"
-              >
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  className="-ml-1 text-foreground"
-                  onClick={() => openFilesPageOnGitHub(pr)}
-                >
-                  Finish on GitHub
-                  <ExternalLink />
-                </Button>
-              </TooltipHint>
-            )}
+          <span className="text-xs text-text-muted">
+            {countLabel(sheet.pending, "draft")} pending
           </span>
-          {canPostHere && (
-            <span className="flex items-center gap-2">
-              {sendable && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={posting.busy}
-                  onClick={() =>
-                    void postComments(
-                      sheet.batch.map((comment) => comment.id),
-                      view.reader,
-                      { sessionId: view.sessionId },
-                    )
-                  }
-                >
-                  <Send />
-                  {posting.busy ? "Posting…" : postBatchLabel(sheet.batch.length, sheet.readyCount)}
-                </Button>
-              )}
-              <Button size="sm" disabled={posting.busy} onClick={() => openSubmit(view.sessionId)}>
-                Submit review…
-              </Button>
-            </span>
-          )}
+          <TooltipHint
+            content={`Open the Files tab of ${pullRequestLabel(pr)}, where you submit your review`}
+            side="top"
+            align="end"
+          >
+            <Button variant="outline" size="sm" onClick={() => openFilesPageOnGitHub(pr)}>
+              Finish on GitHub
+              <ExternalLink />
+            </Button>
+          </TooltipHint>
         </DialogFooter>
       )}
     </>
@@ -204,75 +178,99 @@ function SubmitPanelBody({ view }: { view: PostingView }): ReactElement {
     usePostSheetStore((state) => state.draft),
     sessionId,
   );
-  const editDraft = usePostSheetStore((state) => state.editDraft);
-  const show = usePostSheetStore((state) => state.show);
   const submitReview = useReviewStore((state) => state.submitReview);
+  const postComments = useReviewStore((state) => state.postComments);
   const choice = { submitAs: draft.submitAs, summary: draft.summary };
+  const batch = sheet.batch.map((comment) => comment.id);
   const model = submitPanel({
     choice,
-    posting: sheet.batch.length,
+    posting: batch.length,
     pending: sheet.pending,
     ownPullRequest: view.ownPullRequest,
   });
   const sending = posting.submission?.phase === "sending";
-  const failure = posting.submission?.phase === "failed" ? posting.submission.failure : null;
-  const note = submitNote(failure, model.blocked, posting.askedAs ?? view.reader);
   return (
     <>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-t border-border px-5 py-4">
-        <SubmitChoices
-          submitAs={draft.submitAs}
-          ownPullRequest={view.ownPullRequest}
-          sending={sending}
-        />
-        {view.ownPullRequest && (
-          <p className="-mt-1 text-xs text-text-muted">
-            It is your pull request, so GitHub takes your review only as a comment.
-          </p>
-        )}
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs text-text-muted">Summary (optional)</span>
-          <Textarea
-            value={draft.summary}
-            rows={3}
-            disabled={sending}
-            placeholder="What you think of the change as a whole"
-            className="max-h-40 min-h-18 resize-none overflow-y-auto"
-            onChange={(event) => editDraft({ summary: event.target.value })}
-          />
-        </label>
-        <p className="text-xs text-text-muted">{model.whatGoes}</p>
-        {note !== null && (
-          <p
-            className={cn(
-              "text-xs leading-snug",
-              note.warning ? "text-warning" : "text-text-muted",
-            )}
-          >
-            <WithSettingsLink text={note.text} />
-          </p>
-        )}
-      </div>
+      <SubmitForm view={view} draft={draft} model={model} sending={sending} />
       <DialogFooter className="mx-0 mb-0 items-center border-border px-5 py-3 sm:justify-between">
-        <Button variant="ghost" size="sm" disabled={sending} onClick={() => show("comments")}>
-          Back
-        </Button>
-        <Button
-          size="sm"
-          disabled={posting.busy || model.blocked !== null}
-          onClick={() =>
-            void submitReview(
-              sheet.batch.map((comment) => comment.id),
-              choice,
-              view.reader,
-              { sessionId },
-            )
-          }
-        >
-          {sending ? "Submitting…" : "Submit review"}
-        </Button>
+        <span className="text-xs text-text-muted">
+          {sheet.pending > 0 && `${countLabel(sheet.pending, "draft")} pending`}
+        </span>
+        <span className="flex items-center gap-2">
+          {batch.length > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={posting.busy}
+              onClick={() => void postComments(batch, view.reader, { sessionId })}
+            >
+              <Send />
+              {posting.busy && !sending
+                ? "Posting…"
+                : postBatchLabel(batch.length, sheet.readyCount)}
+            </Button>
+          )}
+          <Button
+            size="sm"
+            disabled={posting.busy || model.blocked !== null}
+            onClick={() => void submitReview(batch, choice, view.reader, { sessionId })}
+          >
+            {sending ? "Submitting…" : "Submit review"}
+          </Button>
+        </span>
       </DialogFooter>
     </>
+  );
+}
+
+type SubmitFormProps = {
+  view: PostingView;
+  draft: ReturnType<typeof draftFor>;
+  model: SubmitPanelModel;
+  sending: boolean;
+};
+
+function SubmitForm({ view, draft, model, sending }: SubmitFormProps): ReactElement {
+  const { sheet, posting } = view;
+  const editDraft = usePostSheetStore((state) => state.editDraft);
+  const failure = posting.submission?.phase === "failed" ? posting.submission.failure : null;
+  // With nothing listed, the empty list already says what a submit needs.
+  const listedBlock = sheet.rows.length === 0 ? null : model.blocked;
+  const note = submitNote(failure, listedBlock, posting.askedAs ?? view.reader);
+  return (
+    <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-muted/30 px-5 py-4 short:gap-2 short:py-3">
+      <SubmitChoices
+        submitAs={draft.submitAs}
+        ownPullRequest={view.ownPullRequest}
+        sending={sending}
+      />
+      {view.ownPullRequest && (
+        <p className="-mt-1 text-xs text-text-muted">
+          It is your pull request, so GitHub takes your review only as a comment.
+        </p>
+      )}
+      <label className="flex flex-col gap-1.5">
+        <span className="sr-only">Summary</span>
+        <Textarea
+          value={draft.summary}
+          rows={2}
+          disabled={sending}
+          placeholder="Summary (optional): what you think of the change as a whole"
+          className="max-h-32 min-h-14 resize-none overflow-y-auto bg-popover"
+          onChange={(event) => editDraft({ summary: event.target.value })}
+        />
+      </label>
+      {(sheet.rows.length > 0 || note !== null) && (
+        <p className="text-xs text-text-muted">
+          {model.whatGoes}
+          {note !== null && (
+            <span className={cn("ml-1", note.warning && "text-warning")}>
+              <WithSettingsLink text={note.text} />
+            </span>
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -284,10 +282,6 @@ type SubmitChoicesProps = {
 
 function SubmitChoices({ submitAs, ownPullRequest, sending }: SubmitChoicesProps): ReactElement {
   const editDraft = usePostSheetStore((state) => state.editDraft);
-  const chosen = useRef<HTMLInputElement | null>(null);
-  useEffect(() => {
-    chosen.current?.focus();
-  }, []);
   return (
     <fieldset className="grid grid-cols-3 gap-2" disabled={sending}>
       <legend className="sr-only">Submit as</legend>
@@ -304,7 +298,6 @@ function SubmitChoices({ submitAs, ownPullRequest, sending }: SubmitChoicesProps
             )}
           >
             <input
-              ref={checked ? chosen : undefined}
               type="radio"
               name="submit-as"
               value={option.submitAs}
@@ -315,7 +308,9 @@ function SubmitChoices({ submitAs, ownPullRequest, sending }: SubmitChoicesProps
             />
             <span className="flex min-w-0 flex-col">
               <span className="text-sm text-foreground">{option.label}</span>
-              <span className="text-xs leading-snug text-text-muted">{option.hint}</span>
+              <span className="text-xs leading-snug text-text-muted short:hidden">
+                {option.hint}
+              </span>
             </span>
           </label>
         );

@@ -74,12 +74,12 @@ function pendingHoldingFirst(repo) {
   };
 }
 
-const SHEET_ENTRY = /^Post to GitHub…(, \d+ comments? ready)?$/u;
+const READY_ENTRY = /^Submit review…, \d+ comments? to go$/u;
 
 function summaryEntryReads(page, expected) {
   return until(async () => {
     const entry = summaryEntry(page);
-    return (await entry.count()) === 1 && (await entry.innerText()).trim() === expected
+    return (await entry.count()) === 1 && (await entry.getAttribute("aria-label")) === expected
       ? expected
       : null;
   }, 20_000);
@@ -87,7 +87,7 @@ function summaryEntryReads(page, expected) {
 
 async function summaryEntryText(page) {
   const entry = summaryEntry(page);
-  return (await entry.count()) === 1 ? (await entry.innerText()).trim() : null;
+  return (await entry.count()) === 1 ? await entry.getAttribute("aria-label") : null;
 }
 
 const SHEET_GROUPS = ["Ready", "Held back", "On GitHub", "Can't post"];
@@ -269,7 +269,7 @@ function batchStopped({ answers, held, line, holdingFirst = false }) {
       const anywhere = await page.evaluate(() => document.body.innerText);
       run.observe("footLine", foot);
       run.check(
-        "the rail's foot says the same line once, and nothing on screen says nothing was posted",
+        "the comments inspector says the same line once, and nothing on screen says nothing was posted",
         foot === 1 && !anywhere.includes("nothing was posted"),
         { foot, nothingWasPosted: anywhere.includes("nothing was posted") },
       );
@@ -402,11 +402,11 @@ export const POSTING_SCENARIOS = {
     argv: (fixtures) => [postingFixture(fixtures).artifact],
     run: async (run) => {
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
-      const readyAlone = await summaryEntryReads(run.page, "Post 3 to GitHub…");
+      const readyAlone = await summaryEntryReads(run.page, "Submit review…, 3 comments to go");
       const pendingAlone = await pendingRows(run.page);
       run.observe("summaryReady", { entry: await summaryEntryText(run.page), pendingAlone });
       run.check(
-        "with nothing pending, the Findings heading offers Post 3 to GitHub… and the pull request block draws no pending line",
+        "with nothing pending, the title bar's Submit review counts the three ready and the pull request block draws no pending line",
         readyAlone !== null && pendingAlone.length === 0,
         { entry: await summaryEntryText(run.page), pendingAlone },
       );
@@ -418,7 +418,7 @@ export const POSTING_SCENARIOS = {
       });
       run.observe("sheetFromSummary", fromOverview ?? (await sheetGroups(run.page)));
       run.check(
-        "the Summary's Post 3 to GitHub… opens this review's sheet, the three under Ready",
+        "the title bar's Submit review opens this review's sheet, the three under Ready",
         fromOverview !== null,
         fromOverview ?? (await sheetGroups(run.page)),
       );
@@ -484,14 +484,14 @@ export const POSTING_SCENARIOS = {
       const byButton = "widget.ts:4";
       const leftOut = `${LEFT_OUT}:3`;
       const page = run.page;
-      const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
+      const railEntry = summaryEntry(page);
       const entryName = await until(async () =>
         (await railEntry.count()) === 1 ? await railEntry.getAttribute("aria-label") : null,
       );
       run.observe("railEntry", entryName);
       run.check(
-        "the rail's foot offers one way to post, Post to GitHub…, with the three ready",
-        entryName === "Post to GitHub…, 3 comments ready",
+        "on the diff, the title bar offers one way to post, Submit review, with the three ready",
+        entryName === "Submit review…, 3 comments to go",
         entryName,
       );
       await railEntry.click();
@@ -628,10 +628,10 @@ export const POSTING_SCENARIOS = {
       const footer = await page.getByRole("dialog").innerText();
       run.observe("sheetReopened", reopened ?? (await sheetGroups(page)));
       run.check(
-        "opened again, the sheet shows the two under On GitHub, says two drafts are pending, and offers Submit review…",
+        "opened again, the sheet shows the two under On GitHub, says two drafts are pending, and offers Submit review",
         reopened !== null &&
           footer.includes("2 drafts pending") &&
-          footer.includes("Submit review…"),
+          footer.includes("Submit review"),
         { groups: reopened ?? (await sheetGroups(page)), footer },
       );
       await run.shot("sheet-reopened");
@@ -654,15 +654,15 @@ export const POSTING_SCENARIOS = {
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
       await page.keyboard.press("o");
       const both = await pendingRowsRead(page, [
-        "2 drafts pending on GitHub, visible only to you. Submit review…",
+        "2 drafts pending on GitHub, visible only to you.",
       ]);
-      const oneReady = await summaryEntryReads(page, "Post 1 to GitHub…");
+      const oneReady = await summaryEntryReads(page, "Submit review…, 3 comments to go");
       run.observe("summaryPendingAndReady", {
         rows: both ?? (await pendingRows(page)),
         entry: await summaryEntryText(page),
       });
       run.check(
-        "with two pending and one ready, the pull request block's pending line is the drafts with Submit review…, and the Findings heading offers Post 1 to GitHub…",
+        "with two pending and one ready, the pull request block's pending line is the drafts, and the title bar's Submit review counts all three that would go",
         both !== null && oneReady !== null,
         { rows: both ?? (await pendingRows(page)), entry: await summaryEntryText(page) },
       );
@@ -674,7 +674,7 @@ export const POSTING_SCENARIOS = {
         "Can't post": [leftOut],
       });
       run.check(
-        `the Summary's Post 1 to GitHub… opens the sheet again, ${held} under Ready`,
+        `the title bar's Submit review opens the sheet again, ${held} under Ready`,
         reopenedFromOverview !== null,
         reopenedFromOverview ?? (await sheetGroups(page)),
       );
@@ -693,14 +693,14 @@ export const POSTING_SCENARIOS = {
       await page.keyboard.press("Escape");
       await until(async () => ((await sheetGroups(page)) === null ? true : null));
       const draftsAlone = await pendingRowsRead(page, [
-        "3 drafts pending on GitHub, visible only to you. Submit review…",
+        "3 drafts pending on GitHub, visible only to you.",
       ]);
-      const summaryEntryLeft = await summaryEntry(page).count();
+      const pendingCounted = await summaryEntryReads(page, "Submit review…, 3 comments to go");
       run.observe("summaryWithNothingReady", draftsAlone ?? (await pendingRows(page)));
       run.check(
-        "with nothing ready, the pull request block's pending line is the drafts alone, and the Summary's Post to GitHub… is gone",
-        draftsAlone !== null && summaryEntryLeft === 0,
-        { rows: draftsAlone ?? (await pendingRows(page)), summaryEntryLeft },
+        "with nothing ready, the pull request block's pending line is the drafts alone, and Submit review counts the three pending",
+        draftsAlone !== null && pendingCounted !== null,
+        { rows: draftsAlone ?? (await pendingRows(page)), entry: await summaryEntryText(page) },
       );
       await enterDiff(run);
 
@@ -793,7 +793,7 @@ export const POSTING_SCENARIOS = {
         BrowserWindow.getAllWindows()[0]?.setSize(size.width, size.height);
       }, MIN_WINDOW);
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();
-      await summaryEntryReads(page, "Post 3 to GitHub…");
+      await summaryEntryReads(page, "Submit review…, 3 comments to go");
       await summaryEntry(page).click();
       await sheetShows(page, {
         Ready: ["retry.ts:1-2", "retry.ts:6", "widget.ts:4"],
@@ -801,21 +801,20 @@ export const POSTING_SCENARIOS = {
       });
       const dialog = page.getByRole("dialog");
       const asDrafts = dialog.getByRole("button", { name: "Post 3 as drafts" });
-      const submitDoor = dialog.getByRole("button", { name: "Submit review…" });
+      const submitButton = dialog.getByRole("button", { name: "Submit review", exact: true });
       const footer = {
         drafts: await asDrafts.count(),
-        submit: await submitDoor.count(),
-        bothInWindow: await bothInWindow(page, [asDrafts, submitDoor]),
+        submit: await submitButton.count(),
+        bothInWindow: await bothInWindow(page, [asDrafts, submitButton]),
       };
       run.observe("sheetFooter", footer);
       run.check(
-        "at 800×500 the sheet's footer offers Post 3 as drafts and Submit review…, both in the window",
+        "at 800×500 the sheet's footer offers Post 3 as drafts and Submit review, both in the window",
         footer.drafts === 1 && footer.submit === 1 && footer.bothInWindow,
         footer,
       );
       await run.shot("sheet-footer-800x500");
 
-      await submitDoor.click();
       const comment = dialog.getByRole("radio", { name: /^Comment/u });
       await until(async () => ((await comment.count()) === 1 ? true : null));
       const panel = {
@@ -827,7 +826,7 @@ export const POSTING_SCENARIOS = {
       };
       run.observe("submitPanel", panel);
       run.check(
-        "Submit review… opens the panel on Comment, says the three go with it, and Submit is in the window",
+        "the same sheet holds the review form on Comment, says the three go with it, and Submit is in the window",
         panel.commentChosen &&
           panel.text.includes("Posts 3 comments and submits them with your review.") &&
           panel.submitInWindow,
@@ -922,7 +921,7 @@ export const POSTING_SCENARIOS = {
       await page.locator('section[aria-label^="Pull request "]').first().waitFor();
       await enterDiff(run);
       const posts = page.getByRole("button", { name: POST_LABEL });
-      const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
+      const railEntry = page.locator("header").getByRole("button", { name: READY_ENTRY });
       const offered = await until(async () => ((await posts.count()) === 3 ? 3 : null));
       run.observe("postOfferedWhileSignedIn", offered);
       run.check("with gh signed in, Post is offered on the three cards", offered === 3, offered);
@@ -961,7 +960,7 @@ export const POSTING_SCENARIOS = {
       };
       run.observe("afterRefusedPost", after);
       run.check(
-        "then, with no focus change and Settings never opened, no card offers Post and the rail offers no Post to GitHub…",
+        "then, with no focus change and Settings never opened, no card offers Post and Submit review counts nothing to go",
         gone !== null && after.focusEvents === 0 && after.dialogsOpen === 0,
         after,
       );
@@ -1057,7 +1056,7 @@ export const POSTING_SCENARIOS = {
         }
         const page = run.page;
         const posts = page.getByRole("button", { name: POST_LABEL });
-        const railEntry = page.getByRole("button", { name: SHEET_ENTRY });
+        const railEntry = page.locator("header").getByRole("button", { name: READY_ENTRY });
         await clickMenu(run.app, ["Reviewer", "Settings…"]);
         await page.getByRole("tab", { name: "GitHub" }).click();
         const sentence = await until(
@@ -1085,7 +1084,7 @@ export const POSTING_SCENARIOS = {
           return now.post === 0 && now.railEntry === 0 ? now : null;
         });
         run.check(
-          `${state.name}: no card offers Post and the rail offers no Post to GitHub…`,
+          `${state.name}: no card offers Post and Submit review counts nothing to go`,
           left !== null,
           left ?? { post: await posts.count(), railEntry: await railEntry.count() },
         );

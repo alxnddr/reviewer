@@ -284,9 +284,7 @@ export function countPendingMarks(page, count) {
 }
 
 export function summaryEntry(page) {
-  return page
-    .locator('section[aria-labelledby="summary-findings"]')
-    .getByRole("button", { name: /^Post \d+ to GitHub…$/u });
+  return page.locator("header").getByRole("button", { name: /^Submit review…/u });
 }
 
 export function pendingRows(page) {

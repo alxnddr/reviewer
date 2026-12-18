@@ -32,14 +32,6 @@ import { ChangeStats, DriftLine } from "@/components/ChangeFacts";
 import { DocPageFrame, useDocumentProse, type DocumentProse } from "@/components/DocPage";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
 import { InlineProse, Markdown, type ProseLinks } from "@/components/Markdown";
-import { PostReadyButton } from "@/components/PostingStatus";
-import {
-  readyToPostOffered,
-  useOpenSubmitPanel,
-  usePostingView,
-  type PostingView,
-} from "@/lib/use-posting-view";
-import type { SessionId } from "../../../shared/session";
 import { PullRequestActivity } from "@/components/PullRequestActivity";
 import { PullRequestIdentity } from "@/components/PullRequestIdentity";
 import { MovedRowHeld, PullRequestMovedLine } from "@/components/PullRequestMovedLine";
@@ -74,9 +66,6 @@ export function SummaryScreen(): ReactElement | null {
   const githubStatus = useGitHubStore((state) => state.status);
   const canAskActivity = pr !== null && readerFor(githubStatus).kind !== "nobody";
   const prFacts = usePullRequestFacts(pr, canAskActivity);
-  const postingView = usePostingView();
-  const openSubmit = useOpenSubmitPanel();
-  const submitFromBlock = submitFor(postingView, openSubmit);
   const openPage = useReviewStore((state) => state.openPage);
 
   const model = useSummaryModel({ overview, layers, comments, files, frozen });
@@ -100,7 +89,6 @@ export function SummaryScreen(): ReactElement | null {
             moved={moved}
             reviewedHead={reviewedHead}
             progress={progress}
-            onSubmit={submitFromBlock}
           />
         )
       }
@@ -125,12 +113,7 @@ export function SummaryScreen(): ReactElement | null {
       {drift !== null && pr === null && <BranchReReview />}
       <SummaryNotices />
 
-      <Findings
-        model={model}
-        counted={model.verdict === null}
-        postDoor={postDoorFor(postingView)}
-        figures={figures}
-      />
+      <Findings model={model} counted={model.verdict === null} figures={figures} />
     </DocPageFrame>
   );
 }
@@ -199,17 +182,6 @@ function LeadBlock(props: LeadProps): ReactElement {
   );
 }
 
-function submitFor(
-  view: PostingView | null,
-  openSubmit: (sessionId: SessionId) => void,
-): (() => void) | null {
-  return view?.canPostHere === true ? () => openSubmit(view.sessionId) : null;
-}
-
-function postDoorFor(view: PostingView | null): ReactElement | null {
-  return view !== null && readyToPostOffered(view) ? <PostReadyButton view={view} /> : null;
-}
-
 function Lead({ lead, onContinue, prose }: LeadProps): ReactElement {
   switch (lead.kind) {
     case "about":
@@ -248,7 +220,6 @@ type SummaryBannerProps = {
   moved: PullRequestMoved | null;
   reviewedHead: string | null;
   progress: MovedProgress;
-  onSubmit: (() => void) | null;
 };
 
 function SummaryBanner({
@@ -259,7 +230,6 @@ function SummaryBanner({
   moved,
   reviewedHead,
   progress,
-  onSubmit,
 }: SummaryBannerProps): ReactElement {
   const githubStatus = useGitHubStore((state) => state.status);
   const pendingDrafts = useReviewStore((state) => {
@@ -293,7 +263,7 @@ function SummaryBanner({
       pr={pr}
       agentTitle={agentTitle}
       facts={identityFacts(info, readerFor(githubStatus), pr)}
-      pending={{ count: pendingDrafts, checked: pendingChecked, onSubmit }}
+      pending={{ count: pendingDrafts, checked: pendingChecked }}
       refresh={
         canAskActivity || readerRefresh !== null
           ? {

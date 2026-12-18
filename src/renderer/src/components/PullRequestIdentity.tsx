@@ -14,7 +14,6 @@ import { WithSettingsLink } from "@/components/GitHubSettingsLink";
 import { Button } from "@/components/ui/button";
 import { ShortcutHint } from "@/components/ui/kbd";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { openFilesPageOnGitHub } from "@/lib/open-on-github";
 import type { IdentityFacts } from "@/lib/pull-request-facts";
 import { refreshFailureLine } from "@/stores/pull-request-refresh";
 import type { ReaderRefresh } from "@/stores/pull-request-facts";
@@ -35,7 +34,6 @@ type RefreshControl = { state: ReaderRefresh | null; onRefresh: () => void };
 type PendingDrafts = {
   count: number;
   checked: boolean;
-  onSubmit: (() => void) | null;
 };
 
 type PullRequestIdentityProps = {
@@ -120,54 +118,20 @@ export function PullRequestIdentity({
         )}
         {moved}
         {activity}
-        <PendingLine pr={pr} pending={pending} />
+        <PendingLine pending={pending} />
       </div>
     </section>
   );
 }
 
-function PendingLine({
-  pr,
-  pending,
-}: {
-  pr: PullRequest;
-  pending: PendingDrafts;
-}): ReactElement | null {
+function PendingLine({ pending }: { pending: PendingDrafts }): ReactElement | null {
   if (pending.count <= 0) {
     return null;
   }
   return (
-    <div className="mt-2 flex flex-col gap-1 text-text-muted">
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="select-text">{pendingDraftsSentence(pending.count, pending.checked)}</span>
-        {pending.onSubmit === null ? (
-          <TooltipHint
-            content="Your pending review waits on the pull request's Files tab for you to submit it there."
-            side="bottom"
-            align="start"
-          >
-            <Button
-              variant="ghost"
-              size="xs"
-              className="h-5 px-1.5 text-sm text-foreground"
-              onClick={() => openFilesPageOnGitHub(pr)}
-            >
-              Finish on GitHub
-              <ExternalLink aria-hidden="true" data-icon="inline-end" className="size-3.5" />
-            </Button>
-          </TooltipHint>
-        ) : (
-          <Button
-            variant="ghost"
-            size="xs"
-            className="h-5 px-1.5 text-sm text-foreground"
-            onClick={pending.onSubmit}
-          >
-            Submit review…
-          </Button>
-        )}
-      </p>
-    </div>
+    <p className="mt-2 text-text-muted select-text">
+      {pendingDraftsSentence(pending.count, pending.checked)}
+    </p>
   );
 }
 

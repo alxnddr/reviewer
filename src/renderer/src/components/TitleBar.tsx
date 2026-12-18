@@ -6,6 +6,7 @@ import { HistoryButtons } from "@/components/HistoryButtons";
 import { OpenRepoInEditorButton } from "@/components/OpenRepoInEditorButton";
 import { SettingsButton } from "@/components/SettingsButton";
 import { SidebarToggle } from "@/components/SidebarToggle";
+import { SubmitReviewButton } from "@/components/SubmitReviewButton";
 import { useReviewStore } from "@/stores/review";
 
 type TitleBarProps = {
@@ -31,6 +32,7 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
       <div className="flex items-center gap-0.5">
         <DiffStyleToggle />
         <OpenRepoInEditorButton disabled={!hasSidebar} />
+        {hasSidebar && <SubmitReviewButton />}
         <CommentsToggle disabled={!hasSidebar} />
         <SettingsButton />
       </div>

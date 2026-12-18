@@ -14,7 +14,7 @@ import {
   readerFor,
   type GitHubReader,
 } from "@/lib/github-connection";
-import { githubPostFailureMessage } from "@/lib/github-failure-message";
+import { GITHUB_SETTINGS_PLACE, githubPostFailureMessage } from "@/lib/github-failure-message";
 import { canPost, unverifiedReason, type PostingState } from "@/lib/github-posting";
 import {
   postSheet,
@@ -99,18 +99,27 @@ export function usePostingView(): PostingView | null {
   };
 }
 
-export function useOpenSubmitPanel(): (sessionId: SessionId) => void {
-  const open = usePostSheetStore((state) => state.open);
-  const dropDraft = usePostSheetStore((state) => state.dropDraft);
-  const clearSubmission = useReviewStore((state) => state.clearSubmission);
-  return (sessionId) => {
-    // A submit made while the sheet was closed spent its draft; keeping it would offer to publish a second review.
-    if (useReviewStore.getState().sessions[sessionId]?.posting.submission?.phase === "submitted") {
-      dropDraft(sessionId);
-    }
-    clearSubmission(sessionId);
-    open(sessionId, "submit");
-  };
+export function openPostSheet(sessionId: SessionId): void {
+  const review = useReviewStore.getState();
+  const sheet = usePostSheetStore.getState();
+  // A submit made while the sheet was closed spent its draft; keeping it would offer to publish a second review.
+  if (review.sessions[sessionId]?.posting.submission?.phase === "submitted") {
+    sheet.dropDraft(sessionId);
+  }
+  review.clearSubmission(sessionId);
+  sheet.open(sessionId);
+}
+
+export function submitBlocked(view: PostingView): string | null {
+  if (view.canPostHere) {
+    return null;
+  }
+  if (!canPost(view.status, view.pr)) {
+    return view.status?.kind === "exposed"
+      ? postingBlockedSentence("exposed")
+      : `To submit a review from here, connect gh in ${GITHUB_SETTINGS_PLACE}.`;
+  }
+  return githubPostFailureMessage({ code: "noRecord" }, view.reader);
 }
 
 export function blockedReason(view: PostingView): string | null {
@@ -129,15 +138,11 @@ export function blockedReason(view: PostingView): string | null {
   return null;
 }
 
-export function postingStatusShown(view: PostingView): boolean {
+export function postingStatusShown(view: PostingView, hideBlocked = false): boolean {
   return (
     view.posting.busy ||
     view.posting.stopped !== null ||
     unverifiedReason(view.posting) !== null ||
-    blockedReason(view) !== null
+    (!hideBlocked && blockedReason(view) !== null)
   );
-}
-
-export function readyToPostOffered(view: PostingView): boolean {
-  return view.canPostHere && view.sheet.readyCount > 0;
 }

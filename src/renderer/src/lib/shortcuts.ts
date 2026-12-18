@@ -119,6 +119,11 @@ const SHORTCUTS = {
   "pr.review": { group: "windows", keys: ["⇧⌘P"], label: "Review a pull request" },
   "settings.open": { group: "windows", keys: ["⌘,"], label: "Settings" },
   "sidebar.toggle": { group: "windows", keys: ["⌘B"], label: "Show or hide the sidebar" },
+  "review.submit": {
+    group: "windows",
+    keys: ["⇧⌘S"],
+    label: "Submit your review of the pull request",
+  },
   "comments.toggle": { group: "windows", keys: ["⌥⌘B"], label: "Show or hide the comments" },
   "tab.new": { group: "windows", keys: ["⌘T"], label: "New tab" },
   "tab.ordinal": {
