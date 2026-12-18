@@ -6,12 +6,13 @@ import type { QueueRow } from "../../../shared/review-queue";
 import { ARCHIVABLE, ArchiveButton, UNDER_ARCHIVE, UnarchiveButton } from "@/components/Archive";
 import { Avatar } from "@/components/Avatar";
 import { CommandRunLine } from "@/components/CommandRunLine";
+import { PastReviews } from "@/components/PastReviews";
 import { FailedPressLine, PromptPressLine } from "@/components/PressOutcomeLine";
 import { ReadRing } from "@/components/ReadRing";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { pastedLine, type PullRequestState } from "@/lib/pasted-pull-request";
 import { refetchFailureWords } from "@/lib/pull-request-failure-message";
-import { openPullRequestHint } from "@/lib/pull-request-names";
+import { openPullRequestHint, pullRequestNumber } from "@/lib/pull-request-names";
 import { NEW_MARK_HINT } from "@/lib/queue-watch-words";
 import { absoluteTime, shortAge } from "@/lib/relative-time";
 import { stageButton, stageLine, type QueueAction, type StageLine } from "@/lib/review-queue";
@@ -91,7 +92,7 @@ export function QueueRowView({
           </span>
         )}
       </span>
-      <RowMeta row={row} inStack={inStack} line={line} />
+      <RowMeta row={row} now={now} inStack={inStack} line={line} />
       <span className="col-start-2 row-start-2 self-center justify-self-end">
         {button !== null && (
           <RowButton button={button} row={row} outcome={outcome} onPress={onPress} />
@@ -219,10 +220,12 @@ function PullRequestNameLink({
 
 function RowMeta({
   row,
+  now,
   inStack,
   line,
 }: {
   row: QueueRow;
+  now: Date;
   inStack: boolean;
   line: StageLine;
 }): ReactElement {
@@ -230,7 +233,7 @@ function RowMeta({
   const stack = item.stack ?? null;
   const pr = item.pullRequest;
   return (
-    <span className="col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+    <span className="@container col-start-1 flex min-w-0 items-center gap-x-3 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
       <PullRequestNameLink pr={pr} startRow />
       {item.author !== null && (
         <span className="flex min-w-0 shrink-[100] items-center gap-1.5 text-text-faint">
@@ -243,6 +246,11 @@ function RowMeta({
         <span className="shrink-0 text-text-faint">{`PR ${stack.position} of ${stack.size}`}</span>
       )}
       <StateWords line={line} stage={stage} />
+      <PastReviews
+        heading={`Reviews of ${pullRequestNumber(pr)}`}
+        reviews={row.reviews.map((entry) => entry.review)}
+        now={now}
+      />
     </span>
   );
 }

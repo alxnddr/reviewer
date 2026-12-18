@@ -302,6 +302,18 @@ function seedStartScene(scene: StartScene): void {
   useQueueWatchStore.setState({ marked: new Set([pullRequestKey(P.asked)]) });
 }
 
+const STAGE_CONFIG_EARLIER = [
+  "Stage config: the loader drops unknown keys",
+  "Stage config: defaults read twice",
+  "Stage config: schema and loader disagree on retries",
+  "Stage config: one finding in the merge",
+  "Stage config: env override wins over file",
+  "Stage config: the watcher leaks a handle",
+  "Stage config: first pass",
+  "Stage config: draft of the schema",
+  "Stage config: spike",
+];
+
 function seedBranchesScene(withFolders: boolean): void {
   if (!withFolders) {
     useLocalBranchesStore.setState({ folders: [], scan: { phase: "idle" } });
@@ -355,7 +367,7 @@ function seedBranchesScene(withFolders: boolean): void {
     of: LocalBranch,
     { reviewedHead, hoursAgo, title, progress, verdict = "caution" }: ReviewOfArgs,
   ): RecentReview => ({
-    path: `/Users/demo/.rvw/reviews/${of.name.replaceAll("/", "-")}.reviewer`,
+    path: `/Users/demo/.rvw/reviews/${of.name.replaceAll("/", "-")}-${hoursAgo}.reviewer`,
     modified: at(hoursAgo),
     summary: {
       repoPath: of.repo,
@@ -400,6 +412,21 @@ function seedBranchesScene(withFolders: boolean): void {
       hoursAgo: 30,
       title: "Stage config: two findings in the loader",
       progress: { read: 5, total: 5 },
+    }),
+    ...STAGE_CONFIG_EARLIER.map((title, index) =>
+      reviewOf(stage, {
+        reviewedHead: "8",
+        hoursAgo: 54 + index * 20,
+        title,
+        progress: { read: 5, total: 5 },
+        verdict: index % 3 === 0 ? "blocked" : "caution",
+      }),
+    ),
+    reviewOf(retry, {
+      reviewedHead: "1",
+      hoursAgo: 20,
+      title: "Retry with backoff: first pass, the cap is unbounded",
+      progress: { read: 2, total: 2 },
     }),
     reviewOf(tab, {
       reviewedHead: "5",

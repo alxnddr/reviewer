@@ -18,6 +18,7 @@ import {
   useBranchPress,
 } from "@/components/BranchButton";
 import { SettingsPlaceLink } from "@/components/GitHubSettingsLink";
+import { PastReviews } from "@/components/PastReviews";
 import { ReadRing } from "@/components/ReadRing";
 import { ColumnHeading } from "@/components/ReviewHistory";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -208,7 +209,7 @@ function BranchRowView({
           {shortAge(branch.committedAt, now)}
         </span>
       </span>
-      <span className="flex min-w-0 items-center gap-x-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
+      <span className="@container flex min-w-0 items-center gap-x-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
         <span className="min-w-0 shrink-[3] truncate">{repo.name}</span>
         <span aria-hidden="true" className="text-text-faint">
           ·
@@ -227,6 +228,12 @@ function BranchRowView({
             {line.detail}
           </span>
         )}
+        {row.reviews.length > 0 && (
+          <span aria-hidden="true" className="text-text-faint">
+            ·
+          </span>
+        )}
+        <PastReviews heading={`Reviews of ${branch.name}`} reviews={row.reviews} now={now} />
       </span>
       <span className="justify-self-end">
         <BranchButtonView row={row} outcome={outcome} onPress={onPress} />

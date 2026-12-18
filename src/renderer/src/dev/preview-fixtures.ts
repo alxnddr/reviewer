@@ -739,6 +739,28 @@ function fixtureQueueRecents(): RecentReview[] {
         verdict: "ready",
       },
     }),
+    queueReview(
+      { ...PREVIEW_PR, number: 521 },
+      {
+        hoursAgo: 6,
+        title: "Sessions store reads: the cache is still consulted",
+        base: "sessions/layer-1",
+        reviewedHead: commitOf("a"),
+        extra: { comments: 2, verdict: "caution" },
+        progress: { read: 4, total: 4 },
+      },
+    ),
+    queueReview(
+      { ...PREVIEW_PR, number: 521 },
+      {
+        hoursAgo: 28,
+        title: "Read sessions through the new store: one race",
+        base: "sessions/layer-1",
+        reviewedHead: commitOf("9"),
+        extra: { comments: 3, verdict: "blocked" },
+        progress: { read: 6, total: 6 },
+      },
+    ),
     queueReview(QUEUE_PRS.older, {
       hoursAgo: 310,
       title: "Validate settings on read",

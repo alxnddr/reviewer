@@ -16,6 +16,7 @@ type RecentReviewLinesProps = {
   now: Date;
   archivable?: boolean;
   archived?: boolean;
+  range?: boolean;
 };
 
 export const GLYPH_COLUMN = "grid-cols-[16px_minmax(0,1fr)_auto]";
@@ -25,6 +26,7 @@ export function RecentReviewLines({
   now,
   archivable = false,
   archived = false,
+  range = false,
 }: RecentReviewLinesProps): ReactElement {
   const summary = review.summary;
   return (
@@ -59,7 +61,7 @@ export function RecentReviewLines({
           "Not a readable review"
         ) : (
           <>
-            <Where summary={summary} />
+            {range ? <Range summary={summary} /> : <Where summary={summary} />}
             {summary.comments > 0 && (
               <span className="shrink-0 text-text-faint">
                 {countLabel(summary.comments, "finding")}
@@ -94,6 +96,14 @@ function Where({ summary }: { summary: RecentReviewSummary }): ReactElement {
       <span className="min-w-0 truncate font-mono">
         {shortRef(summary.base)}…{shortRef(summary.head)}
       </span>
+    </span>
+  );
+}
+
+function Range({ summary }: { summary: RecentReviewSummary }): ReactElement {
+  return (
+    <span className="min-w-0 truncate font-mono">
+      {shortRef(summary.base)}…{shortRef(summary.reviewedHead ?? summary.head)}
     </span>
   );
 }
