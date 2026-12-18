@@ -92,7 +92,7 @@ export function App(): ReactElement {
               <EditorOpenFailureBanner />
             </>
           }
-          inspector={showStart ? null : <CommentsPanel />}
+          inspector={showStart ? null : <CommentsPanel key={activeSessionId} />}
           sidebar={
             showStart ? null : (
               <Sidebar>

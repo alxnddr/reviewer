@@ -1,8 +1,9 @@
 import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from "react";
 import {
   useDefaultLayout,
+  type Layout,
+  type LayoutChangedMeta,
   type PanelImperativeHandle,
-  type OnPanelResize,
 } from "react-resizable-panels";
 import { TitleBar } from "@/components/TitleBar";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -17,8 +18,10 @@ type AppShellProps = {
   children: ReactNode;
 };
 
-const RAIL_DEFAULT_SIZE = "256px";
-const INSPECTOR_DEFAULT_SIZE = "300px";
+const RAIL_DEFAULT_PX = 256;
+const INSPECTOR_DEFAULT_PX = 300;
+const RAIL_DEFAULT_SIZE = `${RAIL_DEFAULT_PX}px`;
+const INSPECTOR_DEFAULT_SIZE = `${INSPECTOR_DEFAULT_PX}px`;
 
 type PanelCollapse = {
   panel: RefObject<PanelImperativeHandle | null>;
@@ -43,13 +46,32 @@ function usePanelCollapse({ panel, collapsed, stored, fallback, mounted }: Panel
   }, [panel, collapsed, stored, fallback, mounted]);
 }
 
-function collapseOnDrag(setCollapsed: (collapsed: boolean) => void): NonNullable<OnPanelResize> {
-  return (size, _id, previous) => {
-    // previous is undefined on the first measure, where an unlaid-out 0 would read as closed.
-    if (previous !== undefined) {
-      setCollapsed(size.asPercentage === 0);
+const MAIN_MIN_PX = 360;
+
+type SidePanel = {
+  id: string;
+  panel: RefObject<PanelImperativeHandle | null>;
+  collapsed: boolean;
+  setCollapsed: (collapsed: boolean) => void;
+  fallbackPx: number;
+};
+
+// Only a drag or a resize key records a panel as shut; a window too narrow for it squeezes it to 0 without the reader asking.
+function followLayout(layout: Layout, meta: LayoutChangedMeta, sides: readonly SidePanel[]): void {
+  for (const side of sides) {
+    const size = layout[side.id];
+    if (size === undefined) {
+      continue;
     }
-  };
+    if (meta.isUserInteraction) {
+      side.setCollapsed(size === 0);
+    } else if (size === 0 && !side.collapsed) {
+      const mainPx = ((layout["main"] ?? 0) / 100) * window.innerWidth;
+      if (mainPx - MAIN_MIN_PX >= side.fallbackPx) {
+        side.panel.current?.resize(`${side.fallbackPx}px`);
+      }
+    }
+  }
 }
 
 function ContentWell({
@@ -69,14 +91,15 @@ function ContentWell({
   );
 }
 
-export function AppShell({
-  banner,
-  notice,
-  sidebar,
-  inspector,
-  children,
-}: AppShellProps): ReactElement {
-  const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+type ShellLayout = {
+  defaultLayout: Layout | undefined;
+  railRef: RefObject<PanelImperativeHandle | null>;
+  inspectorRef: RefObject<PanelImperativeHandle | null>;
+  onLayoutChanged: (layout: Layout, meta: LayoutChangedMeta) => void;
+};
+
+function useShellLayout(hasSidebar: boolean): ShellLayout {
+  const { defaultLayout, onLayoutChanged: saveLayout } = useDefaultLayout({
     id: "reviewer.shell",
     storage: localStorage,
     onlySaveAfterUserInteractions: true,
@@ -87,7 +110,6 @@ export function AppShell({
   const setCommentsCollapsed = useUiPrefsStore((state) => state.setCommentsCollapsed);
   const railRef = useRef<PanelImperativeHandle | null>(null);
   const inspectorRef = useRef<PanelImperativeHandle | null>(null);
-  const hasSidebar = sidebar !== null;
 
   usePanelCollapse({
     panel: railRef,
@@ -103,6 +125,38 @@ export function AppShell({
     fallback: INSPECTOR_DEFAULT_SIZE,
     mounted: hasSidebar,
   });
+
+  const onLayoutChanged = (layout: Layout, meta: LayoutChangedMeta): void => {
+    saveLayout(layout, meta);
+    followLayout(layout, meta, [
+      {
+        id: "sidebar",
+        panel: railRef,
+        collapsed: railCollapsed,
+        setCollapsed: setRailCollapsed,
+        fallbackPx: RAIL_DEFAULT_PX,
+      },
+      {
+        id: "inspector",
+        panel: inspectorRef,
+        collapsed: commentsCollapsed,
+        setCollapsed: setCommentsCollapsed,
+        fallbackPx: INSPECTOR_DEFAULT_PX,
+      },
+    ]);
+  };
+  return { defaultLayout, railRef, inspectorRef, onLayoutChanged };
+}
+
+export function AppShell({
+  banner,
+  notice,
+  sidebar,
+  inspector,
+  children,
+}: AppShellProps): ReactElement {
+  const hasSidebar = sidebar !== null;
+  const { defaultLayout, railRef, inspectorRef, onLayoutChanged } = useShellLayout(hasSidebar);
 
   if (!hasSidebar) {
     return (
@@ -136,7 +190,6 @@ export function AppShell({
           panelRef={railRef}
           groupResizeBehavior="preserve-pixel-size"
           className="max-md:hidden"
-          onResize={collapseOnDrag(setRailCollapsed)}
         >
           {sidebar}
         </ResizablePanel>
@@ -156,7 +209,6 @@ export function AppShell({
           collapsedSize={0}
           panelRef={inspectorRef}
           groupResizeBehavior="preserve-pixel-size"
-          onResize={collapseOnDrag(setCommentsCollapsed)}
         >
           {inspector}
         </ResizablePanel>

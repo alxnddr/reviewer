@@ -119,7 +119,9 @@ function CommentRows({ view, onClose, listRef }: SheetBodyProps): ReactElement {
     >
       {view.sheet.rows.length === 0 ? (
         <p className="py-4 text-sm text-text-muted">
-          No comments to post. Approve, or write a summary, to submit.
+          {submitBlocked(view) !== null || view.sheet.pending > 0
+            ? "No comments to post from this review."
+            : "No comments to post. Approve, or write a summary, to submit."}
         </p>
       ) : (
         GROUP_ORDER.map((group) => (
@@ -260,7 +262,7 @@ function SubmitForm({ view, draft, model, sending }: SubmitFormProps): ReactElem
           onChange={(event) => editDraft({ summary: event.target.value })}
         />
       </label>
-      {(sheet.rows.length > 0 || note !== null) && (
+      {(sheet.rows.length > 0 || sheet.pending > 0 || note !== null) && (
         <p className="text-xs text-text-muted">
           {model.whatGoes}
           {note !== null && (

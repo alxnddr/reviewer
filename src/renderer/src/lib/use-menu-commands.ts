@@ -5,6 +5,7 @@ import { useEditorStore } from "@/stores/editor";
 import { usePullRequestStore } from "@/stores/pull-request";
 import { useRecentReviewsStore } from "@/stores/recent-reviews";
 import { openPostSheet } from "@/lib/use-posting-view";
+import { isEditable, modalOpen } from "@/lib/shortcut-guard";
 import { selectActivePr, useReviewStore } from "@/stores/review";
 import { useSettingsStore } from "@/stores/settings";
 import { useUiPrefsStore } from "@/stores/ui-prefs";
@@ -46,6 +47,10 @@ function refreshActivePullRequest(): void {
 }
 
 function submitActiveReview(): void {
+  // An open editor would post its last saved text, and another dialog would stack a second modal.
+  if (modalOpen() || isEditable(document.activeElement)) {
+    return;
+  }
   const state = review();
   if (
     state.activeStartTabId === null &&
