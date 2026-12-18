@@ -1,6 +1,5 @@
 import type { ReactElement } from "react";
 import type { ReviewLayer } from "../../../shared/review";
-import { CommentsPanel } from "@/components/CommentsPanel";
 import { FileTreePanel } from "@/components/FileTreePanel";
 import { LayerList } from "@/components/LayerList";
 import { EditedSinceLine, LeftOutLine } from "@/components/LeftOutLine";
@@ -11,32 +10,25 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { emptySoloReason } from "../../../shared/layers";
 import type { DiffState } from "@/lib/load-state";
 import { useFitToContent, type FitToContent } from "@/lib/fit-panel";
-import {
-  selectActiveSlice,
-  selectSoloedDiff,
-  useReviewStore,
-  selectActiveComments,
-} from "@/stores/review";
+import { selectActiveSlice, selectSoloedDiff, useReviewStore } from "@/stores/review";
 
 const EMPTY_LAYERS: ReviewLayer[] = [];
+
+// The layers may take most of the rail now that the comments live in the inspector; the tree keeps the rest.
+const LAYERS_MAX_SHARE = 0.7;
 
 type ReviewRailProps = {
   diff: Extract<DiffState, { phase: "loaded" }>;
   layersExpanded: boolean;
   onToggleLayers: () => void;
-  commentsExpanded: boolean;
-  onToggleComments: () => void;
 };
 
 export function ReviewRail({
   diff,
   layersExpanded,
   onToggleLayers,
-  commentsExpanded,
-  onToggleComments,
 }: ReviewRailProps): ReactElement {
   const layers = useReviewStore((state) => selectActiveSlice(state)?.layers ?? EMPTY_LAYERS);
-  const comments = useReviewStore(selectActiveComments);
   const hasOverview = useReviewStore((state) => selectActiveSlice(state)?.overview != null);
   const leftOut = useReviewStore(
     (state) => selectActiveSlice(state)?.reviewOrigin?.leftOut ?? null,
@@ -46,13 +38,9 @@ export function ReviewRail({
   const layersFit = useFitToContent({
     enabled: layers.length > 0 && layersExpanded,
     refitOn: layers,
-  });
-  const commentsFit = useFitToContent({
-    enabled: comments.length > 0 && commentsExpanded,
-    refitOn: comments,
+    maxShare: LAYERS_MAX_SHARE,
   });
 
-  const tree = <RailTree loadId={diff.loadId} />;
   const layersList = (
     <LayerList
       expanded={layersExpanded}
@@ -63,42 +51,16 @@ export function ReviewRail({
   const railLeftOut = leftOutAt("rail", leftOut, hasOverview);
   const railEdited = editedSinceAt("rail", digest, hasOverview);
   const headShown = hasOverview || railLeftOut !== null || railEdited;
-  const renderComments = (fill: boolean): ReactElement | null => (
-    <CommentsPanel
-      expanded={commentsExpanded}
-      onToggleExpanded={onToggleComments}
-      fill={fill}
-      {...(fill ? { fit: commentsFit.content } : {})}
-    />
+  const treeColumn = (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <RailTree loadId={diff.loadId} />
+    </div>
   );
-  const restStack =
-    comments.length > 0 && commentsExpanded ? (
-      <ResizablePanelGroup orientation="vertical" {...commentsFit.group} className="min-h-0 flex-1">
-        <ResizablePanel
-          id="comments"
-          {...commentsFit.panel}
-          defaultSize="240px"
-          minSize="72px"
-          groupResizeBehavior="preserve-pixel-size"
-        >
-          {renderComments(true)}
-        </ResizablePanel>
-        <ResizableHandle />
-        <ResizablePanel id="tree" minSize="120px">
-          <div className="flex h-full min-h-0 flex-col">{tree}</div>
-        </ResizablePanel>
-      </ResizablePanelGroup>
-    ) : (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {renderComments(false)}
-        {tree}
-      </div>
-    );
   const stack =
     layers.length === 0 ? (
-      restStack
+      treeColumn
     ) : (
-      <LayersStack expanded={layersExpanded} fit={layersFit} list={layersList} rest={restStack} />
+      <LayersStack expanded={layersExpanded} fit={layersFit} list={layersList} rest={treeColumn} />
     );
   if (!headShown) {
     return stack;

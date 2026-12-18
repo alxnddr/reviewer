@@ -426,7 +426,6 @@ export const POSTING_SCENARIOS = {
       await until(async () => ((await sheetGroups(run.page)) === null ? true : null));
       const magic = "Three is a magic number.";
       const railRow = run.page.locator("button[aria-current]").filter({ hasText: magic });
-      await run.page.getByText("4 comments", { exact: true }).click();
       await railRow.click();
       const fromRail = await jumpLanded(run.page, magic);
       run.observe("jumpFromSummaryByRail", fromRail);
@@ -435,7 +434,6 @@ export const POSTING_SCENARIOS = {
         fromRail.landed,
         fromRail,
       );
-      await run.page.getByText("4 comments", { exact: true }).click();
       await run.page.keyboard.press("o");
       await run.page.locator('section[aria-label^="Pull request "]').first().waitFor();
       await summaryEntry(run.page).click();

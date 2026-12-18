@@ -1,6 +1,7 @@
 import { useEffect, type ReactElement } from "react";
 import { AppShell } from "@/components/AppShell";
 import { CliBanner } from "@/components/CliBanner";
+import { CommentsPanel } from "@/components/CommentsPanel";
 import { DiffScreen } from "@/components/DiffScreen";
 import { DiffWorkerPool } from "@/components/DiffWorkerPool";
 import {
@@ -91,6 +92,7 @@ export function App(): ReactElement {
               <EditorOpenFailureBanner />
             </>
           }
+          inspector={showStart ? null : <CommentsPanel />}
           sidebar={
             showStart ? null : (
               <Sidebar>

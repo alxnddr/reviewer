@@ -586,10 +586,6 @@ export const SUMMARY_SCENARIOS = {
         await reaches(page, "guide");
         await page.keyboard.press("Shift+O");
         await reaches(page, "diff");
-        const comments = page.getByRole("button", { name: /of 4 open/u });
-        if ((await comments.getAttribute("aria-expanded")) === "false") {
-          await comments.click();
-        }
         await page
           .getByRole("button", { name: new RegExp(IMPORTANT.slice(0, 24), "u") })
           .first()

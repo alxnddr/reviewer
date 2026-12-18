@@ -68,6 +68,7 @@ export const IpcEvent = {
   menuReviewPullRequest: "menu:review-pull-request",
   menuOpenSettings: "menu:open-settings",
   menuToggleSidebar: "menu:toggle-sidebar",
+  menuToggleComments: "menu:toggle-comments",
   menuOpenRepoInEditor: "menu:open-repo-in-editor",
   menuOpenPullRequestOnGitHub: "menu:open-pull-request-on-github",
   menuRefreshPullRequest: "menu:refresh-pull-request",
@@ -236,6 +237,7 @@ export type ReviewerBridge = {
   onReviewPullRequestCommand: (listener: () => void) => () => void;
   onOpenSettingsCommand: (listener: () => void) => () => void;
   onToggleSidebarCommand: (listener: () => void) => () => void;
+  onToggleCommentsCommand: (listener: () => void) => () => void;
   onOpenRepoInEditorCommand: (listener: () => void) => () => void;
   onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
   onRefreshPullRequestCommand: (listener: () => void) => () => void;

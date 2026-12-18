@@ -6,7 +6,6 @@ import { selectActiveSlice, useReviewStore } from "@/stores/review";
 export function SidebarNav(): ReactElement {
   const diff = useReviewStore((state) => selectActiveSlice(state)?.diff ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [commentsExpanded, setCommentsExpanded] = useState(false);
   const [layersExpanded, setLayersExpanded] = useState(true);
 
   const treeReady = diff !== null && diff.phase === "loaded";
@@ -41,8 +40,6 @@ export function SidebarNav(): ReactElement {
           diff={diff}
           layersExpanded={layersExpanded}
           onToggleLayers={() => setLayersExpanded((value) => !value)}
-          commentsExpanded={commentsExpanded}
-          onToggleComments={() => setCommentsExpanded((value) => !value)}
         />
       ) : (
         <SelectionPanel />

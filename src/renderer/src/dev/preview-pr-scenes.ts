@@ -268,13 +268,13 @@ function seedPullRequestActivityOverview(scene: ActivityScene): void {
   }
 }
 
-function seedPullRequestComments(status: GitHubStatus): void {
+function seedPullRequestComments(status: GitHubStatus, comments = fixtureComments()): void {
   const files = parsePatch(MULTI_STATUS_PATCH, "preview:comments-pr-connection");
   useGitHubStore.setState({ status });
   seedSession({
     diff: { phase: "loaded", loadId: 1, files },
     selectedFilePath: files[0]?.path ?? null,
-    comments: fixtureComments(),
+    comments,
     reviewDiff: { kind: "refs", base: "main", head: "feature/brush-selection" },
     reviewOrigin: {
       repo: { path: "/preview/fixture", name: "fixture" },
@@ -495,6 +495,10 @@ function commentsPrGhScene(): void {
   seedPullRequestComments({ kind: "connected", login: "sam" });
 }
 
+function prNoCommentsScene(): void {
+  seedPullRequestComments({ kind: "connected", login: "sam" }, []);
+}
+
 export const PULL_REQUEST_SCENES: Readonly<Record<string, PreviewScene>> = {
   "comments-pr": commentsPrScene,
   "comments-pr-posting": commentsPrPostingScene,
@@ -521,4 +525,5 @@ export const PULL_REQUEST_SCENES: Readonly<Record<string, PreviewScene>> = {
   "overview-pr-activity-anonymous": overviewPrActivityPassingScene,
   "overview-pr-activity-everything": overviewPrActivityPassingScene,
   "comments-pr-gh": commentsPrGhScene,
+  "pr-no-comments": prNoCommentsScene,
 };

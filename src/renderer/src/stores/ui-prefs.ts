@@ -15,6 +15,9 @@ type UiPrefs = {
   railCollapsed: boolean;
   setRailCollapsed: (collapsed: boolean) => void;
   toggleRail: () => void;
+  commentsCollapsed: boolean;
+  setCommentsCollapsed: (collapsed: boolean) => void;
+  toggleComments: () => void;
 };
 
 // Curried create<T>()(…): with middleware the single call cannot infer the mutators.
@@ -32,19 +35,37 @@ export const useUiPrefsStore = create<UiPrefs>()(
       toggleRail: () => {
         set((state) => ({ railCollapsed: !state.railCollapsed }));
       },
+      commentsCollapsed: false,
+      setCommentsCollapsed: (collapsed) => {
+        set({ commentsCollapsed: collapsed });
+      },
+      toggleComments: () => {
+        set((state) => ({ commentsCollapsed: !state.commentsCollapsed }));
+      },
     }),
     {
       name: UI_PREFS_STORAGE_KEY,
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ diffStyle: state.diffStyle, railCollapsed: state.railCollapsed }),
+      partialize: (state) => ({
+        diffStyle: state.diffStyle,
+        railCollapsed: state.railCollapsed,
+        commentsCollapsed: state.commentsCollapsed,
+      }),
       // Salvaged per key: one unreadable value must not cost the other its stored choice.
       merge: (persisted, current) => {
-        const stored = (persisted ?? {}) as { diffStyle?: unknown; railCollapsed?: unknown };
+        const stored = (persisted ?? {}) as {
+          diffStyle?: unknown;
+          railCollapsed?: unknown;
+          commentsCollapsed?: unknown;
+        };
         return {
           ...current,
           ...(isDiffStyle(stored.diffStyle) ? { diffStyle: stored.diffStyle } : {}),
           ...(typeof stored.railCollapsed === "boolean"
             ? { railCollapsed: stored.railCollapsed }
+            : {}),
+          ...(typeof stored.commentsCollapsed === "boolean"
+            ? { commentsCollapsed: stored.commentsCollapsed }
             : {}),
         };
       },

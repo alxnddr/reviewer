@@ -249,6 +249,32 @@ function layersScene(): void {
   });
 }
 
+function layersManyScene(): void {
+  const files = parsePatch(MULTI_STATUS_PATCH, "preview:layers-many");
+  const extra = [
+    "Tighten the retry",
+    "Name the constants",
+    "Split the loader",
+    "Drop the shim",
+    "Log the fallback",
+    "Guard the cache",
+  ];
+  seedSession({
+    diff: { phase: "loaded", loadId: 1, files },
+    selectedFilePath: files[0]?.path ?? null,
+    comments: fixtureComments(),
+    layers: [
+      ...fixtureLayers(),
+      ...extra.map((label, index) => ({
+        id: `layer-extra-${index}`,
+        label,
+        summary: label,
+        ranges: [],
+      })),
+    ],
+  });
+}
+
 function readingScene(): void {
   const files = parsePatch(MULTI_STATUS_PATCH, "preview:reading");
   seedSession({
@@ -358,6 +384,7 @@ export const DIFF_SCENES: Readonly<Record<string, PreviewScene>> = {
   "comments-resolved": commentsResolvedScene,
   "comments-many": commentsManyScene,
   layers: layersScene,
+  "layers-many": layersManyScene,
   reading: readingScene,
   "commits-many": commitsManyScene,
   "review-picker": reviewPickerScene,

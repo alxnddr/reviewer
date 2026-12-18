@@ -141,6 +141,10 @@ function viewMenu(): MenuItemConstructorOptions {
     label: "View",
     submenu: [
       tabItem({ label: "Toggle Sidebar", accelerator: "CmdOrCtrl+B" }, IpcEvent.menuToggleSidebar),
+      tabItem(
+        { label: "Toggle Comments", accelerator: "Alt+CmdOrCtrl+B" },
+        IpcEvent.menuToggleComments,
+      ),
       {
         ...tabItem(
           { label: "Refresh from GitHub", accelerator: "CmdOrCtrl+R" },

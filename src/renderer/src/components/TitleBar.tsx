@@ -1,4 +1,5 @@
 import type { ReactElement } from "react";
+import { CommentsToggle } from "@/components/CommentsToggle";
 import { TabBar } from "@/components/TabBar";
 import { DiffStyleToggle } from "@/components/DiffStyleToggle";
 import { HistoryButtons } from "@/components/HistoryButtons";
@@ -30,6 +31,7 @@ export function TitleBar({ hasSidebar }: TitleBarProps): ReactElement {
       <div className="flex items-center gap-0.5">
         <DiffStyleToggle />
         <OpenRepoInEditorButton disabled={!hasSidebar} />
+        <CommentsToggle disabled={!hasSidebar} />
         <SettingsButton />
       </div>
     </header>

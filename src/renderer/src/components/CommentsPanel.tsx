@@ -9,11 +9,9 @@ import {
   type CommentDiscards,
 } from "../../../shared/comment-discard";
 import type { PatchFile } from "../../../shared/diff/patch";
-import type { FitToContentRefs } from "@/lib/fit-panel";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
 import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
 import { FlatRuns } from "@/components/document/FlatRuns";
-import { PostingFoot } from "@/components/GitHubPosting";
 import { Elided } from "@/components/Elided";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -25,13 +23,7 @@ import { CommentMarkGlyph, commentMarkLabel } from "@/components/CommentMark";
 import { useScrollIntoViewById } from "@/lib/use-scroll-into-view";
 import { flattenMarkdown } from "../../../shared/markdown";
 import { commentLocation } from "../../../shared/line-span";
-import {
-  RAIL_GLYPH,
-  RailCaption,
-  RailRowButton,
-  RailRowMeta,
-  RailSection,
-} from "@/components/rail";
+import { RAIL_GLYPH, RailCaption, RailRowButton, RailRowMeta } from "@/components/rail";
 import { cn } from "@/lib/utils";
 import {
   selectActiveSlice,
@@ -39,15 +31,6 @@ import {
   selectActiveFrozen,
   selectActiveComments,
 } from "@/stores/review";
-
-const EMPTY_FILES: PatchFile[] = [];
-
-type CommentsPanelProps = {
-  expanded: boolean;
-  onToggleExpanded: () => void;
-  fill: boolean;
-  fit?: FitToContentRefs;
-};
 
 function rowDomId(commentId: string): string {
   return `comment-row-${commentId}`;
@@ -75,16 +58,44 @@ function groupByFile(entries: readonly CommentNavEntry[]): FileGroup[] {
   return groups;
 }
 
-export function CommentsPanel({
-  expanded,
-  onToggleExpanded,
-  fill,
-  fit,
-}: CommentsPanelProps): ReactElement | null {
+export function CommentsPanel(): ReactElement {
   const files = useReviewStore((state) => {
     const diff = selectActiveSlice(state)?.diff;
-    return diff !== undefined && diff.phase === "loaded" ? diff.files : EMPTY_FILES;
+    return diff !== undefined && diff.phase === "loaded" ? diff.files : null;
   });
+  const comments = useReviewStore(selectActiveComments);
+  const discards = useReviewStore((state) => selectActiveSlice(state)?.discards ?? NO_DISCARDS);
+  const tally = tallyDiscards(comments, discards);
+
+  return (
+    <aside
+      aria-label="Comments"
+      className="flex h-full min-w-0 flex-col border-l border-border bg-sidebar"
+    >
+      <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border pr-1 pl-3 text-sm text-text-muted">
+        <MessageSquare aria-hidden="true" className={RAIL_GLYPH} />
+        <span className="min-w-0 flex-1 truncate">{commentsTitle(tally)}</span>
+        {comments.length > 0 && <CopyAllCommentsPromptButton />}
+      </div>
+      {comments.length === 0 ? (
+        <p className="px-3 py-3 text-xs text-text-muted">No comments in this review.</p>
+      ) : (
+        files !== null && <CommentList files={files} />
+      )}
+    </aside>
+  );
+}
+
+function commentsTitle(tally: ReturnType<typeof tallyDiscards>): string {
+  if (tally.total === 0) {
+    return "Comments";
+  }
+  return tally.open === tally.total
+    ? countLabel(tally.total, "comment")
+    : `${tally.open} of ${tally.total} open`;
+}
+
+function CommentList({ files }: { files: readonly PatchFile[] }): ReactElement {
   const comments = useReviewStore(selectActiveComments);
   const frozen = useReviewStore(selectActiveFrozen);
   const activeCommentId = useReviewStore(
@@ -111,55 +122,31 @@ export function CommentsPanel({
   useScrollIntoViewById(
     activeCommentId === null ? null : rowDomId(activeCommentId),
     { block: "nearest" },
-    [activeCommentId, expanded],
+    [activeCommentId],
   );
 
-  if (comments.length === 0) {
-    return null;
-  }
-  const tally = tallyDiscards(comments, discards);
   const rows = { activeCommentId, discards, onPullRequest, onFocus: focusComment };
-
   return (
     <div
-      className={cn("flex flex-col", fill ? "h-full min-h-0" : "shrink-0 border-b border-border")}
+      data-comments-panel
+      tabIndex={-1}
+      aria-label="Comment list"
+      className="min-h-0 flex-1 overflow-y-auto pb-1 outline-none"
     >
-      <RailSection
-        data-comments-panel
-        expanded={expanded}
-        onSelect={onToggleExpanded}
-        bordered={false}
-        icon={<MessageSquare aria-hidden="true" className={RAIL_GLYPH} />}
-        action={<CopyAllCommentsPromptButton />}
-      >
-        {tally.open === tally.total
-          ? countLabel(tally.total, "comment")
-          : `${tally.open} of ${tally.total} open`}
-      </RailSection>
-      {expanded && (
-        <div
-          ref={fit?.viewportRef}
-          className={cn("overflow-y-auto pb-1", fill ? "min-h-0 flex-1" : "max-h-64")}
-        >
-          <div ref={fit?.contentRef}>
+      <ul>
+        <CommentGroups groups={placed} {...rows} />
+        {stranded.length > 0 && (
+          <li>
+            <RailCaption className="text-text-faint">
+              <MapPinOff aria-hidden="true" className="size-3 shrink-0" />
+              Not in this diff
+            </RailCaption>
             <ul>
-              <CommentGroups groups={placed} {...rows} />
-              {stranded.length > 0 && (
-                <li>
-                  <RailCaption className="text-text-faint">
-                    <MapPinOff aria-hidden="true" className="size-3 shrink-0" />
-                    Not in this diff
-                  </RailCaption>
-                  <ul>
-                    <CommentGroups groups={stranded} {...rows} />
-                  </ul>
-                </li>
-              )}
+              <CommentGroups groups={stranded} {...rows} />
             </ul>
-          </div>
-        </div>
-      )}
-      <PostingFoot />
+          </li>
+        )}
+      </ul>
     </div>
   );
 }

@@ -1,10 +1,10 @@
 const REGION_SELECTORS = [
   "[data-diff-section][aria-expanded='true']:not(:disabled)",
   '[role="tree"][aria-label="Layers"]',
-  "[data-comments-panel]",
   "[data-file-tree] input",
   '[role="region"][aria-label="Diff"]',
   "[data-doc-page]",
+  "[data-comments-panel]",
   "[data-review-history]",
 ] as const;
 

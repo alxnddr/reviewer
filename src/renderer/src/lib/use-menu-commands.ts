@@ -65,6 +65,7 @@ export function useMenuCommands(): void {
       bridge.onReviewPullRequestCommand(() => usePullRequestStore.getState().toggle()),
       bridge.onOpenSettingsCommand(() => useSettingsStore.getState().toggleDialog()),
       bridge.onToggleSidebarCommand(() => useUiPrefsStore.getState().toggleRail()),
+      bridge.onToggleCommentsCommand(() => useUiPrefsStore.getState().toggleComments()),
       bridge.onOpenRepoInEditorCommand(openRepoInEditor),
       bridge.onOpenPullRequestOnGitHubCommand(() => openActiveOnGitHub("pullRequest")),
       bridge.onRefreshPullRequestCommand(refreshActivePullRequest),

@@ -106,3 +106,16 @@ describe("the rail-collapsed preference", () => {
     expect(prefs.useUiPrefsStore.getState().railCollapsed).toBe(false);
   });
 });
+
+describe("the comments-inspector preference", () => {
+  it("starts open, and comes back put away after a relaunch once the reader hides it", async () => {
+    const first = await launch();
+    expect(first.prefs.useUiPrefsStore.getState().commentsCollapsed).toBe(false);
+    first.prefs.useUiPrefsStore.getState().toggleComments();
+
+    const second = await launch(Object.fromEntries(first.cells));
+
+    expect(second.prefs.useUiPrefsStore.getState().commentsCollapsed).toBe(true);
+    expect(second.prefs.useUiPrefsStore.getState().railCollapsed).toBe(false);
+  });
+});
