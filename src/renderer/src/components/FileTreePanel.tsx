@@ -141,9 +141,11 @@ function ChangedFileTree({
   readPaths: read,
   flattenFolders,
 }: ChangedFileTreeProps): ReactElement {
-  const selectedFilePath = useReviewStore(
-    (state) => selectActiveSlice(state)?.selectedFilePath ?? null,
-  );
+  // Off the diff no row is selected, so a click on the file last read still opens it.
+  const selectedFilePath = useReviewStore((state) => {
+    const slice = selectActiveSlice(state);
+    return slice?.surface === "diff" ? slice.selectedFilePath : null;
+  });
   const selectFile = useReviewStore((state) => state.selectFile);
 
   // Pierre captures options at construction; the decoration reads live values through refs.
@@ -202,6 +204,9 @@ function ChangedFileTree({
   const lastScrolledPath = useRef(selectedFilePath);
   useEffect(() => {
     if (selectedFilePath === null) {
+      for (const path of model.getSelectedPaths()) {
+        model.getItem(path)?.deselect();
+      }
       return;
     }
     const selected = model.getSelectedPaths();
