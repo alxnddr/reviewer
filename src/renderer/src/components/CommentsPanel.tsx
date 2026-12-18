@@ -10,7 +10,6 @@ import {
 } from "../../../shared/comment-discard";
 import type { PatchFile } from "../../../shared/diff/patch";
 import { orderedComments, type CommentNavEntry } from "@/lib/diff/comment-navigation";
-import { CopyAllCommentsPromptButton } from "@/components/CopyPromptButton";
 import { FlatRuns } from "@/components/document/FlatRuns";
 import { PostingStatus } from "@/components/PostingStatus";
 import { postingStatusShown, usePostingView } from "@/lib/use-posting-view";
@@ -77,7 +76,6 @@ export function CommentsPanel(): ReactElement {
       <div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border pr-1 pl-3 text-sm text-text-muted">
         <MessageSquare aria-hidden="true" className={RAIL_GLYPH} />
         <span className="min-w-0 flex-1 truncate">{commentsTitle(tally)}</span>
-        {comments.length > 0 && <CopyAllCommentsPromptButton />}
       </div>
       <PostingLine />
       {comments.length === 0 ? (

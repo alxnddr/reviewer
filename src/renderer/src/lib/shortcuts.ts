@@ -81,18 +81,6 @@ const SHORTCUTS = {
     label: "Stop stepping through comments",
     short: "Stop navigating",
   },
-  "comment.copyPrompt": {
-    group: "comments",
-    keys: ["⇧⌘C"],
-    label: "Copy the comment you are on as a prompt",
-    short: "Copy as a prompt",
-  },
-  "comment.copyAllPrompts": {
-    group: "comments",
-    keys: ["⌥⇧⌘C"],
-    label: "Copy every comment in the review as a prompt",
-    short: "Copy all comments as a prompt",
-  },
 
   "summary.next": { group: "summary", keys: ["N"], label: "Focus the next finding" },
   "summary.previous": { group: "summary", keys: ["P"], label: "Focus the previous finding" },

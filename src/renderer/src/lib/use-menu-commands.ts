@@ -70,8 +70,6 @@ export function useMenuCommands(): void {
     const unsubscribes = [
       bridge.onOpenRepoCommand(() => void review().openRepository()),
       bridge.onOpenReviewCommand(() => void review().openReview()),
-      bridge.onCopyCommentPromptCommand(() => void review().copyActiveCommentPrompt()),
-      bridge.onCopyAllCommentsPromptCommand(() => void review().copyAllCommentsPrompt()),
       bridge.onSessionsChanged(() => void review().syncSessions()),
       bridge.onReviewShow(showReview),
       bridge.onNewTabCommand(() => review().openStartTab()),

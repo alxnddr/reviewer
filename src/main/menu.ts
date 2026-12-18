@@ -129,14 +129,6 @@ function fileMenu(): MenuItemConstructorOptions {
         id: SUBMIT_REVIEW_ITEM_ID,
         enabled: false,
       },
-      tabItem(
-        { label: "Copy Comment as Prompt", accelerator: "Shift+CmdOrCtrl+C" },
-        IpcEvent.menuCopyCommentPrompt,
-      ),
-      tabItem(
-        { label: "Copy All Comments as Prompt", accelerator: "Alt+Shift+CmdOrCtrl+C" },
-        IpcEvent.menuCopyAllCommentsPrompt,
-      ),
       ...cliItems(),
       { type: "separator" },
       tabItem({ label: "Close Tab", accelerator: "CmdOrCtrl+W" }, IpcEvent.menuCloseTab),

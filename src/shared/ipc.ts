@@ -73,8 +73,6 @@ export const IpcEvent = {
   menuOpenRepoInEditor: "menu:open-repo-in-editor",
   menuOpenPullRequestOnGitHub: "menu:open-pull-request-on-github",
   menuRefreshPullRequest: "menu:refresh-pull-request",
-  menuCopyCommentPrompt: "menu:copy-comment-prompt",
-  menuCopyAllCommentsPrompt: "menu:copy-all-comments-prompt",
   sessionsChanged: "sessions:changed",
   githubConnectionChanged: "github:connection-changed",
   commandRunsChanged: "command:runs-changed",
@@ -243,8 +241,6 @@ export type ReviewerBridge = {
   onOpenRepoInEditorCommand: (listener: () => void) => () => void;
   onOpenPullRequestOnGitHubCommand: (listener: () => void) => () => void;
   onRefreshPullRequestCommand: (listener: () => void) => () => void;
-  onCopyCommentPromptCommand: (listener: () => void) => () => void;
-  onCopyAllCommentsPromptCommand: (listener: () => void) => () => void;
   onSessionsChanged: (listener: () => void) => () => void;
   onGitHubConnectionChanged: (listener: () => void) => () => void;
   onAgentCommandRunsChanged: (listener: () => void) => () => void;

@@ -10,7 +10,6 @@ import { CommentEvidence } from "@/components/CommentEvidence";
 import { CommentPostable } from "@/components/CommentPostable";
 import { CommentMeta } from "@/components/CommentMeta";
 import { CommentMark, DiscardToggle } from "@/components/CommentMark";
-import { CopyCommentPromptButton } from "@/components/CopyPromptButton";
 import { OpenCommentOnGitHubButton } from "@/components/OpenOnGitHub";
 import { cn } from "@/lib/utils";
 import { CARD_ACTION } from "@/components/CardAction";
@@ -79,7 +78,6 @@ export function CommentThread({
       <div className="absolute right-2 bottom-full mb-1 flex items-center gap-0.5 rounded-lg bg-popover p-0.5 opacity-0 shadow-md ring-1 ring-foreground/10 transition-opacity duration-(--duration-fast) group-hover/comment:opacity-100 focus-within:opacity-100">
         <OpenCommentOnGitHubButton comment={comment} className={CARD_ACTION} />
         <DiscardToggle discarded={discard !== null} onToggle={onToggleDiscard} />
-        <CopyCommentPromptButton commentId={comment.id} />
         <TooltipHint content="Edit finding" side="top" align="center">
           <Button
             variant="ghost"
