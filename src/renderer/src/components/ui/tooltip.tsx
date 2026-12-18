@@ -21,10 +21,10 @@ function TooltipContent({
   align = "center",
   alignOffset = 0,
   anchor,
+  passThrough = false,
   children,
   ...props
-}: TooltipPrimitive.Popup.Props &
-  Pick<
+}: TooltipPrimitive.Popup.Props & { passThrough?: boolean } & Pick<
     TooltipPrimitive.Positioner.Props,
     "align" | "alignOffset" | "anchor" | "side" | "sideOffset"
   >) {
@@ -36,7 +36,7 @@ function TooltipContent({
         anchor={anchor}
         side={side}
         sideOffset={sideOffset}
-        className="isolate z-50"
+        className={cn("isolate z-50", passThrough && "pointer-events-none")}
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
@@ -96,12 +96,7 @@ function TooltipHint({
         render={children}
       />
       {/* A hint is never clickable: a click on what it covers, such as a focused toolbar button's neighbour, must land. */}
-      <TooltipContent
-        side={side}
-        align={align}
-        anchor={anchor}
-        className={cn("pointer-events-none", className)}
-      >
+      <TooltipContent side={side} align={align} anchor={anchor} passThrough className={className}>
         {content}
       </TooltipContent>
     </Tooltip>
